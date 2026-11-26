@@ -187,7 +187,8 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
 - **Máy chưa cài agent CLI nào**: app vẫn nối máy, và màn Máy nói ra việc phải làm, như FR-008h của đặc tả 002.
 - **Agent CLI cài sau khi app đã chạy**: máy nhận ra CLI mới mà không phải khởi động lại app.
 - **App mở hai lần**: chỉ một bản chạy; lần mở thứ hai đưa cửa sổ đang có lên trước.
-- **Khởi động lại máy tính**: app tự bật lúc đăng nhập hệ điều hành theo FR-011.
+- **Khởi động lại máy tính**: daemon của app tự chạy lại khi người dùng đăng nhập hệ điều hành, không cần mở app
+  (FR-011).
 - **Mất mạng giữa chừng**: daemon giữ nguyên cách nó vẫn làm khi mất server (đặc tả 002); app không tự giết và
   dựng lại daemon chỉ vì server tạm không tới được.
 
@@ -217,6 +218,8 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
 - **FR-006**: Đăng nhập xong, app PHẢI tự nối máy này mà không cần người dùng chạy lệnh hay bấm đồng ý trên một
   trang phê duyệt (lệch FR-001b của đặc tả 002 có chủ ý, xem Bối cảnh). Máy được nối **cho người dùng**, không cho
   một workspace: nó phục vụ **mọi workspace** người ấy là thành viên. *Chốt 2026-11-26, người chủ, theo Multica.*
+  Hôm nay Armarius chưa có thành viên workspace: mỗi workspace có đúng một chủ, nên *là thành viên* nghĩa là *sở
+  hữu*. Luật viết theo *thành viên* để còn đúng vào ngày có thành viên.
 - **FR-006a**: Ở mỗi workspace máy phục vụ, mỗi agent CLI trên máy PHẢI là **một runtime riêng của workspace ấy**.
   Một máy có hai agent CLI, phục vụ hai workspace, thì có bốn runtime. Chạy lại daemon cập nhật các runtime đã có,
   không đẻ thêm bản mới cho cùng một cặp workspace × agent CLI.
@@ -246,9 +249,11 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
   tự cập nhật theo đường riêng (FR-008n của đặc tả 002): phiên bản của nó đi theo app.
 - **FR-010**: Daemon của app PHẢI dùng **một bộ cấu hình, giấy tờ, log và thư mục làm việc riêng**, và KHÔNG ĐƯỢC
   đọc, sửa hay dừng daemon người dùng cài bằng tay (User Story 5).
-- **FR-011**: App PHẢI tự bật daemon khi người dùng đã đăng nhập, và PHẢI tự bật lúc người dùng đăng nhập vào hệ
-  điều hành (mặc định bật, người dùng tắt được). Đây là cách app làm thay việc tự cài daemon thành dịch vụ mà
-  FR-008m của đặc tả 002 giao cho người dùng.
+- **FR-011**: Daemon của app PHẢI **chạy lại sau khi máy khởi động lại** và người dùng đăng nhập hệ điều hành, mà
+  **không cần mở app**, và PHẢI được bật lại khi nó chết bất thường cả lúc app không mở. Mặc định bật, người dùng
+  tắt được. Đây là việc FR-008m của đặc tả 002 giao cho người dùng tự cài; app làm hộ. *(Sửa ở bước plan
+  2026-11-26: bản trước viết "app tự bật cùng hệ điều hành". Thứ cần sống qua lần khởi động lại là daemon, không
+  phải cửa sổ; giữ app nằm khay chỉ để giữ daemon thì tốn RAM thường trực. Lý do đầy đủ ở research R8.)*
 - **FR-012**: Thoát app PHẢI **giữ daemon chạy nền** theo mặc định, để agent tiếp tục làm việc khi cửa sổ đã đóng
   (mặc định của Multica, người chủ chốt 2026-11-26). Cài đặt của app PHẢI có tuỳ chọn *dừng daemon khi thoát*; bật
   tuỳ chọn ấy thì thoát app đi đúng đường dừng có trật tự (FR-034 của đặc tả 002), và nếu còn lượt đang chạy thì PHẢI
@@ -280,6 +285,14 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
 - **FR-020**: Bản Windows của app KHÔNG ĐƯỢC phát hành trước khi daemon đã chạy **trọn một lượt chạy thật** trên
   một máy Windows thật, với ít nhất một agent CLI. Đây là việc chưa ai làm; nó đi trước mọi phần Windows của đặc
   tả này, và gộp với bộ cài Windows của daemon (T156, issue #263) nếu hai việc dùng chung một máy đo.
+
+**Giấy tờ của máy**
+
+- **FR-021**: Daemon PHẢI **tự gia hạn token máy** trước khi nó hết hạn, trong khoảng cửa gia hạn của server cho phép,
+  và PHẢI nói ra trong log và trạng thái khi gia hạn hỏng. Áp cho **mọi** daemon, không riêng daemon trong app.
+  *(Tìm ra ở bước plan 2026-11-26: token máy sống 90 ngày, cửa gia hạn đã có ở server, nhưng daemon không chỗ nào gọi
+  nó. Sau 90 ngày mọi máy tự rơi ra. Người dùng app desktop không bao giờ mở terminal để `login` lại, nên với họ đây
+  là lỗi chắc chắn.)*
 
 ### Key Entities *(include if feature involves data)*
 
