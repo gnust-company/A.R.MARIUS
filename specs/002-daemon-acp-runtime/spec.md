@@ -326,6 +326,10 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
 
 - **FR-001**: Hệ thống PHẢI cho phép một người cài và chạy daemon trên máy của mình rồi nối nó vào đúng
   một workspace bằng danh tính của người ấy.
+  - **Thay bởi FR-006 tới FR-006e của đặc tả 004** (chốt 2026-11-26, người chủ, theo Multica): máy được nối cho
+    **người**, phục vụ **mọi workspace** người ấy là thành viên, mỗi workspace một runtime riêng cho mỗi agent CLI,
+    mặc định chỉ chủ máy đặt được agent lên. Luật áp cho mọi daemon, không riêng daemon trong app desktop. Gỡ máy
+    (FR-001d) tách làm gỡ khỏi một workspace và gỡ hẳn máy.
 - **FR-001b**: Nối máy PHẢI là **một lệnh**. Chạy `login` là daemon **tự mở trang phê duyệt**, với mã
   đã nằm sẵn trên địa chỉ, để người dùng không phải chép tám ký tự từ cửa sổ này sang cửa sổ khác.
   *Chốt 2026-09-07, người chủ: "sao ko được như multica daemon, chạy lệnh login vào server cái là mở 1
