@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -34,4 +34,4 @@
 - Tên dạng gói (AppImage, deb, rpm), Developer Mode và liên kết tượng trưng có mặt trong đặc tả vì đó là thứ người
   dùng nhìn thấy hoặc phải tự làm, không phải lựa chọn kỹ thuật bên trong. Công nghệ dựng app (theo Multica) để
   dành cho `/speckit-plan`.
-- Còn 1 chỗ [NEEDS CLARIFICATION]: FR-006 (máy của app thuộc workspace nào). FR-012 đã chốt 2026-11-26.
+- Không còn chỗ [NEEDS CLARIFICATION]: FR-012 (thoát app) và FR-006 (mọi workspace, y Multica) chốt 2026-11-26. FR-006e thay FR-001 của đặc tả 002; đã ghi chú ngay dưới FR-001 ở đó.
