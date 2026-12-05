@@ -1,8 +1,10 @@
-"""Patron inbox item — one thing waiting on a specific human's decision (spec 001 §11).
+"""Patron inbox item — one thing waiting on a human decision (spec 001 §11, spec 005 R4).
 
-The inbox is how the system asks without guessing: whenever a decision belongs to a
-patron, an item lands here addressed to exactly that patron (FR-035) and the project
-parks on it rather than deciding on their behalf. Items are resolved by the very action
+The inbox is how the system asks without guessing: whenever a decision belongs to people,
+an item lands here addressed to the project's patron, the owner of the agent concerned and
+the workspace's owners (spec 005 FR-031) — **one** letter with several recipients, so the
+first answer closes it for all of them — and the project parks on it rather than deciding
+on their behalf. Items are resolved by the very action
 they were waiting for, not dismissed by hand.
 
 Tenant-scoped by `workspace_id` (Constitution I) — a patron never sees an item from a
@@ -40,12 +42,12 @@ class InboxItemStatus(StrEnum):
 
 @dataclass
 class InboxItem:
-    """One pending decision addressed to one patron."""
+    """One pending decision, addressed to a group of people (spec 005 R4)."""
 
     id: UUID = field(default_factory=uuid4)
     workspace_id: UUID | None = None
-    # The patron who must decide. Routed per FR-035 — never broadcast to everyone.
-    recipient_user_id: str = ""
+    # Who may decide: the group `recipients_for` worked out. Never the whole workspace.
+    recipient_user_ids: list[str] = field(default_factory=list)
     project_id: UUID | None = None
     # Empty for project-level items (plan approval, phase decision).
     task_id: UUID | None = None
@@ -62,3 +64,9 @@ class InboxItem:
     last_reminded_at: datetime | None = None
     #: When it left the waiting list, whichever way it left — answered or voided.
     resolved_at: datetime | None = None
+    #: Who answered it. Empty when the system closed it (a decision made elsewhere, a
+    #: project closed under it).
+    answered_by_user_id: str | None = None
+
+    def addressed_to(self, user_id: str) -> bool:
+        return user_id in self.recipient_user_ids

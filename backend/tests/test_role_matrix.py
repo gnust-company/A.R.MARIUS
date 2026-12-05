@@ -61,6 +61,25 @@ async def _manage_owners(c: AsyncClient, p: dict[str, Session], me: Session) -> 
     )
 
 
+async def _receive_every_letter(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    """A letter from a project somebody else answers for, about an agent somebody else owns.
+
+    Only the owners' share of the group reaches the caller here, so the row reads straight off
+    their inbox. *Not allowed* has no status code of its own on this row — the letter is simply
+    not there — so a missing letter is reported the way the other rows refuse.
+    """
+    from armarius.domain.entities.project import ProjectStatus
+
+    project_id = await a_project(_ws(p))
+    await app.state.container.projects.propose_phase(
+        project_id, target_phase=ProjectStatus.MAINTAINING, reason="Ma trận vai."
+    )
+    inbox = await c.get("/v1/inbox", headers=me.headers)
+    if any(i["project_id"] == str(project_id) for i in inbox.json()):
+        return inbox
+    return Response(403, json={"code": "role_required", "params": {"at_least": "owner"}})
+
+
 async def _delete_workspace(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
     # The caller needs somewhere else to land, or the refusal would be *last workspace*.
     await c.post("/v1/workspaces", headers=me.headers, json={"name": "Dự phòng"})
@@ -73,7 +92,6 @@ _LATER = {
     Action.EDIT_OTHERS_AGENTS: "US4 (T033): sửa cấu hình agent người khác",
     Action.TAKE_OVER_AGENTS: "Phase 9 (T052): nhận lại agent",
     Action.MANAGE_OTHERS_PLACES: "US5 (T041): đổi tên, gỡ máy người khác",
-    Action.RECEIVE_EVERY_LETTER: "US3 (T026): thư tới nhóm nhận",
 }
 
 _DOORS: dict[Action, Door] = {
@@ -82,6 +100,7 @@ _DOORS: dict[Action, Door] = {
     Action.MANAGE_PEOPLE: _manage_people,
     Action.MANAGE_OWNERS: _manage_owners,
     Action.DELETE_WORKSPACE: _delete_workspace,
+    Action.RECEIVE_EVERY_LETTER: _receive_every_letter,
 }
 
 

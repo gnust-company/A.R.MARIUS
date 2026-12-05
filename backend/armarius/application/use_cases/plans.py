@@ -20,8 +20,10 @@ from enum import StrEnum
 from uuid import UUID
 
 from armarius.application.ports.unit_of_work import UnitOfWork
+from armarius.application.use_cases.access import recipients_for
 from armarius.application.use_cases.inbox import InboxService
 from armarius.application.use_cases.leader_chat import LeaderChatService
+from armarius.application.use_cases.seats import leader_marius_id
 from armarius.application.use_cases.task_log import TaskLogService
 from armarius.application.use_cases.types import UowFactory
 from armarius.domain.entities.inbox_item import InboxItem, InboxItemKind
@@ -153,15 +155,13 @@ class PlanService:
             await uow.project_contexts.add(context)
             await uow.commit()
             workspace_id = project.workspace_id
-            recipient = project.created_by_user_id
 
         await self._publish(
             project_id, EVENT_CONTEXT_SUBMITTED, {"version": context.version}
         )
-        if recipient and workspace_id:
+        if workspace_id:
             await self._inbox.place(
                 workspace_id=workspace_id,
-                recipient_user_id=recipient,
                 kind=InboxItemKind.PLAN_APPROVAL,
                 title="Bối cảnh dự án chờ bạn duyệt",
                 body=objective or None,
@@ -209,17 +209,15 @@ class PlanService:
             await uow.plans.add(plan)
             await uow.commit()
             workspace_id = project.workspace_id
-            recipient = project.created_by_user_id
 
         await self._publish(
             project_id,
             EVENT_PLAN_SUBMITTED,
             {"version": plan.version, "items": len(plan.items)},
         )
-        if recipient and workspace_id:
+        if workspace_id:
             await self._inbox.place(
                 workspace_id=workspace_id,
-                recipient_user_id=recipient,
                 kind=InboxItemKind.PLAN_APPROVAL,
                 title="Kế hoạch dự án chờ bạn duyệt",
                 body=summary or None,
@@ -320,8 +318,6 @@ class PlanService:
                 project.updated_at = now
                 await uow.projects.update(project)
             await uow.commit()
-            workspace_id = project.workspace_id
-            recipient = project.created_by_user_id
 
         await self._publish(
             project_id,
@@ -339,8 +335,7 @@ class PlanService:
                 },
             )
         # The patron does not tidy up after themselves: deciding closes what was waiting.
-        if recipient and workspace_id:
-            await self._resolve_plan_items(project_id, recipient)
+        await self._resolve_plan_items(project_id, user_id)
 
         if outcome.wake_leader:
             await self._wake_leader(
@@ -361,11 +356,11 @@ class PlanService:
             raise ProjectClosed("project_closed")
         return project
 
-    async def _resolve_plan_items(self, project_id: UUID, recipient: str) -> None:
-        pending = await self._inbox.list_for(recipient, project_id=project_id)
-        for item in pending:
+    async def _resolve_plan_items(self, project_id: UUID, decided_by: str | None) -> None:
+        """Close what the decision answered, for everyone it was asked of (spec 005 R4)."""
+        for item in await self._inbox.pending_for_project(project_id):
             if item.kind is InboxItemKind.PLAN_APPROVAL:
-                await self._inbox.resolve(item.id)
+                await self._inbox.resolve_as(item.id, decided_by)
 
     def _decision_message(self, outcome: plan_gate.PlanOutcome) -> str:
         """The extra a plan decision owes the Leader (FR-044a): the verdict's consequence,
@@ -417,16 +412,15 @@ class PlanService:
             if project is None:
                 raise NotFound("project_not_found")
             workspace_id = project.workspace_id
-            recipient = (project.created_by_user_id or "").strip()
-            if not recipient and workspace_id is not None:
-                workspace = await uow.workspaces.get(workspace_id)
-                recipient = (workspace.owner_user_id or "").strip() if workspace else ""
+            # Failing shut: a change that widens the deal is not parked where nobody reads it.
+            nobody = not await recipients_for(
+                uow, project, await leader_marius_id(uow, project_id)
+            )
 
-        if not recipient or workspace_id is None:
+        if workspace_id is None or nobody:
             raise PlanningError("no_patron_to_ask")
         item = await self._inbox.place(
             workspace_id=workspace_id,
-            recipient_user_id=recipient,
             kind=InboxItemKind.MAJOR_CHANGE_APPROVAL,
             title=f"Thay đổi lớn cần bạn duyệt — {MAJOR_CHANGE_LABELS[area]}",
             body=summary if detail is None else f"{summary}\n\n{detail}",

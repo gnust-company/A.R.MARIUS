@@ -64,7 +64,15 @@ class ProjectOut(_Out):
     # entity itself has no seats, so these default to 0.
     seats_total: int = 0
     seats_filled: int = 0
+    # The person who answers for the project (spec 005 FR-030).
+    patron_user_id: str | None = None
     created_at: datetime | None = None
+
+
+class ProjectPatronIn(BaseModel):
+    """`PATCH /v1/projects/{id}/patron` — who answers for the project from now on."""
+
+    user_id: UUID
 
 
 # ------------------------------------------------- projects + roster (contract §3)
@@ -168,6 +176,7 @@ class ProjectDetailOut(_Out):
     context: str | None = None
     settings: dict | None = None
     created_by_user_id: str | None = None
+    patron_user_id: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
     roster: list[RosterRoleOut] = Field(default_factory=list)
@@ -1110,6 +1119,12 @@ class InboxItemOut(_Out):
     created_at: datetime | None = None
     last_reminded_at: datetime | None = None
     resolved_at: datetime | None = None
+    # Who it went to and why (spec 005 FR-031): user id → `patron` / `agent_owner` / `owner`,
+    # in the order the group was worked out. The screen puts names on them.
+    recipient_user_ids: list[str] = Field(default_factory=list)
+    recipient_marks: dict[str, list[str]] = Field(default_factory=dict)
+    answered_by_user_id: str | None = None
+    answered_by_name: str | None = None
 
 
 class ThresholdsOut(_Out):

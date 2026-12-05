@@ -295,10 +295,8 @@ async def test_a_letter_on_a_closed_project_refuses_only_what_touches_the_task()
         h, ws = await _register(c, "frozen5@example.com")
         pid, tid = await _live_project_with_a_task(c, ws, h)
 
-        me = (await c.get("/auth/me", headers=h)).json()
         letter = await app.state.container.inbox.place(
             workspace_id=UUID(ws),
-            recipient_user_id=str(me["id"]),
             kind=InboxItemKind.ESCALATION,
             title="Đầu việc đứng khựng",
             project_id=UUID(pid),
@@ -338,7 +336,6 @@ async def test_closing_a_project_retires_every_letter_it_leaves_open() -> None:
     async with await _client() as c:
         h, ws = await _register(c, "frozen7@example.com")
         pid, tid = await _live_project_with_a_task(c, ws, h)
-        me = (await c.get("/auth/me", headers=h)).json()
 
         letters = []
         for kind, title in (
@@ -349,7 +346,6 @@ async def test_closing_a_project_retires_every_letter_it_leaves_open() -> None:
             letters.append(
                 await app.state.container.inbox.place(
                     workspace_id=UUID(ws),
-                    recipient_user_id=str(me["id"]),
                     kind=kind,
                     title=title,
                     project_id=UUID(pid),
@@ -383,10 +379,8 @@ async def test_a_retired_letter_cannot_be_turned_into_an_answered_one() -> None:
     async with await _client() as c:
         h, ws = await _register(c, "frozen8@example.com")
         pid, tid = await _live_project_with_a_task(c, ws, h)
-        me = (await c.get("/auth/me", headers=h)).json()
         letter = await app.state.container.inbox.place(
             workspace_id=UUID(ws),
-            recipient_user_id=str(me["id"]),
             kind=InboxItemKind.ESCALATION,
             title="Đầu việc đứng khựng",
             project_id=UUID(pid),
@@ -407,10 +401,8 @@ async def test_a_letter_about_a_live_project_still_answers() -> None:
         h, ws = await _register(c, "frozen6@example.com")
         pid, tid = await _live_project_with_a_task(c, ws, h)
 
-        me = (await c.get("/auth/me", headers=h)).json()
         letter = await app.state.container.inbox.place(
             workspace_id=UUID(ws),
-            recipient_user_id=str(me["id"]),
             kind=InboxItemKind.ESCALATION,
             title="Đầu việc đứng khựng",
             project_id=UUID(pid),

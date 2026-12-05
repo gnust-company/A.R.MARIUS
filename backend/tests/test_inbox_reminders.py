@@ -13,12 +13,14 @@ the person it was supposed to be asking.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 
 from armarius.application.use_cases.inbox import InboxService
 from armarius.application.use_cases.workspaces import WorkspaceService
 from armarius.domain.entities.inbox_item import InboxItemKind, InboxItemStatus
+from armarius.domain.entities.user import User
 from armarius.domain.services.reminders import due_reminder_tier
 from armarius.infrastructure.events.topic_bus import TopicEventBus, patron_topic
 from armarius.shared.clock import as_utc
@@ -75,23 +77,40 @@ def test_an_item_with_no_start_is_never_chased() -> None:
 # ── qua kho lưu trữ thật ────────────────────────────────────────────────────────
 
 
-async def _item(uow_factory, *, recipient: str = "patron-1"):
+#: Filled in by `_item`: the owner a test's letter goes to.
+PATRON: dict[str, str] = {}
+
+
+async def _item(uow_factory):
     """A real pending item, plus the moment it was created.
 
     The wait is measured forward from that moment rather than by backdating the row: the
     inbox repository deliberately never rewrites `created_at`, and a test that reached
     around it to do so would be proving something about a write path that does not exist.
+
+    The letter goes to the workspace's owner — a real person, because who a letter goes to
+    is worked out from the people of the workspace (spec 005 FR-031).
     """
+    owner = User.create(
+        email=f"reminded-{uuid4().hex[:8]}@armarius.dev",
+        username=f"reminded{uuid4().hex[:8]}",
+        full_name="Người được nhắc",
+        password="x",
+    )
+    async with uow_factory() as uow:
+        await uow.users.add(owner)
+        await uow.commit()
+    PATRON["id"] = str(owner.id)
     workspaces = WorkspaceService(uow_factory)
-    ws = await workspaces.create_workspace("WS")
+    ws = await workspaces.create_workspace("WS", owner_user_id=str(owner.id))
     bus = TopicEventBus()
     service = InboxService(uow_factory, bus)
     item = await service.place(
         workspace_id=ws.id,
-        recipient_user_id=recipient,
         kind=InboxItemKind.QUESTION,
         title="Cần bạn quyết",
     )
+    assert item.recipient_user_ids == [str(owner.id)]
     async with uow_factory() as uow:
         stored = await uow.inbox.get(item.id)
     assert stored is not None and stored.created_at is not None
@@ -108,7 +127,7 @@ async def test_a_waiting_item_is_nudged_and_the_tier_is_remembered(uow_factory) 
         stored = await uow.inbox.get(item.id)
     assert stored is not None and stored.reminder_tier == 1
     assert stored.last_reminded_at is not None
-    types = [e.type for e in bus.backlog(patron_topic("patron-1"))]
+    types = [e.type for e in bus.backlog(patron_topic(PATRON["id"]))]
     assert types[-1] == "inbox.reminded", "nhắc mà hộp thư của người chủ không hay biết"
 
 
@@ -151,7 +170,7 @@ async def test_an_item_answered_between_the_scan_and_the_nudge_is_left_alone(
     credibility, so the status is re-read inside the write."""
     service, bus, item, born = await _item(uow_factory)
     await service.resolve(item.id)
-    before = len(bus.backlog(patron_topic("patron-1")))
+    before = len(bus.backlog(patron_topic(PATRON["id"])))
 
     assert await service.send_due_reminders(now=born + timedelta(hours=9)) == 0
-    assert len(bus.backlog(patron_topic("patron-1"))) == before
+    assert len(bus.backlog(patron_topic(PATRON["id"]))) == before

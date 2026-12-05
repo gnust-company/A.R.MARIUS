@@ -133,6 +133,11 @@ class ProjectModel(Base):
     context: Mapped[str | None] = mapped_column(Text)
     settings: Mapped[dict | None] = mapped_column(JSON, default=dict)
     created_by_user_id: Mapped[str | None] = mapped_column(String(200))
+    # The person who answers for this project (spec 005 FR-030, research R5). Empty only for
+    # a project nobody made; its letters then go to the workspace's owners (FR-034).
+    patron_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", name="fk_projects_patron_user_id"), nullable=True
+    )
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -322,7 +327,8 @@ class ProjectAutoApprovalModel(Base):
 
     __tablename__ = "project_auto_approvals"
     __table_args__ = (
-        UniqueConstraint("project_id", "user_id", name="uq_auto_approval_project_user"),
+        # One switch per project (spec 005 R5); `user_id` records who last flipped it.
+        UniqueConstraint("project_id", name="uq_auto_approval_project"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -659,7 +665,9 @@ class InboxItemModel(Base):
     workspace_id: Mapped[UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id"), index=True
     )
-    recipient_user_id: Mapped[str] = mapped_column(String(200), index=True)
+    # Retired by spec 005 (R4): who a letter is for lives in `inbox_recipients` now. Kept,
+    # unwritten, for one release so an older server can still read during an upgrade.
+    recipient_user_id: Mapped[str | None] = mapped_column(String(200), index=True, nullable=True)
     project_id: Mapped[UUID | None] = mapped_column(Uuid, index=True)
     task_id: Mapped[UUID | None] = mapped_column(Uuid, index=True)
     kind: Mapped[str] = mapped_column(String(40), index=True)
@@ -671,6 +679,21 @@ class InboxItemModel(Base):
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     last_reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Who closed it, from the session (spec 005 R4). Empty when the system closed it.
+    answered_by_user_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+
+
+class InboxRecipientModel(Base):
+    """One person a letter is addressed to (spec 005 R4): one letter, many recipients."""
+
+    __tablename__ = "inbox_recipients"
+
+    item_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("inbox_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("users.id"), primary_key=True, index=True
+    )
 
 
 class ProjectContextModel(Base):

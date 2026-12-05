@@ -26,8 +26,10 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from armarius.application.ports.unit_of_work import UnitOfWork
+from armarius.application.use_cases.access import first_patron
 from armarius.application.use_cases.seats import leader_role_ids
 from armarius.application.use_cases.types import UowFactory
+from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.entities.project import Project, ProjectStatus, ProjectThresholds
 from armarius.domain.entities.role import Role
 from armarius.domain.entities.seat_grant import SeatGrant
@@ -35,8 +37,9 @@ from armarius.domain.services import project_key, project_rules
 from armarius.domain.services.project_rules import ProjectClosed
 from armarius.domain.services.wake_reason import WakeReason
 from armarius.domain.services.wake_reason import reason as wake_reason
+from armarius.infrastructure.events.workspace_trace import announce_patron_changed
 from armarius.shared.clock import utcnow
-from armarius.shared.errors import BadRequest, CodedError, NotFound
+from armarius.shared.errors import BadRequest, CodedError, Forbidden, NotFound
 from armarius.shared.logging import get_logger
 
 if TYPE_CHECKING:  # imported for typing only — these are injected, never constructed here
@@ -245,6 +248,7 @@ class ProjectService:
                 context=context,
                 status=ProjectStatus.SETUP,
                 created_by_user_id=created_by_user_id,
+                patron_user_id=await first_patron(uow, workspace_id, created_by_user_id),
                 created_at=now,
                 updated_at=now,
             )
@@ -753,6 +757,43 @@ class ProjectService:
             await self._announce_planning(project_id)
         return flipped
 
+    # ── the patron (spec 005 FR-030, FR-033) ─────────────────────────────────────
+    async def change_patron(
+        self, project_id: UUID, *, patron_user_id: UUID, by_user_id: UUID
+    ) -> Project:
+        """Hand the project to another member to answer for.
+
+        An owner may, and so may the patron themselves (FR-010); nobody else. The new patron
+        must be in the workspace — somebody outside it reads as *not found*, the same answer
+        an unknown id gets. The letters still waiting on the project are then addressed to
+        their new group, so the decision follows the person who now has to make it.
+        """
+        async with self._uow() as uow:
+            project = await uow.projects.get(project_id)
+            if project is None:
+                raise NotFound("project_not_found")
+            ws = project.workspace_id
+            caller = await uow.memberships.get(ws, by_user_id)
+            if caller is None:
+                raise NotFound("project_not_found")
+            if caller.role is not WorkspaceRole.OWNER and project.patron_user_id != str(
+                by_user_id
+            ):
+                raise Forbidden("role_required", at_least=str(WorkspaceRole.OWNER))
+            if await uow.memberships.get(ws, patron_user_id) is None:
+                raise NotFound("member_not_found")
+            if project.patron_user_id == str(patron_user_id):
+                return project
+            project.patron_user_id = str(patron_user_id)
+            project.updated_at = utcnow()
+            await uow.projects.update(project)
+            await uow.commit()
+
+        if self._inbox is not None:
+            await self._inbox.regroup_project(project_id)
+        await announce_patron_changed(self._bus, ws, project_id, str(patron_user_id))
+        return project
+
     # ── phase changes (spec 001 FR-004, FR-005) ─────────────────────────────────
     async def propose_phase(
         self, project_id: UUID, *, target_phase: ProjectStatus, reason: str
@@ -767,15 +808,13 @@ class ProjectService:
             project = await self._writable(uow, project_id)
             project_rules.assert_phase_transition(project.status, target_phase)
             workspace_id = project.workspace_id
-            recipient = project.created_by_user_id
 
-        if self._inbox is None or not recipient or workspace_id is None:
+        if self._inbox is None or workspace_id is None:
             return
         from armarius.domain.entities.inbox_item import InboxItemKind
 
         await self._inbox.place(
             workspace_id=workspace_id,
-            recipient_user_id=recipient,
             kind=InboxItemKind.PHASE_DECISION,
             title=f"Trưởng dự án đề xuất chuyển sang giai đoạn '{target_phase}'",
             body=reason,
@@ -803,15 +842,13 @@ class ProjectService:
         async with self._uow() as uow:
             project = await self._writable(uow, project_id)
             workspace_id = project.workspace_id
-            recipient = project.created_by_user_id
 
-        if self._inbox is None or not recipient or workspace_id is None:
+        if self._inbox is None or workspace_id is None:
             return
         from armarius.domain.entities.inbox_item import InboxItemKind
 
         await self._inbox.place(
             workspace_id=workspace_id,
-            recipient_user_id=recipient,
             kind=InboxItemKind.PHASE_DECISION,
             title=f"Đợt việc đã khép — {project.name}",
             body=summary,
@@ -865,7 +902,7 @@ class ProjectService:
         if project_rules.is_closed(target_phase):
             await self._retire_open_letters(project_id)
         else:
-            await self._resolve_phase_questions(project_id, updated.created_by_user_id)
+            await self._resolve_phase_questions(project_id, user_id)
             # The Leader runs this project and has just had its phase moved under it
             # (FR-047). A closed project is the one move with nobody left to tell (FR-005).
             await self._tell_the_leader(
@@ -899,9 +936,8 @@ class ProjectService:
                 raise project_rules.InvalidPhaseTransition(
                     "project_not_ready_for_tasks", status=str(project.status)
                 )
-            recipient = project.created_by_user_id
 
-        answered = await self._close_batch_letters(project_id, recipient)
+        answered = await self._close_batch_letters(project_id, user_id)
         if not answered:
             return False
 
@@ -924,7 +960,7 @@ class ProjectService:
         return True
 
     async def _close_batch_letters(
-        self, project_id: UUID, recipient: str | None
+        self, project_id: UUID, decided_by: str | None
     ) -> int:
         """Close the wrap-up letters still waiting on this project. Returns how many.
 
@@ -932,16 +968,17 @@ class ProjectService:
         is the same kind of letter and a different question; closing it here would record
         an answer to something the patron was never asked.
         """
-        if self._inbox is None or not recipient:
+        if self._inbox is None:
             return 0
-        from armarius.domain.entities.inbox_item import InboxItemKind
+        from armarius.domain.entities.inbox_item import InboxItemKind, InboxItemStatus
 
         closed = 0
-        for item in await self._inbox.list_for(recipient, project_id=project_id):
+        for item in await self._inbox.pending_for_project(project_id):
             offered = (item.attempt_dossier or {}).get("choices") or ()
             if item.kind is InboxItemKind.PHASE_DECISION and "mo_dot_moi" in offered:
-                await self._inbox.resolve(item.id)
-                closed += 1
+                done = await self._inbox.resolve_as(item.id, decided_by)
+                if done is not None and done.status is InboxItemStatus.RESOLVED:
+                    closed += 1
         return closed
 
     async def _tell_the_leader(
@@ -1024,16 +1061,16 @@ class ProjectService:
             logger.info("project %s closed; retired %s open letters", project_id, retired)
 
     async def _resolve_phase_questions(
-        self, project_id: UUID, recipient: str | None
+        self, project_id: UUID, decided_by: str | None
     ) -> None:
-        """Deciding closes what was waiting — the patron does not tidy up by hand."""
-        if self._inbox is None or not recipient:
+        """Deciding closes what was waiting — for everyone it was asked of (spec 005 R4)."""
+        if self._inbox is None:
             return
         from armarius.domain.entities.inbox_item import InboxItemKind
 
-        for item in await self._inbox.list_for(recipient, project_id=project_id):
+        for item in await self._inbox.pending_for_project(project_id):
             if item.kind is InboxItemKind.PHASE_DECISION:
-                await self._inbox.resolve(item.id)
+                await self._inbox.resolve_as(item.id, decided_by)
 
     async def _publish(
         self, project_id: UUID, event: str, payload: dict[str, object]

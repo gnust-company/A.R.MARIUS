@@ -1415,12 +1415,8 @@ class TaskService:
             project = await uow.projects.get(task.project_id)
         if project is None or project.workspace_id is None:
             return
-        recipient = project.created_by_user_id
-        if not recipient:
-            return
         await self._inbox.place(
             workspace_id=project.workspace_id,
-            recipient_user_id=recipient,
             kind=InboxItemKind.MAJOR_CHANGE_APPROVAL,
             title=task.title,
             body=(

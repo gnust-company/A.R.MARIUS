@@ -39,7 +39,7 @@ from armarius.application.use_cases.tasks import (
 )
 from armarius.application.use_cases.types import UowFactory
 from armarius.application.use_cases.wake_engine import WakeEngine
-from armarius.domain.entities.inbox_item import InboxItem, InboxItemKind, InboxItemStatus
+from armarius.domain.entities.inbox_item import InboxItem, InboxItemKind
 from armarius.domain.entities.push_reason import TaskPushReason
 from armarius.domain.entities.run import WakeSource
 from armarius.domain.entities.task import Task, TaskDrive, TaskStatus
@@ -380,7 +380,7 @@ class RecoveryEscalator:
         self,
         item_id: UUID,
         *,
-        recipient_user_id: str | None = None,
+        answered_by: str | None = None,
         now: datetime | None = None,
     ) -> InboxItem:
         """The patron handled a Mức 3 letter — recompute, and put the task back in view.
@@ -402,7 +402,7 @@ class RecoveryEscalator:
         return await self.answer_escalation(
             item_id,
             answer=EscalationAnswer.HANDLED,
-            recipient_user_id=recipient_user_id,
+            answered_by=answered_by,
             now=now,
         )
 
@@ -413,7 +413,7 @@ class RecoveryEscalator:
         answer: EscalationAnswer,
         marius_id: UUID | None = None,
         text: str | None = None,
-        recipient_user_id: str | None = None,
+        answered_by: str | None = None,
         now: datetime | None = None,
     ) -> InboxItem:
         """The patron answers a Mức 3 letter: act on the task **and** close the letter.
@@ -443,9 +443,13 @@ class RecoveryEscalator:
 
         async with self._uow() as uow:
             item, ours = await self._inbox.resolve_within(
-                uow, item_id, recipient_user_id=recipient_user_id
+                uow, item_id, answered_by=answered_by
             )
             if not ours:
+                # Somebody else in the letter's group answered first: say so rather than
+                # pretend this answer landed (spec 005 FR-031). The same person pressing
+                # again is a repeat, and a repeat changes nothing (FR-061e).
+                self._inbox.refuse_late_answer(item, answered_by)
                 return item
             task_id = item.task_id
             acts_on_task = (
@@ -468,7 +472,7 @@ class RecoveryEscalator:
                         task_id,
                         marius_id,
                         transfer_reason=text,
-                        user_id=recipient_user_id,
+                        user_id=answered_by,
                     )
                 elif answer is EscalationAnswer.NEXT_ACTION:
                     await self._tasks.set_next_action_within(uow, task_id, text)
@@ -478,7 +482,7 @@ class RecoveryEscalator:
                         task_id,
                         TaskStatus.CANCELLED,
                         reason=text,
-                        user_id=recipient_user_id,
+                        user_id=answered_by,
                     )
             if item.kind is InboxItemKind.ESCALATION and task_id is not None:
                 await self.stand_down_within(uow, task_id, now=now)
@@ -719,7 +723,6 @@ class RecoveryEscalator:
     ) -> None:
         """Mức 3 — ask the patron, and hand over everything already tried (FR-061)."""
         async with self._uow() as uow:
-            recipient = await self._route_to_patron(uow, task)
             workspace_id = await self._workspace_of(uow, task)
             # Are they already looking at this task? Asked of the inbox, because that is
             # where the answer lives — the rung cannot be trusted for it, since a changed
@@ -737,9 +740,9 @@ class RecoveryEscalator:
                 task.id,
             )
             return
-        if not recipient or workspace_id is None:
+        if workspace_id is None:
             logger.warning(
-                "task %s reached level 3 with nobody to ask; the flag stands", task.id
+                "task %s reached level 3 outside any workspace; the flag stands", task.id
             )
             return
 
@@ -791,7 +794,6 @@ class RecoveryEscalator:
         }
         item = await self._inbox.place(
             workspace_id=workspace_id,
-            recipient_user_id=recipient,
             kind=InboxItemKind.ESCALATION,
             title=f"{task.identifier or task.id} đình trệ, cần bạn quyết",
             body=(
@@ -816,42 +818,17 @@ class RecoveryEscalator:
             task_id=task.id,
             attempt_dossier=dossier,
         )
-        await self._bus.publish(
-            patron_topic(recipient),
-            EVENT_LEVEL_3,
-            {
-                "item_id": str(item.id),
-                "task_id": str(task.id),
-                "identifier": task.identifier,
-                "level1_attempts": ladder.attempts,
-            },
-        )
-
-    # ── routing ──────────────────────────────────────────────────────────────────
-    async def _route_to_patron(self, uow: UnitOfWork, task: Task) -> str:
-        """Who to ask, in order of how directly they are responsible (FR-035).
-
-        The seat's granter first — they put this agent on this work. Falling back to the
-        project's creator and then the workspace owner is not sloppiness: a Level-3
-        escalation that cannot find a recipient is an alarm that rings into an empty room,
-        which is worse than asking someone slightly too senior.
-        """
-        if task.project_id is None:  # pragma: no cover - defensive
-            return ""
-        if task.assigned_marius_id is not None:
-            for grant in await uow.seat_grants.list_by_project(task.project_id):
-                if grant.marius_id == task.assigned_marius_id:
-                    if (grant.granted_by_user_id or "").strip():
-                        return grant.granted_by_user_id or ""
-        project = await uow.projects.get(task.project_id)
-        if project is not None and (project.created_by_user_id or "").strip():
-            return project.created_by_user_id or ""
-        workspace = (
-            await uow.workspaces.get(project.workspace_id)
-            if project is not None and project.workspace_id
-            else None
-        )
-        return (workspace.owner_user_id or "") if workspace else ""
+        for recipient in item.recipient_user_ids:
+            await self._bus.publish(
+                patron_topic(recipient),
+                EVENT_LEVEL_3,
+                {
+                    "item_id": str(item.id),
+                    "task_id": str(task.id),
+                    "identifier": task.identifier,
+                    "level1_attempts": ladder.attempts,
+                },
+            )
 
     @staticmethod
     async def _refuse_if_closed(uow: UnitOfWork, item: InboxItem) -> None:
@@ -983,27 +960,22 @@ class OfflineFalloutService:
             if project is None:  # pragma: no cover - defensive
                 return
             workspace_id = project.workspace_id
-            recipient = (project.created_by_user_id or "").strip()
-            if not recipient and workspace_id is not None:
-                workspace = await uow.workspaces.get(workspace_id)
-                recipient = (workspace.owner_user_id or "").strip() if workspace else ""
             name = project.name
-            already_asking = bool(recipient) and any(
+            # Asked of the project, not of one person (spec 005 R4): the question is
+            # whether this project is already asking it, whoever it is asking.
+            already_asking = any(
                 item.kind is InboxItemKind.ESCALATION and item.task_id is None
-                for item in await uow.inbox.list_for_recipient(
-                    recipient, status=InboxItemStatus.PENDING, project_id=project_id
-                )
+                for item in await uow.inbox.list_pending_for_project(project_id)
             )
         if already_asking:
             return
-        if not recipient or workspace_id is None:
+        if workspace_id is None:
             logger.warning(
-                "project %s lost its Leader with nobody to tell", project_id
+                "project %s lost its Leader outside any workspace", project_id
             )
             return
         await self._inbox.place(
             workspace_id=workspace_id,
-            recipient_user_id=recipient,
             kind=InboxItemKind.ESCALATION,
             title=f"Trưởng dự án của {name} đang ngoại tuyến",
             body=(

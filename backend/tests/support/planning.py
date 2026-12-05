@@ -73,9 +73,15 @@ async def operating_project(
     *,
     name: str = "Apollo",
     items: list[dict] | None = None,
+    owner: tuple[dict, str] | None = None,
 ) -> OperatingProject:
-    """Dựng dự án, mời đủ người, Trưởng dự án trình bối cảnh và kế hoạch, người chủ duyệt."""
-    h, ws_id = await register(c, email)
+    """Dựng dự án, mời đủ người, Trưởng dự án trình bối cảnh và kế hoạch, người chủ duyệt.
+
+    `owner` là `(headers, workspace_id)` của một người đã đăng ký sẵn — cho bài kiểm cần dự án
+    nằm trong workspace của một người trong `tests.support.people`; bỏ trống thì đăng ký mới
+    bằng `email`.
+    """
+    h, ws_id = owner if owner is not None else await register(c, email)
     created = await c.post(
         f"/v1/workspaces/{ws_id}/projects",
         headers=h,

@@ -262,17 +262,8 @@ ENGLISH: dict[str, str] = {
     "rejection_needs_reason": (
         "A rejection must say why — the worker needs to know what to fix."
     ),
-    "signer_unknown_no_assignee": (
-        "This task has no worker yet, so nobody knows who has to sign."
-    ),
-    "signer_unknown_no_granter": (
-        "This agent's seat does not record who granted it, so the signer cannot be "
-        "inferred (FR-034)."
-    ),
-    "signer_unknown_no_seat": "The agent on this task holds no seat on this project.",
-    "not_the_signing_patron": (
-        "Only the patron who granted the seat of the agent that did this work may sign it."
-    ),
+    "already_answered": "Someone else already answered this.",
+    "patron_only": "Only the project's patron can change this.",
     # ── the recovery ladder ───────────────────────────────────────────────────
     "not_the_leaders_call": (
         "This task is not waiting on the Leader's decision, so no recovery action can be "

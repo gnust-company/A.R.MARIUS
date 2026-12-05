@@ -142,14 +142,15 @@ class ApprovalRepository(ABC):
 
 
 class AutoApprovalRepository(ABC):
-    """One patron's auto-approval switch per project (spec 001 §5, FR-036)."""
+    """The project's auto-approval switch (spec 001 FR-036, spec 005 R5): one per project."""
 
     @abstractmethod
-    async def get(self, project_id: UUID, user_id: str) -> AutoApproval | None: ...
+    async def get(self, project_id: UUID) -> AutoApproval | None: ...
     @abstractmethod
     async def set_enabled(
         self, project_id: UUID, user_id: str, *, enabled: bool
-    ) -> AutoApproval: ...
+    ) -> AutoApproval:
+        """Flip the project's switch; `user_id` is recorded as who flipped it."""
 
 
 class AgentChatRepository(ABC):
@@ -649,16 +650,36 @@ class TaskLogRepository(ABC):
 
 
 class InboxRepository(ABC):
-    """Patron inbox items (spec 001 §11)."""
+    """Patron inbox items (spec 001 §11): one letter, many recipients (spec 005 R4)."""
 
     @abstractmethod
-    async def add(self, item: InboxItem) -> InboxItem: ...
+    async def add(self, item: InboxItem) -> InboxItem:
+        """Write the letter and one recipient row per `item.recipient_user_ids`."""
 
     @abstractmethod
     async def get(self, item_id: UUID) -> InboxItem | None: ...
 
     @abstractmethod
-    async def update(self, item: InboxItem) -> InboxItem: ...
+    async def update(self, item: InboxItem) -> InboxItem:
+        """Write back the reminder tier, wording and dossier. **Never the status**: a letter
+        leaves the waiting list only through `close`, so two people answering at once
+        cannot both believe they did."""
+
+    @abstractmethod
+    async def close(
+        self,
+        item_id: UUID,
+        *,
+        status: InboxItemStatus,
+        resolved_at: datetime,
+        answered_by_user_id: str | None = None,
+    ) -> bool:
+        """Take the letter off the waiting list if it is still on it, in one statement
+        (`UPDATE … WHERE status = 'pending'`). `False` means somebody got there first."""
+
+    @abstractmethod
+    async def set_recipients(self, item_id: UUID, user_ids: Sequence[str]) -> None:
+        """Replace who the letter is addressed to (spec 005 FR-033)."""
 
     @abstractmethod
     async def list_for_recipient(
@@ -667,7 +688,12 @@ class InboxRepository(ABC):
         *,
         status: InboxItemStatus | None = None,
         project_id: UUID | None = None,
-    ) -> Sequence[InboxItem]: ...
+    ) -> Sequence[InboxItem]:
+        """Letters this person is one of the recipients of."""
+
+    @abstractmethod
+    async def list_for_task(self, task_id: UUID) -> Sequence[InboxItem]:
+        """Every letter about this task, whatever its status, oldest first."""
 
     @abstractmethod
     async def list_pending_for_task(self, task_id: UUID) -> Sequence[InboxItem]: ...
@@ -676,9 +702,8 @@ class InboxRepository(ABC):
     async def list_pending_for_project(self, project_id: UUID) -> Sequence[InboxItem]:
         """Every item still waiting on this project, whoever it was addressed to.
 
-        Not scoped to a recipient, unlike the patron-facing reads: closing a project has
-        to clear what it leaves behind for *everyone* it ever asked, and the closer is not
-        always the patron who was asked.
+        Also the duplicate check (spec 005 R4): *is this project already asking this
+        question* is asked of the project and the kind of letter, never of one person.
         """
 
     @abstractmethod

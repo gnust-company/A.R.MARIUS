@@ -40,6 +40,7 @@ from armarius.presentation.schemas import (
     ProjectContextViewOut,
     ProjectDetailOut,
     ProjectOut,
+    ProjectPatronIn,
     RosterRoleOut,
     SeatAgentIn,
     SeatGrantOut,
@@ -203,6 +204,27 @@ async def update_project(
     return await _detail(container, project)
 
 
+@router.patch("/projects/{project_id}/patron", response_model=ProjectDetailOut)
+async def change_project_patron(
+    project_id: UUID,
+    body: ProjectPatronIn,
+    container: ContainerDep,
+    user: CurrentUser,
+) -> ProjectDetailOut:
+    """Hand the project to another member to answer for (spec 005 FR-030, FR-033).
+
+    An owner or the current patron; anyone else in the workspace gets 403 `role_required`.
+    The new patron must be a member — anybody else is 404. Letters still waiting on the
+    project are readdressed to their new group, and `project.patron_changed` goes out on the
+    project's and the workspace's channels.
+    """
+    await _require_owned_project(container, user, project_id)
+    project = await container.projects.change_patron(
+        project_id, patron_user_id=body.user_id, by_user_id=UUID(str(user.id))
+    )
+    return await _detail(container, project)
+
+
 @router.delete("/projects/{project_id}", status_code=204)
 async def delete_project(
     project_id: UUID, container: ContainerDep, user: CurrentUser
@@ -226,19 +248,21 @@ async def get_roster(
 async def get_auto_approval(
     project_id: UUID, container: ContainerDep, user: CurrentUser
 ) -> AutoApprovalOut:
-    """This patron's own switch. Off until they turn it on (FR-038)."""
-    await _require_owned_project(container, user, project_id)
-    enabled = await container.approvals.auto_approval(project_id, str(user.id))
-    return AutoApprovalOut(project_id=project_id, user_id=str(user.id), enabled=enabled)
+    """The project's switch. Off until its patron turns it on (FR-038, spec 005 R5)."""
+    project = await _require_owned_project(container, user, project_id)
+    enabled = await container.approvals.auto_approval(project_id)
+    return AutoApprovalOut(
+        project_id=project_id, user_id=project.patron_user_id or "", enabled=enabled
+    )
 
 
 @router.put("/projects/{project_id}/auto-approval", response_model=AutoApprovalOut)
 async def set_auto_approval(
     project_id: UUID, body: AutoApprovalIn, container: ContainerDep, user: CurrentUser
 ) -> AutoApprovalOut:
-    """Only the patron flips their own switch — there is no agent-facing route for this
-    on purpose (FR-038): an agent that could waive its own second signature would have
-    turned two signatures into one."""
+    """Only the project's patron flips it (spec 005 R5) — there is no agent-facing route
+    for this on purpose (FR-038): an agent that could waive its own second signature would
+    have turned two signatures into one."""
     await _require_owned_project(container, user, project_id)
     enabled = await container.approvals.set_auto_approval(
         project_id, str(user.id), enabled=body.enabled

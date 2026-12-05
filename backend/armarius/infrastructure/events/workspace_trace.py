@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from uuid import UUID
 
 from armarius.application.ports.workspace_trace import WorkspaceTracePublisher
-from armarius.infrastructure.events.topic_bus import TopicEventBus, patron_topic
+from armarius.infrastructure.events.topic_bus import TopicEventBus, patron_topic, project_topic
 
 
 class ControlBusWorkspaceTrace(WorkspaceTracePublisher):
@@ -136,3 +136,19 @@ async def announce_invitation_received(bus: TopicEventBus | None, user_id: UUID)
     if bus is None:
         return
     await bus.publish(patron_topic(user_id), EVENT_INVITATION_RECEIVED, {})
+
+
+#: A project's patron changed (spec 005 FR-030, FR-033). On the project's own channel for the
+#: page showing it, and on the workspace's for lists of projects. A signal to read again, not
+#: the state: the payload names the project and the new patron, nothing more.
+EVENT_PATRON_CHANGED = "project.patron_changed"
+
+
+async def announce_patron_changed(
+    bus: TopicEventBus | None, workspace_id: UUID, project_id: UUID, patron_user_id: str
+) -> None:
+    if bus is None:
+        return
+    payload = {"project_id": str(project_id), "patron_user_id": patron_user_id}
+    await bus.publish(project_topic(project_id), EVENT_PATRON_CHANGED, payload)
+    await bus.publish(f"ws:{workspace_id}", EVENT_PATRON_CHANGED, payload)

@@ -137,13 +137,33 @@ def _plans(uow_factory, bus=None) -> PlanService:
     )
 
 
-async def _project_with_patron(uow_factory, patron: str = "patron-1"):
-    ws = await WorkspaceService(uow_factory).create_workspace("WS")
+#: Filled in by `_project_with_patron`: the person the project's letters go to.
+PATRON: dict[str, str] = {}
+
+
+async def _project_with_patron(uow_factory):
+    """A workspace owned by a real person who also answers for its one project — letters go to
+    the people of the workspace (spec 005 FR-031), so the patron has to be one of them."""
+    from uuid import uuid4
+
+    from armarius.domain.entities.user import User
+
+    patron = User.create(
+        email=f"patron-{uuid4().hex[:8]}@armarius.dev",
+        username=f"patron{uuid4().hex[:8]}",
+        full_name="Người duyệt",
+        password="x",
+    )
+    async with uow_factory() as uow:
+        await uow.users.add(patron)
+        await uow.commit()
+    PATRON["id"] = str(patron.id)
+    ws = await WorkspaceService(uow_factory).create_workspace("WS", owner_user_id=str(patron.id))
     async with uow_factory() as uow:
         project = await uow.projects.add(
             Project(
                 workspace_id=ws.id, name="P", slug="p", key="P1",
-                created_by_user_id=patron,
+                created_by_user_id=str(patron.id), patron_user_id=str(patron.id),
             )
         )
         await uow.commit()
@@ -160,7 +180,7 @@ async def test_each_of_the_five_areas_parks_on_the_patron(uow_factory, area) -> 
     )
 
     assert item.kind is InboxItemKind.MAJOR_CHANGE_APPROVAL
-    assert item.recipient_user_id == "patron-1"
+    assert item.recipient_user_ids == [PATRON["id"]]
     assert item.project_id == project.id
 
 
