@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -32,5 +32,4 @@
 ## Notes
 
 - Bối cảnh nhắc tên cột và số chỗ gọi trong code để người đọc thấy quy mô; phần yêu cầu không ràng buộc cách làm.
-- Còn 3 chỗ [NEEDS CLARIFICATION]: FR-021 (mức truy cập mặc định của agent), FR-031 (ai thấy và trả lời thư của dự án),
-  FR-040 (chat với Trưởng dự án dùng chung hay riêng từng người).
+- Ba câu đã chốt 2026-12-05 (FR-021, FR-031, FR-040), kèm luật máy mới của người chủ (FR-025, FR-026). Chat với agent không phải Trưởng dự án (cuối FR-040) suy theo cùng nguyên tắc, chờ người chủ xác nhận trong PR docs.
