@@ -229,6 +229,48 @@ async def require_runnable_for(
     await require_runnable(uow, project.patron_user_id, marius_id)
 
 
+# ── who is talking (spec 005 FR-040, FR-050, research R8) ────────────────────────────
+
+
+@dataclass(frozen=True)
+class Speaker:
+    user_id: str
+    name: str
+    #: The English phrase an agent reads beside the name: "project patron", "owner of this
+    #: agent". Empty when the person has no role to name in this conversation.
+    label: str = ""
+
+
+async def speaker_of(
+    uow: UnitOfWork,
+    user_id: str | UUID | None,
+    *,
+    project: Project | None = None,
+    agent: Marius | None = None,
+) -> Speaker | None:
+    """Who is writing, by name and by what they are to this project and agent."""
+    who = _as_uuid(user_id)
+    if who is None:
+        return None
+    user = await uow.users.get(who)
+    name = (user.full_name or user.email) if user else ""
+    roles: list[str] = []
+    if project is not None and _as_uuid(project.patron_user_id) == who:
+        roles.append("project patron")
+    if agent is not None and _as_uuid(agent.owner_user_id) == who:
+        roles.append("owner of this agent")
+    return Speaker(user_id=str(who), name=name, label=", ".join(roles))
+
+
+def turn_author(entry: dict) -> str:
+    """A transcript entry's speaker as the agent reads it: "Lan (project patron)"."""
+    name = str(entry.get("author_name") or "").strip()
+    label = str(entry.get("author_label") or "").strip()
+    if not name:
+        return ""
+    return f"{name} ({label})" if label else name
+
+
 def _as_uuid(raw: object) -> UUID | None:
     if raw is None or raw == "":
         return None
@@ -239,6 +281,9 @@ def _as_uuid(raw: object) -> UUID | None:
 
 
 __all__ = [
+    "Speaker",
+    "speaker_of",
+    "turn_author",
     "can_run",
     "require_runnable",
     "require_runnable_for",

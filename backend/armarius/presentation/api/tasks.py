@@ -302,8 +302,9 @@ async def post_comment(
     comment = await container.threads.post_comment(
         task_id=task_id,
         body=body.body,
-        author_kind=AuthorKind(body.author_kind),
-        # From the session (spec 005 FR-050): a mention runs the agent with this person's rights.
+        # A person's door writes a person's comment, signed by whoever is signed in (spec 005
+        # FR-050) — a mention then runs the agent with this person's rights.
+        author_kind=AuthorKind.HUMAN,
         author_user_id=str(user.id),
         extra_mentions=body.extra_mentions,
     )

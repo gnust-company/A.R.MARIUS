@@ -762,7 +762,10 @@ async def send_agent_chat(
     the agent cannot be reached or is still answering."""
     await _owned_agent(container, user, workspace_id, marius_id)
     await container.agent_chat.require_runnable(marius_id, str(user.id))
-    return _chat_out(marius_id, await container.agent_chat.send(marius_id, body.message))
+    return _chat_out(
+        marius_id,
+        await container.agent_chat.send(marius_id, body.message, user_id=str(user.id)),
+    )
 
 
 # ---------------------------------------------------------------------- skills

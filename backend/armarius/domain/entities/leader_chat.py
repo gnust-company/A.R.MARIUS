@@ -62,10 +62,28 @@ class ProjectLeaderConversation:
         """
         return f"project-chat-{self.id}-{leader_id}"
 
-    def append(self, role: str, text: str, ts: datetime) -> None:
+    def append(
+        self,
+        role: str,
+        text: str,
+        ts: datetime,
+        *,
+        author_user_id: str | None = None,
+        author_name: str | None = None,
+        author_label: str | None = None,
+    ) -> None:
+        """One turn. A person's turn says who said it (spec 005 FR-040, FR-050): several
+        people share one conversation, and the agent and the screen both need to know which
+        of them is talking. `author_label` is the English role phrase the agent reads."""
+        entry: dict = {"role": role, "text": text, "ts": ts.isoformat()}
+        if author_user_id:
+            entry["author_user_id"] = author_user_id
+            entry["author_name"] = author_name or ""
+            if author_label:
+                entry["author_label"] = author_label
         self.transcript = [
             *self.transcript,
-            {"role": role, "text": text, "ts": ts.isoformat()},
+            entry,
         ]
 
     def append_system(

@@ -397,7 +397,9 @@ class TaskService:
         await self._settle_drive(task_id)
         return updated
 
-    async def reject_proposed(self, task_id: UUID, *, reason: str | None = None) -> Task:
+    async def reject_proposed(
+        self, task_id: UUID, *, reason: str | None = None, user_id: str | None = None
+    ) -> Task:
         """Turn down a proposal: ``draft → cancelled`` (no wake)."""
         async with self._uow() as uow:
             task = await uow.tasks.get(task_id)
@@ -416,6 +418,7 @@ class TaskService:
                 task_id,
                 TaskLogKind.STATUS_CHANGED,
                 actor_kind=ActorKind.USER,
+                actor_user_id=user_id,
                 before=before,
                 after=str(TaskStatus.CANCELLED),
                 reason=task.status_reason,

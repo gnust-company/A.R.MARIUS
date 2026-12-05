@@ -58,6 +58,8 @@ async def get_leader_chat(
     project_id: UUID, container: ContainerDep, user: CurrentUser
 ) -> LeaderChatOut:
     await _require_owned_project(container, user, project_id)
+    # The patron and the Leader's owner only (spec 005 FR-040); others find no chat here.
+    await container.leader_chat.may_talk(project_id, str(user.id))
     view = await container.leader_chat.get_or_open(project_id)
     return _to_out(view)
 
@@ -70,7 +72,10 @@ async def send_leader_chat(
     user: CurrentUser,
 ) -> LeaderChatOut:
     await _require_owned_project(container, user, project_id)
-    view = await container.leader_chat.send(project_id=project_id, message=body.message)
+    await container.leader_chat.may_talk(project_id, str(user.id))
+    view = await container.leader_chat.send(
+        project_id=project_id, message=body.message, user_id=str(user.id)
+    )
     return _to_out(view)
 
 
@@ -94,7 +99,7 @@ async def approve_task(
     if task is None or task.project_id is None:
         raise NotFound("task_not_found")
     await _require_owned_project(container, user, task.project_id)
-    approved = await container.tasks.approve_proposed(task_id)
+    approved = await container.tasks.approve_proposed(task_id, user_id=str(user.id))
     return await task_out(container, approved)
 
 
@@ -106,5 +111,5 @@ async def reject_task(
     if task is None or task.project_id is None:
         raise NotFound("task_not_found")
     await _require_owned_project(container, user, task.project_id)
-    rejected = await container.tasks.reject_proposed(task_id)
+    rejected = await container.tasks.reject_proposed(task_id, user_id=str(user.id))
     return await task_out(container, rejected)

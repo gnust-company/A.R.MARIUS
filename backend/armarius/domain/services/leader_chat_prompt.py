@@ -20,7 +20,7 @@ the patron signed off are listed in the prompt, and work outside them is a scope
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from armarius.domain.services.wake_prompt import NONE_MARKER, ProjectBrief
@@ -45,8 +45,20 @@ class PlanScopeEntry:
 
 @dataclass(frozen=True)
 class ChatTurn:
-    role: str  # "patron" | "leader" | "system"
+    role: str  # "patron" | "leader" | "system" — "patron" means *a person*, whoever it is
     text: str
+    # Who said it, as the agent reads it: "Lan (project patron)". Empty on turns written
+    # before people were named (spec 005 FR-040), which then read as "Patron".
+    author: str = ""
+
+
+def speaker(turn: ChatTurn, *, own: str = "You") -> str:
+    """How a turn is attributed in a packet (spec 005 R8). English: the agent reads it."""
+    if turn.role == "patron":
+        return f"From {turn.author}" if turn.author else "Patron"
+    if turn.role in ("leader", "agent"):
+        return own
+    return "System"
 
 
 @dataclass(frozen=True)
@@ -69,12 +81,15 @@ class LeaderChatContext:
     # Leader knows the duties attached to its seat. Empty when the leader role has none.
     leader_role_description: str = ""
     # Part 3 of the four-part core (FR-044): why this turn is happening at all. Empty when
-    # the patron simply wrote something — then the reason is their message, sitting right
+    # the person simply wrote something — then the reason is their message, sitting right
     # there in the conversation, and repeating it as a heading would be noise.
     wake_reason: str = ""
     # What this particular call type owes on top of the core (FR-044a): the snag list of a
     # cadence sweep, the dossier behind an escalation. Agent-only, so English.
     wake_detail: str = ""
+    # The people this conversation is with: the project's patron and the owner of this agent
+    # (spec 005 FR-040), as "Lan (project patron)". Empty on an old project with neither.
+    responsible: list[str] = field(default_factory=list)
 
 
 def _value(text: str | None) -> str:
@@ -90,9 +105,12 @@ def build_leader_chat_prompt(ctx: LeaderChatContext, *, carrying_on: bool = Fals
     if ctx.leader_role_description:
         lines.append(ctx.leader_role_description.strip())
     lines.append(
-        "This is the project's **Chat with Leader** — a 1-1 conversation with your patron "
-        "about anything in the project (direction, status, planning, decisions)."
+        "This is the project's **Chat with Leader** — a conversation with the people "
+        "responsible for this project about anything in it (direction, status, planning, "
+        "decisions). Each of their messages says who wrote it; answer that person."
     )
+    if ctx.responsible:
+        lines.append(f"- The people responsible for this project: {', '.join(ctx.responsible)}.")
     lines.append("")
 
     lines.append("## Where you are")
@@ -171,22 +189,20 @@ def build_leader_chat_prompt(ctx: LeaderChatContext, *, carrying_on: bool = Fals
         if new:
             lines.append("## New since your last reply")
             for t in new:
-                who = {"patron": "Patron", "leader": "You"}.get(t.role, "System")
-                lines.append(f"- {who}: {t.text}")
+                lines.append(f"- {speaker(t)}: {t.text}")
             lines.append("")
     elif ctx.recent_turns:
         lines.append("## Conversation so far")
         for t in ctx.recent_turns:
             # A system line is neither the patron speaking nor the Leader: attributing it
             # to "You" fed the Leader its own wake notices back as things it had said.
-            who = {"patron": "Patron", "leader": "You"}.get(t.role, "System")
-            lines.append(f"- {who}: {t.text}")
+            lines.append(f"- {speaker(t)}: {t.text}")
         lines.append("")
 
     lines.append("## How to act")
     lines.append(
-        "- Reply directly and concisely to the patron's latest message. Your reply is "
-        "shown to the patron as it streams — just answer, do NOT call any API to deliver it."
+        "- Reply directly and concisely to the latest message, to the person who wrote it. Your "
+        "reply is shown to them as it streams — just answer, do NOT call any API to deliver it."
     )
     lines.append(
         "- Ground your answer in the real project state before you respond: "
