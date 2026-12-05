@@ -58,7 +58,10 @@ export async function throwApiError(res: Response): Promise<never> {
 export function errorText(e: unknown, t: TFunction): string {
   if (e instanceof ApiError && e.code) {
     const key = `errors.${e.code}`
-    const rendered = t(key, { ...(e.params ?? {}) })
+    const params: Record<string, string> = { ...(e.params ?? {}) }
+    // A role travels as its key (`coordinator`); the sentence wants its name on screen.
+    if (params.at_least) params.at_least = t(`roles.${params.at_least}`, { defaultValue: params.at_least })
+    const rendered = t(key, params)
     if (rendered !== key) return rendered
   }
   if (e instanceof Error) return e.message

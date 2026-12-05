@@ -9,6 +9,7 @@
 // The store uses these mappers on hydration and mutation responses: every entity comes
 // through these functions before entering Zustand.
 
+import { isWorkspaceRole } from './permissions'
 import type {
   ArtifactDTO,
   CommentDTO,
@@ -123,11 +124,15 @@ export const PRIORITY_TO_DTO: Record<string, string> = {
 
 // ── Workspace ───────────────────────────────────────────────────────────────────────────
 
-export function workspaceToVM(dto: WorkspaceDTO, ownerId = ''): Workspace {
+export function workspaceToVM(dto: WorkspaceDTO): Workspace {
   return {
     id: dto.id,
     name: dto.name,
-    ownerId, // not exposed by the backend; populated from the user context on hydration
+    // Read from the server, never guessed from who is signed in (spec 005 R11): with more
+    // than one person in a workspace, *the signed-in user* and *the owner* stopped being the
+    // same thing.
+    myRole: isWorkspaceRole(dto.my_role) ? dto.my_role : undefined,
+    ownerNames: dto.owner_names ?? [],
     description: dto.slug, // backend has no description field – repurpose slug as a stopgap
     workspaceAgentId: dto.workspace_agent_id ?? undefined,
   }

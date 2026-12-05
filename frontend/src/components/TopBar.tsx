@@ -14,6 +14,7 @@ const SEGMENT_KEYS: Record<string, string> = {
   agents: 'nav.directory',
   machines: 'nav.machines',
   skills: 'nav.skills',
+  members: 'nav.members',
   inbox: 'nav.inbox',
   account: 'nav.account',
   roster: 'board.roster',

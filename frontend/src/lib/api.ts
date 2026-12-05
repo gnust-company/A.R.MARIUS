@@ -9,6 +9,7 @@
 // (FR-084a). Callers put it on screen through `errorText`, which words it in the patron's
 // language; `ApiError.message` is the server's English rendering, kept as the fallback.
 
+import type { WorkspaceRole } from './permissions'
 import { getToken, logout, refreshAccessToken, type UserDTO } from './auth'
 import { ApiError, throwApiError } from './errors'
 import { API_BASE } from './env'
@@ -152,6 +153,9 @@ export interface WorkspaceDTO {
   /** The designated host Marius (Workspace Agent) — null until one is seated (#32). */
   workspace_agent_id?: string | null
   created_at?: string | null
+  /** The caller's role here, from the server (spec 005 R11). */
+  my_role?: WorkspaceRole | null
+  owner_names?: string[]
 }
 
 export interface ProjectDTO {
@@ -425,6 +429,78 @@ export async function updateWorkspace(workspaceId: string, name: string): Promis
 
 export async function deleteWorkspace(workspaceId: string): Promise<void> {
   return del(`/v1/workspaces/${workspaceId}`)
+}
+
+// ── Members and invitations (spec 005) ─────────────────────────────────────────────────
+
+export interface MemberDTO {
+  user_id: string
+  name: string
+  email: string
+  role: WorkspaceRole
+  joined_at?: string | null
+}
+
+export async function listMembers(workspaceId: string): Promise<MemberDTO[]> {
+  return get<MemberDTO[]>(`/v1/workspaces/${workspaceId}/members`)
+}
+
+export type InvitableRole = Exclude<WorkspaceRole, 'owner'>
+
+export interface InvitationDTO {
+  id: string
+  email: string
+  role: InvitableRole
+  expires_at: string
+}
+
+/** Only ever returned when an invitation is made or renewed — the server keeps no copy. */
+export interface InvitationCreatedDTO extends InvitationDTO {
+  link: string
+}
+
+export async function inviteToWorkspace(
+  workspaceId: string,
+  email: string,
+  role: InvitableRole,
+): Promise<InvitationCreatedDTO> {
+  return post<InvitationCreatedDTO>(`/v1/workspaces/${workspaceId}/invitations`, { email, role })
+}
+
+export async function listInvitations(workspaceId: string): Promise<InvitationDTO[]> {
+  return get<InvitationDTO[]>(`/v1/workspaces/${workspaceId}/invitations`)
+}
+
+export async function revokeInvitation(workspaceId: string, invitationId: string): Promise<void> {
+  return del(`/v1/workspaces/${workspaceId}/invitations/${invitationId}`)
+}
+
+/** How many invitations wait for the signed-in address — no workspace, no inviter (FR-004). */
+export interface PendingInvitationsDTO {
+  pending_count: number
+  earliest_expires_at?: string | null
+}
+
+export async function getPendingInvitations(): Promise<PendingInvitationsDTO> {
+  return get<PendingInvitationsDTO>('/v1/invitations')
+}
+
+export interface InvitationPreviewDTO {
+  workspace_id: string
+  workspace_name: string
+  role: InvitableRole
+  invited_by_name: string
+  expires_at: string
+}
+
+export async function previewInvitation(token: string): Promise<InvitationPreviewDTO> {
+  return get<InvitationPreviewDTO>(`/v1/invitations/by-token/${encodeURIComponent(token)}`)
+}
+
+export async function acceptInvitation(
+  token: string,
+): Promise<{ workspace_id: string; role: InvitableRole }> {
+  return post(`/v1/invitations/by-token/${encodeURIComponent(token)}/accept`, {})
 }
 
 // ── Machines (spec 002) ────────────────────────────────────────────────────────────────
