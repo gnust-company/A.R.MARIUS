@@ -99,6 +99,10 @@ viết thì giữ lại.
   member. Không đụng được owner, không xoá được workspace' và đổi tên role cho tôi, owner -> coordinator -> member, ai
   lại để admin"*. Ba vai là
   `owner` / `coordinator` / `member` (FR-010).
+- Q: Tên tiếng Việt của ba vai? → A: người chủ đồng ý (2026-12-05, PR #302): **Chủ workspace / Người quản lý /
+  Thành viên** (research R12).
+- Q: Ai chat được với một agent **không phải** Trưởng dự án? → A: người chủ đồng ý (2026-12-05, PR #302): những người
+  chạy được agent ấy (FR-021), dùng chung một khung có ghi tên người nói (FR-040).
 
 ## User Scenarios & Testing *(mandatory)*
 
