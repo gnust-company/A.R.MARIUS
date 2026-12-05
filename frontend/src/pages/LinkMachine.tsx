@@ -318,7 +318,16 @@ export default function LinkMachine() {
                     size="sm"
                     value={workspaceId}
                     onChange={setChosenWorkspaceId}
-                    items={workspaces.map((ws) => ({ value: ws.id, label: ws.name }))}
+                    // Everyone's first workspace is called *Personal*, so a member of someone
+                    // else's reads two identical lines here. Whose it is tells them apart.
+                    items={workspaces.map((ws) => ({
+                      value: ws.id,
+                      label:
+                        ws.myRole && ws.myRole !== 'owner' && ws.ownerNames?.length
+                          ? `${ws.name} · ${t('workspaces.ownedBy', { names: ws.ownerNames.join(', ') })}`
+                          : ws.name,
+                      text: ws.name,
+                    }))}
                   />
                 </div>
               )}
