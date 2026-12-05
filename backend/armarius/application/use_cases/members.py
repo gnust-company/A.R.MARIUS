@@ -21,6 +21,7 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from armarius.application.ports.unit_of_work import UnitOfWork
@@ -50,6 +51,9 @@ from armarius.shared.errors import (
     NotFound,
     TooManyRequests,
 )
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from armarius.application.use_cases.departure import DepartureService
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +121,7 @@ class MemberService:
         self._uow = uow_factory
         self._bus = control_bus
         self._now = clock
+        self._departure: DepartureService | None = None
 
     # ── who is here ───────────────────────────────────────────────────────────────────
 
@@ -200,7 +205,16 @@ class MemberService:
             await _keep_an_owner(uow, workspace_id, leaving=member.user_id)
         await uow.memberships.remove(workspace_id, member.user_id)
 
+    def attach_departure(self, departure: DepartureService) -> None:
+        """What follows a person leaving (spec 005 FR-016). Attached after construction:
+        it needs the liveness clock, the wake engine and the inbox, which are built later."""
+        self._departure = departure
+
     async def _announce_gone(self, workspace_id: UUID, user_id: UUID) -> None:
+        # The consequences first, the announcement last: by the time the person's screens
+        # are told they are out, their machines, agents, chats and letters already say so.
+        if self._departure is not None:
+            await self._departure.carry_out(workspace_id, user_id)
         await announce_member_changed(self._bus, workspace_id)
         await announce_membership_revoked(self._bus, workspace_id, [user_id])
 

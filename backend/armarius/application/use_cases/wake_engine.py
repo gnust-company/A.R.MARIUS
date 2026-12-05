@@ -566,6 +566,34 @@ class WakeEngine:
             lambda: self._maybe_self_wake(run_id, failure=failure),
         )
 
+    async def stop_runs_of(self, marius_id: UUID, *, cause: str) -> list[UUID]:
+        """Stop whatever this agent is running right now, saying why (spec 005 FR-016).
+
+        Through the roads that already exist: whatever carries a run stops holding it — its
+        next contact is told to stop it — and the run is settled as *failed* with `cause`,
+        which hands the (agent, task) pair back exactly as a turn that blew up would.
+        Returns the runs it stopped.
+        """
+        async with self._uow() as uow:
+            active = [
+                r.id
+                for r in await uow.runs.list_by_marius(marius_id)
+                if r.status in ACTIVE_RUN_STATUSES
+            ]
+        return await self.stop_runs(active, cause=cause)
+
+    async def stop_runs(self, run_ids: Sequence[UUID], *, cause: str) -> list[UUID]:
+        """Stop these runs, saying why — the general form of `stop_runs_of`."""
+        wanted = list(dict.fromkeys(run_ids))
+        if not wanted:
+            return []
+        async with self._uow() as uow:
+            await uow.placements.let_go_of_runs(wanted)
+            await uow.commit()
+        for run_id in wanted:
+            await self._release_pair(run_id, cause=cause)
+        return wanted
+
     async def _release_pair(self, run_id: UUID, *, cause: str | None = None) -> None:
         """Hand the (agent, task) pair back, retrying a lost write race.
 

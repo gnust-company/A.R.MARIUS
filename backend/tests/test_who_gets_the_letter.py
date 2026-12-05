@@ -122,7 +122,7 @@ async def test_a_project_nobody_answers_for_still_reaches_the_owners(monkeypatch
     assert any("no patron in the workspace" in line for line in said)
 
 
-async def test_a_patron_who_left_hands_the_letters_to_the_owners(monkeypatch):
+async def test_a_patron_who_left_hands_the_project_to_an_owner():
     async with _client() as c:
         p = await team(c)
         ws = p["A"].personal_workspace_id
@@ -130,11 +130,12 @@ async def test_a_patron_who_left_hands_the_letters_to_the_owners(monkeypatch):
         await _set_patron(project, p["B"])
         await c.post(f"/v1/workspaces/{ws}/leave", headers=p["B"].headers)
 
-    said = _listen(monkeypatch)
-    group = await _group(project, None)
-
-    assert group == [str(p["A"].user_id)]
-    assert any("no patron in the workspace" in line for line in said)
+    # Leaving hands the project on to a remaining owner (spec 005 FR-016, R9), so the
+    # letters have a patron again rather than falling back on the owners.
+    async with SqlAlchemyUnitOfWork() as uow:
+        handed = await uow.projects.get(project)
+    assert handed is not None and handed.patron_user_id == str(p["A"].user_id)
+    assert await _group(project, None) == [str(p["A"].user_id)]
 
 
 async def test_every_owner_gets_every_letter():
