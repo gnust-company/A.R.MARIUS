@@ -259,7 +259,7 @@ kể cả một client viết tay.
 | `member` | Thành viên | Member |
 
 **Lý do**: không dùng chữ *điều phối*. Hiến pháp Điều V gọi Trưởng dự án là *vị trí điều phối của dự án*; dịch
-coordinator là *điều phối viên* sẽ làm người đọc lẫn một người với một agent. Người chủ duyệt bảng này trong PR docs.
+coordinator là *điều phối viên* sẽ làm người đọc lẫn một người với một agent. Người chủ đã duyệt bảng này (2026-12-05, PR #302).
 
 ---
 
