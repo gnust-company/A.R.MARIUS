@@ -75,6 +75,8 @@ ENGLISH: dict[str, str] = {
     # ── who is in a workspace (spec 005) ──────────────────────────────────────
     "role_required": "This needs the {at_least} role in this workspace.",
     "already_member": "That person is already a member of this workspace.",
+    "member_not_found": "That person is not a member of this workspace.",
+    "last_owner": "A workspace must keep at least one owner.",
     "invitation_not_found": "Invitation not found.",
     "invitation_role_not_allowed": (
         "An invitation can make someone a coordinator or a member, never an owner."

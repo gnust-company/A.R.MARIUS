@@ -5,8 +5,14 @@ copies by hand. Taking it up needs both the link and an account at the invited a
 because Armarius does not verify addresses at sign-up (decided 2026-12-05). Without the
 link, a person at that address is told only that an invitation is waiting.
 
-Changing roles, removing people and leaving (US2) come in the next part of spec 005; the
-consequences of removing someone (R9) after that.
+Changing roles, removing people and leaving (US2) live here too. Removing someone takes them
+out of the member table and closes their streams; what else follows — their machines, their
+agents, their letters (R9) — comes with the part of spec 005 that needs all of those in place.
+
+**A workspace always keeps an owner (FR-011).** Every change that could take the last one away
+first locks the workspace's owner rows, then counts. Two owners demoting each other at the same
+moment therefore cannot both see the other still there: the second waits for the first and
+reads its result.
 """
 
 from __future__ import annotations
@@ -27,12 +33,13 @@ from armarius.domain.entities.invitation import (
     hash_token,
     normalise_email,
 )
-from armarius.domain.entities.membership import Membership, WorkspaceRole
+from armarius.domain.entities.membership import Action, Membership, WorkspaceRole, role_can
 from armarius.domain.entities.user import User
 from armarius.infrastructure.events.topic_bus import TopicEventBus
 from armarius.infrastructure.events.workspace_trace import (
     announce_invitation_received,
     announce_member_changed,
+    announce_membership_revoked,
 )
 from armarius.shared.clock import utcnow
 from armarius.shared.errors import (
@@ -133,6 +140,69 @@ class MemberService:
                     )
                 )
             return views
+
+    # ── roles, removal, leaving (US2) ─────────────────────────────────────────────────
+
+    async def change_role(
+        self,
+        workspace_id: UUID,
+        *,
+        actor_role: WorkspaceRole,
+        target_id: UUID,
+        role: WorkspaceRole,
+    ) -> Membership:
+        """Give `target_id` a new role (FR-010, FR-011).
+
+        Anything that touches the owner role — making an owner, or changing one — is an
+        owner's to do. Between coordinator and member a coordinator may move people too.
+        """
+        async with self._uow() as uow:
+            target = await uow.memberships.get(workspace_id, target_id)
+            if target is None:
+                raise NotFound("member_not_found")
+            _may_touch(actor_role, target.role, role)
+            if target.role is role:
+                return target
+            if target.role is WorkspaceRole.OWNER:
+                await _keep_an_owner(uow, workspace_id, leaving=target_id)
+            await uow.memberships.set_role(workspace_id, target_id, role)
+            await uow.commit()
+            target.role = role
+        await announce_member_changed(self._bus, workspace_id)
+        return target
+
+    async def remove_member(
+        self, workspace_id: UUID, *, actor_role: WorkspaceRole, target_id: UUID
+    ) -> None:
+        """Take `target_id` out of the workspace (FR-015). What they made stays, with their
+        name on it; what follows for their machines, agents and letters is research R9."""
+        async with self._uow() as uow:
+            target = await uow.memberships.get(workspace_id, target_id)
+            if target is None:
+                raise NotFound("member_not_found")
+            _may_touch(actor_role, target.role, target.role)
+            await self._take_out(uow, workspace_id, target)
+            await uow.commit()
+        await self._announce_gone(workspace_id, target_id)
+
+    async def leave(self, workspace_id: UUID, user_id: UUID) -> None:
+        """Leave a workspace (FR-012). Coming back takes a new invitation."""
+        async with self._uow() as uow:
+            me = await uow.memberships.get(workspace_id, user_id)
+            if me is None:
+                raise NotFound("workspace_not_found")
+            await self._take_out(uow, workspace_id, me)
+            await uow.commit()
+        await self._announce_gone(workspace_id, user_id)
+
+    async def _take_out(self, uow: UnitOfWork, workspace_id: UUID, member: Membership) -> None:
+        if member.role is WorkspaceRole.OWNER:
+            await _keep_an_owner(uow, workspace_id, leaving=member.user_id)
+        await uow.memberships.remove(workspace_id, member.user_id)
+
+    async def _announce_gone(self, workspace_id: UUID, user_id: UUID) -> None:
+        await announce_member_changed(self._bus, workspace_id)
+        await announce_membership_revoked(self._bus, workspace_id, [user_id])
 
     # ── inviting ──────────────────────────────────────────────────────────────────────
 
@@ -268,3 +338,18 @@ class MemberService:
         except InvitationForOtherEmail as exc:
             raise Forbidden("invitation_for_other_email") from exc
         return invitation
+
+
+def _may_touch(actor: WorkspaceRole, current: WorkspaceRole, new: WorkspaceRole) -> None:
+    """FR-010: a coordinator moves people between coordinator and member; anything that
+    involves the owner role takes an owner."""
+    if WorkspaceRole.OWNER in (current, new) and not role_can(actor, Action.MANAGE_OWNERS):
+        raise Forbidden("role_required", at_least=str(WorkspaceRole.OWNER))
+
+
+async def _keep_an_owner(uow: UnitOfWork, workspace_id: UUID, *, leaving: UUID) -> None:
+    """Refuse when `leaving` is the only owner left (FR-011), holding the owners' rows so a
+    concurrent demotion has to wait and then see this one."""
+    owners = await uow.memberships.lock_owners(workspace_id)
+    if not any(o.user_id != leaving for o in owners):
+        raise Conflict("last_owner")
