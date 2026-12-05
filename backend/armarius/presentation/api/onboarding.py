@@ -16,6 +16,7 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
+from armarius.presentation.api.access import require_member
 from armarius.presentation.api.auth import CurrentUser
 from armarius.presentation.deps import ContainerDep
 from armarius.presentation.schemas import OnboardingAnswerIn, OnboardingOut
@@ -25,8 +26,10 @@ router = APIRouter(prefix="/v1", tags=["onboarding"])
 
 
 async def _require_owned_workspace(container, user, workspace_id: UUID):
+    """The workspace, if the caller is a member of it (spec 005 R2)."""
+    await require_member(container, user, workspace_id)
     ws = await container.workspaces.get_workspace(workspace_id)
-    if ws is None or ws.owner_user_id != str(user.id):
+    if ws is None:
         raise NotFound("workspace_not_found")
     return ws
 

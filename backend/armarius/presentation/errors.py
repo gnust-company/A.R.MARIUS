@@ -73,6 +73,7 @@ from armarius.shared.errors import (
     CodedError,
     Conflict,
     Forbidden,
+    Gone,
     NotFound,
     TooManyRequests,
     Unauthorized,
@@ -134,6 +135,7 @@ _ROUTING: tuple[tuple[type[Exception], int, str], ...] = (
     (WorkspaceAgentUnavailable, 409, "the Workspace Agent is not there to interview with"),
     (EscalationAnswerInvalid, 409, "this escalation does not take that action"),
     (Conflict, 409, "a coded refusal that is about state and nothing more specific fits"),
+    (Gone, 410, "spec 005 FR-005 — the invitation was real and is spent"),
     # 502 — the artifact store failed the publish mid-write; the caller did nothing wrong
     # and should send it again (FR-020, FR-020b).
     (ArtifactStoreUnreliable, 502, "the store did not keep what it was given"),

@@ -21,6 +21,8 @@ from fastapi import APIRouter, Request
 from sse_starlette.sse import EventSourceResponse
 
 from armarius.infrastructure.events.topic_bus import patron_topic, project_topic
+from armarius.infrastructure.events.workspace_trace import EVENT_MEMBERSHIP_REVOKED
+from armarius.presentation.api.access import require_member
 from armarius.presentation.api.auth import CurrentUser
 from armarius.presentation.deps import ContainerDep
 from armarius.shared.errors import NotFound
@@ -51,18 +53,43 @@ def _frame(event) -> dict:
 async def _require_own_workspace(
     container, user, workspace_id: UUID | None, not_found: str
 ) -> None:
-    """Every stream is workspace-scoped: not yours reads as *not found*, never *forbidden*,
-    so a caller cannot probe for the existence of another workspace's rows (Constitution I)."""
-    ws = (
-        await container.workspaces.get_workspace(workspace_id)
-        if workspace_id is not None
-        else None
-    )
-    if ws is None or ws.owner_user_id != str(user.id):
-        raise NotFound(not_found)
+    """Every stream is workspace-scoped: not a member reads as *not found*, never
+    *forbidden*, so a caller cannot probe for the existence of another workspace's rows
+    (Constitution I, spec 005 R2)."""
+    await require_member(container, user, workspace_id, not_found=not_found)
 
 
-async def _stream(container, request: Request, topic: str) -> EventSourceResponse:
+def _revoked(queue: asyncio.Queue, workspace_id: UUID) -> bool:
+    """Whether the person's own channel has said they lost `workspace_id` (spec 005 FR-015).
+
+    Drained without waiting: it is checked between the stream's own events, never instead of
+    them.
+    """
+    while True:
+        try:
+            event = queue.get_nowait()
+        except asyncio.QueueEmpty:
+            return False
+        if event.type == EVENT_MEMBERSHIP_REVOKED and event.data.get("workspace_id") == str(
+            workspace_id
+        ):
+            return True
+
+
+async def _stream(
+    container,
+    request: Request,
+    topic: str,
+    *,
+    member: tuple[UUID, UUID] | None = None,
+) -> EventSourceResponse:
+    """Serve `topic` as server-sent events.
+
+    `member` is (user, workspace) for every stream that hangs off a workspace. A stream
+    checks membership when it opens, and a person removed while one is open must not keep
+    listening until they happen to reload (spec 005 FR-015, R9) — so the stream also listens
+    on that person's own channel and closes when `membership.revoked` names its workspace.
+    """
     after = _resume_from(request)
     live = _is_live(request)
     bus = container.control_bus
@@ -71,6 +98,9 @@ async def _stream(container, request: Request, topic: str) -> EventSourceRespons
         # Attach the live queue BEFORE snapshotting the backlog so nothing slips through
         # the hand-off; de-duplicate the overlap by seq.
         queue, unregister = bus.register(topic)
+        revocations, stop_watching = (
+            bus.register(patron_topic(member[0])) if member else (None, lambda: None)
+        )
         try:
             last = after
             for event in bus.backlog(topic, after_seq=last):
@@ -91,6 +121,8 @@ async def _stream(container, request: Request, topic: str) -> EventSourceRespons
                     yield _frame(event)
                 return
             while True:
+                if member and revocations is not None and _revoked(revocations, member[1]):
+                    break
                 # Poll with a short timeout so a disconnected client is noticed even while
                 # the topic is idle. Cancelling a queue.get() (unlike a generator) is safe.
                 try:
@@ -105,6 +137,7 @@ async def _stream(container, request: Request, topic: str) -> EventSourceRespons
                 yield _frame(event)
         finally:
             unregister()
+            stop_watching()
 
     return EventSourceResponse(generator())
 
@@ -117,7 +150,9 @@ async def workspace_events(
     user: CurrentUser,
 ) -> EventSourceResponse:
     await _require_own_workspace(container, user, workspace_id, "workspace_not_found")
-    return await _stream(container, request, f"ws:{workspace_id}")
+    return await _stream(
+        container, request, f"ws:{workspace_id}", member=(user.id, workspace_id)
+    )
 
 
 @router.get("/tasks/{task_id}/stream")
@@ -134,7 +169,9 @@ async def task_stream(
     if project is None:
         raise NotFound("task_not_found")
     await _require_own_workspace(container, user, project.workspace_id, "task_not_found")
-    return await _stream(container, request, f"task:{task_id}")
+    return await _stream(
+        container, request, f"task:{task_id}", member=(user.id, project.workspace_id)
+    )
 
 
 @router.get("/projects/{project_id}/leader-chat/stream")
@@ -150,7 +187,12 @@ async def leader_chat_stream(
     if project is None:
         raise NotFound("project_not_found")
     await _require_own_workspace(container, user, project.workspace_id, "project_not_found")
-    return await _stream(container, request, f"leader-chat:{project_id}")
+    return await _stream(
+        container,
+        request,
+        f"leader-chat:{project_id}",
+        member=(user.id, project.workspace_id),
+    )
 
 
 @router.get("/workspaces/{workspace_id}/mariuses/{marius_id}/chat/stream")
@@ -167,7 +209,9 @@ async def agent_chat_stream(
     marius = await container.mariuses.get(marius_id)
     if marius is None or marius.workspace_id != workspace_id:
         raise NotFound("agent_not_found")
-    return await _stream(container, request, f"agent-chat:{marius_id}")
+    return await _stream(
+        container, request, f"agent-chat:{marius_id}", member=(user.id, workspace_id)
+    )
 
 
 @router.get("/projects/{project_id}/events")
@@ -182,7 +226,9 @@ async def project_events(
     if project is None:
         raise NotFound("project_not_found")
     await _require_own_workspace(container, user, project.workspace_id, "project_not_found")
-    return await _stream(container, request, project_topic(project_id))
+    return await _stream(
+        container, request, project_topic(project_id), member=(user.id, project.workspace_id)
+    )
 
 
 @router.get("/inbox/events")

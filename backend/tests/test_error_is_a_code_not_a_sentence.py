@@ -39,6 +39,9 @@ _CODE_FORWARDED_AT_RUNTIME = {
     ("presentation/api/workspaces.py", "NotFound"),
     # Một hằng số ngay đầu tệp, để cùng một lời từ chối không bị chép lại ở mỗi cửa.
     ("presentation/api/frozen.py", "ProjectClosed"),
+    # Cửa kiểm thành viên duy nhất (đặc tả 005): người gọi truyền mã *không tìm thấy* hợp với
+    # cửa của mình (`project_not_found`, `run_not_found`…), mọi mã đều có sẵn trong bảng.
+    ("presentation/api/access.py", "NotFound"),
 }
 
 # Lời từ chối mà **máy khách tự dựng**, không máy chủ nào gửi: lượt làm mới phiên hỏng thì

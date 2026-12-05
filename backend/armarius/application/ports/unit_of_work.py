@@ -18,8 +18,10 @@ from armarius.domain.repositories.repositories import (
     ChecklistItemRepository,
     CommentRepository,
     InboxRepository,
+    InvitationRepository,
     LeaderChatRepository,
     MariusRepository,
+    MembershipRepository,
     OnboardingRepository,
     OrchestrationSweepRepository,
     PlacementRepository,
@@ -71,6 +73,8 @@ class UnitOfWork(ABC):
     wakeups: WakeupRepository
     orchestration_sweeps: OrchestrationSweepRepository
     users: UserRepository
+    memberships: MembershipRepository
+    invitations: InvitationRepository
     skills: SkillRepository
 
     @abstractmethod

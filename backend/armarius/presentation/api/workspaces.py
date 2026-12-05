@@ -8,8 +8,14 @@ from uuid import UUID
 from fastapi import APIRouter, Response
 
 from armarius.domain.entities.marius import Marius
+from armarius.domain.entities.membership import Action, WorkspaceRole
 from armarius.domain.entities.placement import PlacementOption
 from armarius.infrastructure.daemon.workplaces import LinkedMachine
+from armarius.infrastructure.events.workspace_trace import (
+    announce_member_changed,
+    announce_membership_revoked,
+)
+from armarius.presentation.api.access import require_action, require_member
 from armarius.presentation.api.auth import CurrentUser
 from armarius.presentation.container import Container
 from armarius.presentation.deps import ContainerDep
@@ -49,14 +55,23 @@ async def create_workspace(
     body: CreateWorkspaceIn, container: ContainerDep, user: CurrentUser
 ) -> WorkspaceOut:
     ws = await container.workspaces.create_workspace(body.name, owner_user_id=str(user.id))
-    return WorkspaceOut.model_validate(ws)
+    out = WorkspaceOut.model_validate(ws)
+    out.my_role = str(WorkspaceRole.OWNER)
+    out.owner_names = [user.full_name] if user.full_name else []
+    return out
 
 
 @router.get("/workspaces", response_model=list[WorkspaceOut])
 async def list_workspaces(container: ContainerDep, user: CurrentUser) -> list[WorkspaceOut]:
-    """List workspaces OWNED by the current user (multi-tenant scoped)."""
-    items = await container.workspaces.list_workspaces(owner_user_id=str(user.id))
-    return [WorkspaceOut.model_validate(w) for w in items]
+    """Every workspace the caller is a member of, with their role (spec 005 FR-001, R11)."""
+    items = await container.workspaces.list_for_member(user.id)
+    result: list[WorkspaceOut] = []
+    for item in items:
+        out = WorkspaceOut.model_validate(item.workspace)
+        out.my_role = str(item.my_role)
+        out.owner_names = list(item.owner_names)
+        result.append(out)
+    return result
 
 
 @router.patch("/workspaces/{workspace_id}", response_model=WorkspaceOut)
@@ -66,26 +81,40 @@ async def rename_workspace(
     container: ContainerDep,
     user: CurrentUser,
 ) -> WorkspaceOut:
-    await _require_owned_workspace(container, user, workspace_id)
+    role = await require_action(container, user, workspace_id, Action.MANAGE_WORKSPACE)
     ws = await container.workspaces.rename_workspace(workspace_id, body.name)
-    return WorkspaceOut.model_validate(ws)
+    await announce_member_changed(container.control_bus, workspace_id)
+    out = WorkspaceOut.model_validate(ws)
+    out.my_role = str(role)
+    return out
 
 
 @router.delete("/workspaces/{workspace_id}", status_code=204)
 async def delete_workspace(
     workspace_id: UUID, container: ContainerDep, user: CurrentUser
 ) -> None:
-    await _require_owned_workspace(container, user, workspace_id)
-    await container.workspaces.delete_workspace(workspace_id, owner_user_id=str(user.id))
+    """Only an owner deletes a workspace (FR-010). Everyone else in it loses it at once: their
+    streams close and their screens go back to the workspace list (spec 005 Edge Cases)."""
+    await require_action(container, user, workspace_id, Action.DELETE_WORKSPACE)
+    others = await container.workspaces.delete_workspace(workspace_id, user_id=user.id)
+    await announce_membership_revoked(container.control_bus, workspace_id, others)
 
 
 # Project + roster + grant routes live in `presentation/api/projects.py`
 # (the roster-driven ProjectService surface, API_CONTRACT §3).
 
 
-async def _require_owned_workspace(container, user, workspace_id: UUID):
+async def _require_owned_workspace(
+    container, user, workspace_id: UUID, *, at_least: WorkspaceRole = WorkspaceRole.MEMBER
+):
+    """The workspace, if the caller is a member with at least `at_least` (spec 005 R2).
+
+    The name is older than membership; every door here now lets any member through unless it
+    asks for more.
+    """
+    await require_member(container, user, workspace_id, at_least=at_least)
     ws = await container.workspaces.get_workspace(workspace_id)
-    if ws is None or ws.owner_user_id != str(user.id):
+    if ws is None:
         raise NotFound("workspace_not_found")
     return ws
 

@@ -460,3 +460,28 @@ def test_only_one_place_in_the_product_builds_an_agent() -> None:
         "`Marius` ở nơi khác là đường thứ hai — đúng thứ T039a vừa gỡ đi, và lần trước nó\n"
         "nằm đó cả tháng không ai thấy:\n  " + "\n  ".join(offenders)
     )
+
+
+# ── Constitution I, spec 005: one membership check, not a hand-written owner comparison ──
+#
+# Until spec 005 every person-facing door compared `workspaces.owner_user_id` with the caller,
+# written out by hand in nine places. That comparison cannot be right once a workspace has more
+# than one person, so every door now asks `require_member` (presentation/api/access.py). This
+# guard is what stops the old comparison coming back in a door added later: a door that
+# compares owners would turn away every member who is not the creator, or worse, be copied
+# into a check that lets a former owner keep reading.
+_PRESENTATION = BACKEND / "armarius" / "presentation"
+_OWNER_COMPARISON = re.compile(r"owner_user_id\s*(?:!=|==)|(?:!=|==)\s*\w[\w.]*\.owner_user_id")
+
+
+def test_no_door_compares_owners_instead_of_asking_about_membership() -> None:
+    offenders = [
+        f"{path.relative_to(BACKEND)}:{number}"
+        for path in _sources(_PRESENTATION)
+        for number, line in enumerate(_python_code_lines(path), start=1)
+        if _OWNER_COMPARISON.search(line)
+    ]
+    assert not offenders, (
+        "Cửa cho người phải hỏi `require_member`, không tự so `owner_user_id` (đặc tả 005 R2, "
+        "Hiến pháp I):\n  " + "\n  ".join(offenders)
+    )

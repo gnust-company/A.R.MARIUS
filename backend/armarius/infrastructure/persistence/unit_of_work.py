@@ -10,6 +10,10 @@ from armarius.application.ports.unit_of_work import UnitOfWork
 from armarius.infrastructure.daemon.placement import SqlPlacementRepository
 from armarius.infrastructure.daemon.queue_view import SqlQueueView
 from armarius.infrastructure.database.engine import get_sessionmaker
+from armarius.infrastructure.persistence.membership_repositories import (
+    SqlInvitationRepository,
+    SqlMembershipRepository,
+)
 from armarius.infrastructure.persistence.repositories import (
     SqlAgentChatRepository,
     SqlApprovalRepository,
@@ -77,6 +81,8 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.wakeups = SqlWakeupRepository(s)
         self.orchestration_sweeps = SqlOrchestrationSweepRepository(s)
         self.users = SqlUserRepository(s)
+        self.memberships = SqlMembershipRepository(s)
+        self.invitations = SqlInvitationRepository(s)
         self.skills = SqlSkillRepository(s)
         return self
 

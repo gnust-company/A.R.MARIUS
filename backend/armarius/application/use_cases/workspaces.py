@@ -5,11 +5,13 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 from armarius.application.use_cases.skills import SkillService
 from armarius.application.use_cases.types import UowFactory
 from armarius.application.use_cases.workspace_agent import WorkspaceAgentService
+from armarius.domain.entities.membership import Membership, WorkspaceRole
 from armarius.domain.entities.user import User
 from armarius.domain.entities.workspace import Project, Workspace
 from armarius.shared.clock import utcnow
@@ -21,6 +23,42 @@ logger = logging.getLogger(__name__)
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug or "untitled"
+
+
+def _as_user_id(value: str | None) -> UUID | None:
+    """A creator's id as the member table keys it, or None for the few callers (tests, the
+    admin listing) that make a workspace without a real person behind it."""
+    if value is None:
+        return None
+    try:
+        return UUID(str(value))
+    except ValueError:
+        return None
+
+
+async def _first_owner(uow, workspace: Workspace) -> None:  # noqa: ANN001 - UnitOfWork
+    """Whoever makes a workspace is its first owner (spec 005 FR-001), in the same
+    transaction, so there is never a moment when a workspace exists and nobody may enter it."""
+    user_id = _as_user_id(workspace.owner_user_id)
+    if user_id is None:
+        return
+    await uow.memberships.add(
+        Membership(
+            workspace_id=workspace.id,
+            user_id=user_id,
+            role=WorkspaceRole.OWNER,
+            joined_at=workspace.created_at or utcnow(),
+        )
+    )
+
+
+@dataclass(frozen=True)
+class MemberWorkspace:
+    """A workspace as one of its members sees it in their list (research R11)."""
+
+    workspace: Workspace
+    my_role: WorkspaceRole
+    owner_names: tuple[str, ...]
 
 
 class WorkspaceService:
@@ -61,8 +99,11 @@ class WorkspaceService:
         self, name: str, *, owner_user_id: str | None = None
     ) -> Workspace:
         async with self._uow() as uow:
-            ws = Workspace(name=name, slug=_slugify(name), owner_user_id=owner_user_id)
+            ws = Workspace(
+                name=name, slug=_slugify(name), owner_user_id=owner_user_id, created_at=utcnow()
+            )
             created = await uow.workspaces.add(ws)
+            await _first_owner(uow, created)
             await uow.commit()
         # Ship the built-in Skill Shop entries so the workspace is ready. A project is
         # NOT auto-created anywhere — the patron commissions the first project explicitly
@@ -78,6 +119,49 @@ class WorkspaceService:
             if owner_user_id is None:
                 return await uow.workspaces.list()
             return await uow.workspaces.list_by_owner(owner_user_id)
+
+    async def list_for_member(self, user_id: UUID) -> Sequence[MemberWorkspace]:
+        """Every workspace `user_id` belongs to, with their role and who owns it (FR-001)."""
+        async with self._uow() as uow:
+            mine = await uow.memberships.of_user(user_id)
+            ids = [m.workspace_id for m in mine]
+            owners = await uow.memberships.with_role(ids, WorkspaceRole.OWNER)
+            names: dict[UUID, str] = {}
+            for owner in owners:
+                if owner.user_id not in names:
+                    person = await uow.users.get(owner.user_id)
+                    names[owner.user_id] = person.full_name if person else ""
+            result: list[MemberWorkspace] = []
+            for m in mine:
+                ws = await uow.workspaces.get(m.workspace_id)
+                if ws is None:
+                    continue
+                result.append(
+                    MemberWorkspace(
+                        workspace=ws,
+                        my_role=m.role,
+                        owner_names=tuple(
+                            names[o.user_id]
+                            for o in owners
+                            if o.workspace_id == m.workspace_id and names.get(o.user_id)
+                        ),
+                    )
+                )
+            return result
+
+    async def role_of(self, workspace_id: UUID, user_id: UUID) -> WorkspaceRole | None:
+        """The caller's role here, or None when they are not a member (research R2).
+
+        One read by primary key — it replaces the read of `workspaces` every door made to
+        compare owners, so no door gets slower.
+        """
+        async with self._uow() as uow:
+            membership = await uow.memberships.get(workspace_id, user_id)
+            return membership.role if membership else None
+
+    async def members_of(self, workspace_id: UUID) -> Sequence[Membership]:
+        async with self._uow() as uow:
+            return await uow.memberships.list(workspace_id)
 
     async def get_workspace(self, workspace_id: UUID) -> Workspace | None:
         async with self._uow() as uow:
@@ -96,9 +180,13 @@ class WorkspaceService:
             await uow.commit()
             return updated
 
-    async def delete_workspace(self, workspace_id: UUID, *, owner_user_id: str) -> None:
-        """Delete a workspace and all its contents. Refuses to delete the owner's only
-        workspace so the patron is never left with nowhere to land."""
+    async def delete_workspace(self, workspace_id: UUID, *, user_id: UUID) -> list[UUID]:
+        """Delete a workspace and all its contents; return who else was in it.
+
+        Refuses to delete the last workspace the caller still belongs to, so nobody is left
+        with nowhere to land (research R11: counted by membership now, not by ownership).
+        The caller is told who the other members were so each can be told they lost it.
+        """
         async with self._uow() as uow:
             ws = await uow.workspaces.get(workspace_id)
             if ws is None:
@@ -106,19 +194,22 @@ class WorkspaceService:
             # Fast path: reject deleting the only workspace up front (friendly error, no
             # write). This check alone is racy — two concurrent deletes can both read len==2
             # and proceed (issue #27 TOCTOU) — so we re-verify AFTER the delete below.
-            owned = await uow.workspaces.list_by_owner(owner_user_id)
-            if len(owned) <= 1:
+            mine = await uow.memberships.of_user(user_id)
+            if len(mine) <= 1:
                 raise BadRequest("last_workspace")
+            others = [
+                m.user_id for m in await uow.memberships.list(workspace_id) if m.user_id != user_id
+            ]
             await uow.workspaces.remove(workspace_id)
-            # Re-read inside the same transaction: if the delete just emptied the owner's
+            # Re-read inside the same transaction: if the delete just emptied the caller's
             # last workspace (a concurrent delete slipped past the pre-check), raise so the
             # UoW rolls back on __aexit__ and undoes the delete. This closes the race on
             # SQLite (writes serialize) and narrows it sharply on Postgres; a fully airtight
             # Postgres fix would take SELECT ... FOR UPDATE, deferred until PG is in prod.
-            remaining = await uow.workspaces.list_by_owner(owner_user_id)
-            if not remaining:
+            if not await uow.memberships.of_user(user_id):
                 raise BadRequest("last_workspace")
             await uow.commit()
+            return others
 
     async def ensure_personal_workspace(self, user: User) -> Workspace:
         """Create a user's personal workspace for a newly registered user.
@@ -137,8 +228,10 @@ class WorkspaceService:
                 name="Personal",
                 slug="personal",
                 owner_user_id=str(user.id),
+                created_at=utcnow(),
             )
             ws = await uow.workspaces.add(ws)
+            await _first_owner(uow, ws)
             await uow.commit()
 
         # Seed the built-in Skill Shop entries for the new workspace.

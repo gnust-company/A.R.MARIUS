@@ -15,10 +15,12 @@ with the seeded data (every ``/v1`` route is owner-scoped).
 from __future__ import annotations
 
 from datetime import timedelta
+from uuid import UUID
 
 from armarius.domain.entities.artifact import Artifact
 from armarius.domain.entities.comment import AuthorKind, Comment
 from armarius.domain.entities.marius import Liveness, Marius
+from armarius.domain.entities.membership import Membership, WorkspaceRole
 from armarius.domain.entities.task import Task, TaskStatus
 from armarius.domain.entities.workspace import Project, Workspace
 from armarius.infrastructure.persistence.unit_of_work import make_uow
@@ -67,6 +69,14 @@ async def maybe_seed(container: Container) -> None:
             created_at=now,
         )
         await uow.workspaces.add(ws)
+        await uow.memberships.add(
+            Membership(
+                workspace_id=ws.id,
+                user_id=UUID(owner_id),
+                role=WorkspaceRole.OWNER,
+                joined_at=now,
+            )
+        )
 
         project = Project(
             workspace_id=ws.id,

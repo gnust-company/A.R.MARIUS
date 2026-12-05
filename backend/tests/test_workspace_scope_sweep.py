@@ -108,11 +108,20 @@ async def _seed(c: AsyncClient, h: dict, ws_id: str) -> dict[str, str]:
     machines = await c.get(f"/v1/workspaces/{ws_id}/machines", headers=h)
     assert machines.status_code == 200, machines.text
     assert machines.json(), "không có máy nào để quét — chỗ làm phải được viết lên một cái máy"
+    # An invitation into the workspace (spec 005), so the door that withdraws one is aimed at
+    # a real row like every other door here.
+    invitation = await c.post(
+        f"/v1/workspaces/{ws_id}/invitations",
+        headers=h,
+        json={"email": "sweep-invitee@armarius.dev", "role": "member"},
+    )
+    assert invitation.status_code == 201, invitation.text
     return {
         "workspace_id": ws_id,
         "marius_id": marius.json()["id"],
         "skill_id": skill.json()["id"],
         "machine_id": machines.json()[0]["id"],
+        "invitation_id": invitation.json()["id"],
     }
 
 
@@ -172,7 +181,7 @@ def _sample(schema: dict[str, Any], spec: dict[str, Any]) -> Any:
     if fmt in ("uri", "url"):
         return "https://example.invalid/skill/SKILL.md"
     if fmt == "email":
-        return "someone@example.invalid"
+        return "someone@armarius.dev"
     if fmt == "date-time":
         return "2026-01-01T00:00:00Z"
     return "x"

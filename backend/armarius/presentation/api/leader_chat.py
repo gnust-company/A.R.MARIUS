@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends
 from armarius.domain.entities.task import TaskStatus
 from armarius.presentation.api.auth import CurrentUser
 from armarius.presentation.api.frozen import refuse_when_frozen
+from armarius.presentation.api.scoping import own_project
 from armarius.presentation.api.task_view import task_out, tasks_out
 from armarius.presentation.deps import ContainerDep
 from armarius.presentation.schemas import (
@@ -32,13 +33,12 @@ router = APIRouter(prefix="/v1", tags=["leader-chat"], dependencies=[Depends(ref
 
 
 async def _require_owned_project(container, user, project_id: UUID):
-    project = await container.projects.get_project(project_id)
-    if project is None:
-        raise NotFound("project_not_found")
-    ws = await container.workspaces.get_workspace(project.workspace_id)
-    if ws is None or ws.owner_user_id != str(user.id):
-        raise NotFound("project_not_found")  # cross-workspace → 404
-    return project
+    """The project, if the caller is a member of its workspace (spec 005 R2).
+
+    Who may chat with the Leader narrows further in spec 005 FR-040 (the project's patron
+    and the Leader's owner); until that lands, any member may, as the owner could before.
+    """
+    return await own_project(container, user, project_id)
 
 
 def _to_out(view) -> LeaderChatOut:  # noqa: ANN001 - LeaderChatView (application dataclass)

@@ -15,8 +15,10 @@ from armarius.domain.entities.auto_approval import AutoApproval
 from armarius.domain.entities.checklist_item import ChecklistItem, ChecklistTally
 from armarius.domain.entities.comment import Comment
 from armarius.domain.entities.inbox_item import InboxItem, InboxItemStatus
+from armarius.domain.entities.invitation import Invitation
 from armarius.domain.entities.leader_chat import ProjectLeaderConversation
 from armarius.domain.entities.marius import Marius
+from armarius.domain.entities.membership import Membership, WorkspaceRole
 from armarius.domain.entities.onboarding import OnboardingSession
 from armarius.domain.entities.orchestration_sweep import OrchestrationSweep
 from armarius.domain.entities.placement import Placement
@@ -771,3 +773,71 @@ class PlacementRepository(ABC):
         why an agent is offline while the engine still calls it online is worse than either
         answer alone (FR-006a, FR-006c).
         """
+
+
+class MembershipRepository(ABC):
+    """The people of each workspace and their roles (spec 005 FR-001)."""
+
+    @abstractmethod
+    async def add(self, membership: Membership) -> Membership: ...
+
+    @abstractmethod
+    async def get(self, workspace_id: UUID, user_id: UUID) -> Membership | None:
+        """One read by primary key: what every door asks first (research R2)."""
+
+    @abstractmethod
+    async def list(self, workspace_id: UUID) -> Sequence[Membership]: ...
+
+    @abstractmethod
+    async def of_user(self, user_id: UUID) -> Sequence[Membership]:
+        """Every workspace this person belongs to, one membership each."""
+
+    @abstractmethod
+    async def with_role(
+        self, workspace_ids: Sequence[UUID], role: WorkspaceRole
+    ) -> Sequence[Membership]:
+        """Everyone holding `role` across several workspaces, in one query."""
+
+    @abstractmethod
+    async def set_role(self, workspace_id: UUID, user_id: UUID, role: WorkspaceRole) -> None: ...
+
+    @abstractmethod
+    async def remove(self, workspace_id: UUID, user_id: UUID) -> None: ...
+
+
+class InvitationRepository(ABC):
+    """Invitations into a workspace (spec 005 FR-003…FR-005)."""
+
+    @abstractmethod
+    async def add(self, invitation: Invitation) -> Invitation: ...
+
+    @abstractmethod
+    async def get(self, invitation_id: UUID) -> Invitation | None: ...
+
+    @abstractmethod
+    async def get_by_token_hash(self, token_hash: str) -> Invitation | None: ...
+
+    @abstractmethod
+    async def pending_for(self, workspace_id: UUID, email: str) -> Invitation | None:
+        """The one pending invitation for this address here, live or lapsed."""
+
+    @abstractmethod
+    async def list_pending(self, workspace_id: UUID) -> Sequence[Invitation]: ...
+
+    @abstractmethod
+    async def live_for_email(self, email: str, now: datetime) -> Sequence[Invitation]:
+        """Pending and unexpired invitations addressed to `email`, in every workspace."""
+
+    @abstractmethod
+    async def count_since(
+        self,
+        *,
+        since: datetime,
+        invited_by: UUID | None = None,
+        workspace_id: UUID | None = None,
+        email: str | None = None,
+    ) -> int:
+        """How many invitations were first issued since `since`, for the caps (R3)."""
+
+    @abstractmethod
+    async def update(self, invitation: Invitation) -> Invitation: ...

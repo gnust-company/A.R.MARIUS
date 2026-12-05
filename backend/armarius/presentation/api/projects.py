@@ -20,8 +20,10 @@ from fastapi import APIRouter, Depends
 
 from armarius.domain.entities.project import Project, ProjectStatus
 from armarius.domain.services.plan_gate import PlanDecision
+from armarius.presentation.api.access import require_member
 from armarius.presentation.api.auth import CurrentUser
 from armarius.presentation.api.frozen import refuse_when_frozen
+from armarius.presentation.api.scoping import own_project
 from armarius.presentation.deps import ContainerDep
 from armarius.presentation.schemas import (
     AutoApprovalIn,
@@ -56,20 +58,17 @@ router = APIRouter(prefix="/v1", tags=["projects"], dependencies=[Depends(refuse
 
 
 async def _require_owned_workspace(container, user, workspace_id: UUID):
+    """The workspace, if the caller is a member of it (spec 005 R2)."""
+    await require_member(container, user, workspace_id)
     ws = await container.workspaces.get_workspace(workspace_id)
-    if ws is None or ws.owner_user_id != str(user.id):
+    if ws is None:
         raise NotFound("workspace_not_found")
     return ws
 
 
 async def _require_owned_project(container, user, project_id: UUID) -> Project:
-    project = await container.projects.get_project(project_id)
-    if project is None:
-        raise NotFound("project_not_found")
-    ws = await container.workspaces.get_workspace(project.workspace_id)
-    if ws is None or ws.owner_user_id != str(user.id):
-        raise NotFound("project_not_found")  # cross-workspace → 404
-    return project
+    """The project, if the caller is a member of its workspace (spec 005 R2)."""
+    return await own_project(container, user, project_id)
 
 
 async def _detail(container, project: Project) -> ProjectDetailOut:
