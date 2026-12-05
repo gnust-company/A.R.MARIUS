@@ -6,6 +6,7 @@ import re
 from collections.abc import Sequence
 from uuid import UUID
 
+from armarius.application.use_cases.access import require_runnable, require_runnable_for
 from armarius.application.use_cases.types import UowFactory
 from armarius.application.use_cases.wake_engine import WakeEngine
 from armarius.domain.entities.comment import AuthorKind, Comment
@@ -85,6 +86,15 @@ class ThreadService:
                     mention_ids.add(resolved)
             if author_marius_id is not None:
                 mention_ids.discard(author_marius_id)
+            # A mention wakes the agent, so it is running it (spec 005 FR-021). A person may
+            # only call agents open to them; an agent calling another borrows the project
+            # patron's rights (FR-024). Refused before anything is written, so a refused
+            # comment wakes nobody.
+            for marius_id in mention_ids:
+                if author_user_id:
+                    await require_runnable(uow, author_user_id, marius_id)
+                elif author_marius_id is not None:
+                    await require_runnable_for(uow, project, marius_id)
 
             comment = Comment(
                 task_id=task_id,

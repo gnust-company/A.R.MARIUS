@@ -204,8 +204,13 @@ async def make_agent(
     adapter_config: dict | None = None,
     skill_ids: list[str] | None = None,
     owner_user_id: str | None = None,
+    access: str = "workspace",
 ):
     """An agent that exists in the database, placed, without going through HTTP.
+
+    Open to the whole workspace unless told otherwise (spec 005 FR-021): the tests that use
+    this are about something other than who may run an agent, and the ones that are about it
+    say `access="private"` and give it an owner.
 
     This used to be ``MariusService.register`` — a second way to create an agent, sitting in
     the application layer where no route reached it. Only tests ever called it, and because
@@ -221,7 +226,7 @@ async def make_agent(
     """
     from uuid import uuid4
 
-    from armarius.domain.entities.marius import Marius
+    from armarius.domain.entities.marius import AgentAccess, Marius
     from armarius.infrastructure.daemon.models import MachineModel, WorkplaceModel
     from armarius.infrastructure.database.models import UserModel
     from armarius.shared.clock import utcnow
@@ -291,6 +296,7 @@ async def make_agent(
             adapter_type=adapter_type,
             adapter_config=adapter_config or {},
             owner_user_id=owner_user_id,
+            access=AgentAccess(access),
         )
         created = await uow.mariuses.add(marius)
         await uow.placements.attach(created.id, workspace_id, workplace.id)

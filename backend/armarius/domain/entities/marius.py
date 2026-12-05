@@ -35,6 +35,45 @@ class Liveness(StrEnum):
     HUNG = "hung"
 
 
+class AgentAccess(StrEnum):
+    """Who may *run* an agent (spec 005 FR-021): give it work, seat it, mention it, chat to it.
+
+    A role in the workspace opens nothing here, an owner's included (FR-022): an owner may see
+    and edit every agent, but runs only the ones that are open to them.
+    """
+
+    PRIVATE = "private"  # its owner only — what a new agent starts as
+    WORKSPACE = "workspace"  # every member of the workspace
+    SELECTED = "selected"  # the people it was granted to
+
+
+def may_run(
+    agent: Marius, user_id: str | None, *, is_member: bool, granted: frozenset[str] | set[str]
+) -> bool:
+    """The R6 rule, with every fact it needs handed in.
+
+    The owner, or a member when it is open to the workspace, or someone it was granted to when
+    it is open to a few. A suspended agent runs for nobody — its owner has left, and until an
+    owner takes it over there is nobody to answer for what it does (FR-016).
+    """
+    if user_id is None or agent.suspended_at is not None:
+        return False
+    if agent.owner_user_id is not None and _same_person(agent.owner_user_id, user_id):
+        return is_member
+    if agent.access is AgentAccess.WORKSPACE:
+        return is_member
+    if agent.access is AgentAccess.SELECTED:
+        return is_member and any(_same_person(g, user_id) for g in granted)
+    return False
+
+
+def _same_person(a: str, b: str) -> bool:
+    try:
+        return UUID(str(a)) == UUID(str(b))
+    except ValueError:
+        return str(a) == str(b)
+
+
 class NameTaken(Conflict):
     """Another agent in this workspace already answers to that name (FR-007h).
 
@@ -99,7 +138,11 @@ class Marius:
     # is asked for. An absent key is not the same as an empty one and both are legal: absent
     # means the person never chose, and the tool's own default applies (FR-007k).
     placement_options: dict = field(default_factory=dict)
+    # The person who made it, and the only one who decides who else may run it (FR-020).
     owner_user_id: str | None = None
+    access: AgentAccess = AgentAccess.PRIVATE
+    # When its owner left the workspace (FR-016); nobody runs it until an owner takes it over.
+    suspended_at: datetime | None = None
     # Liveness bookkeeping (LLD §10) — driven by LivenessEngine via liveness_fsm.
     liveness: Liveness = Liveness.OFFLINE
     last_seen_at: datetime | None = None

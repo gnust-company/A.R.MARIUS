@@ -20,6 +20,7 @@ from armarius.domain.repositories.repositories import (
     InboxRepository,
     InvitationRepository,
     LeaderChatRepository,
+    MariusGrantRepository,
     MariusRepository,
     MembershipRepository,
     OnboardingRepository,
@@ -74,6 +75,7 @@ class UnitOfWork(ABC):
     orchestration_sweeps: OrchestrationSweepRepository
     users: UserRepository
     memberships: MembershipRepository
+    marius_grants: MariusGrantRepository
     invitations: InvitationRepository
     skills: SkillRepository
 

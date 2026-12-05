@@ -20,14 +20,17 @@ reason is logged (FR-034).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
 from armarius.application.ports.unit_of_work import UnitOfWork
 from armarius.application.use_cases.seats import leader_marius_id
 from armarius.domain.entities.inbox_item import InboxItem, InboxItemKind
+from armarius.domain.entities.marius import Marius, may_run
 from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.entities.workspace import Project
+from armarius.shared.errors import Forbidden
 from armarius.shared.logging import get_logger
 
 logger = get_logger(__name__)
@@ -158,6 +161,74 @@ async def group_of_item(uow: UnitOfWork, item: InboxItem) -> RecipientGroup:
     return await group_for(uow, project, related, workspace_id=item.workspace_id)
 
 
+# ── who may run an agent (FR-021, FR-024, research R6) ───────────────────────────────────
+
+
+async def can_run(uow: UnitOfWork, user_id: str | UUID | None, agent: Marius) -> bool:
+    """Whether `user_id` may give `agent` work, seat it, mention it or chat to it."""
+    return agent.id in await runnable(uow, user_id, [agent])
+
+
+async def runnable(
+    uow: UnitOfWork, user_id: str | UUID | None, agents: Sequence[Marius]
+) -> set[UUID]:
+    """The agents of `agents` that `user_id` may run — one membership read per workspace and
+    one grant read for the whole list, however long it is."""
+    who = _as_uuid(user_id)
+    if who is None or not agents:
+        return set()
+    member_of: dict[UUID, bool] = {}
+    for ws in {a.workspace_id for a in agents if a.workspace_id is not None}:
+        member_of[ws] = await uow.memberships.get(ws, who) is not None
+    granted = await uow.marius_grants.of([a.id for a in agents])
+    return {
+        a.id
+        for a in agents
+        if may_run(
+            a,
+            str(who),
+            is_member=member_of.get(a.workspace_id, False) if a.workspace_id else False,
+            granted=granted.get(a.id, set()),
+        )
+    }
+
+
+async def require_runnable(
+    uow: UnitOfWork, user_id: str | UUID | None, marius_id: UUID
+) -> None:
+    """Refuse a person's attempt to run an agent that is not open to them (FR-021, FR-023).
+
+    The refusal says *not runnable*, not *not found*: the agent is in their workspace and on
+    their screen, so its existence is no secret (contracts/server-api.md).
+    """
+    agent = await uow.mariuses.get(marius_id)
+    if agent is None:
+        return  # the caller's own "not found" comes next
+    if not await can_run(uow, user_id, agent):
+        raise Forbidden("agent_not_runnable", agent=agent.name)
+
+
+async def require_runnable_for(
+    uow: UnitOfWork, project: Project | None, marius_id: UUID
+) -> None:
+    """An agent putting another agent to work does it with the patron's rights (FR-024).
+
+    A project nobody answers for — one made before projects had a patron, or by the system —
+    has no person to borrow rights from; that is logged and let through, which is what such a
+    project did before there were rights to borrow.
+    """
+    if project is None:
+        return
+    if not project.patron_user_id:
+        logger.info(
+            "project %s has no patron: agent %s is put to work without a rights check",
+            project.id,
+            marius_id,
+        )
+        return
+    await require_runnable(uow, project.patron_user_id, marius_id)
+
+
 def _as_uuid(raw: object) -> UUID | None:
     if raw is None or raw == "":
         return None
@@ -168,6 +239,10 @@ def _as_uuid(raw: object) -> UUID | None:
 
 
 __all__ = [
+    "can_run",
+    "require_runnable",
+    "require_runnable_for",
+    "runnable",
     "first_patron",
     "MARK_AGENT_OWNER",
     "MARK_OWNER",

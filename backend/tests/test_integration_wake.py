@@ -16,6 +16,7 @@ from armarius.infrastructure.events.in_memory_bus import InMemoryEventBus
 from armarius.infrastructure.events.task_trace import ControlBusTaskTrace
 from armarius.infrastructure.events.topic_bus import TopicEventBus
 from tests.support.agents import make_agent
+from tests.support.people import a_member
 from tests.support.projects import force_phase
 
 
@@ -171,7 +172,8 @@ async def test_mention_wakes_the_mentioned_agent(uow_factory) -> None:
         task_id=task.id,
         body="@Bob can you confirm the dark palette?",
         author_kind=AuthorKind.HUMAN,
-        author_user_id="patron@acme.dev",
+        # A real member: a mention runs the agent with the author's rights (spec 005 FR-021).
+        author_user_id=await a_member(uow_factory, ws.id),
     )
     assert bob.id in comment.mentions
 

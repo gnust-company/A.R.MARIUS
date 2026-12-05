@@ -12,8 +12,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from uuid import UUID
 
+from armarius.application.use_cases.access import runnable
 from armarius.application.use_cases.types import UowFactory
-from armarius.domain.entities.marius import Marius, NameTaken
+from armarius.domain.entities.marius import AgentAccess, Marius, NameTaken
+from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.entities.placement import (
     NOT_PLACED,
     PLACEMENT_NOT_READY,
@@ -22,7 +24,7 @@ from armarius.domain.entities.placement import (
     PlacementOption,
 )
 from armarius.shared.clock import utcnow
-from armarius.shared.errors import NotFound
+from armarius.shared.errors import BadRequest, Forbidden, NotFound
 
 
 class MariusService:
@@ -202,6 +204,67 @@ class MariusService:
             await uow.mariuses.remove(marius_id)
             await uow.commit()
 
+    # ── who may run it, and who decides (spec 005 FR-020 → FR-023) ───────────────────
+
+    async def access_view(
+        self, viewer: str | None, agents: Sequence[Marius]
+    ) -> tuple[set[UUID], dict[UUID, set[str]]]:
+        """Which of `agents` the viewer may run, and who each `selected` one is open to —
+        two reads for a whole page, however many agents it lists."""
+        async with self._uow() as uow:
+            open_to_viewer = await runnable(uow, viewer, agents)
+            granted = await uow.marius_grants.of([a.id for a in agents])
+        return open_to_viewer, granted
+
+    async def set_access(
+        self,
+        marius_id: UUID,
+        *,
+        by_user_id: str,
+        access: AgentAccess,
+        user_ids: Sequence[str] = (),
+    ) -> Marius:
+        """Change who may run this agent. Its owner only — an owner of the workspace too is
+        refused, because deciding who uses an agent is its owner's call (FR-022).
+
+        The people named for `selected` have to be members; somebody outside the workspace is
+        refused rather than quietly dropped, so the owner is never told *done* about a list
+        that is not the one they wrote.
+        """
+        async with self._uow() as uow:
+            agent = await uow.mariuses.get(marius_id)
+            if agent is None or agent.workspace_id is None:
+                raise NotFound("agent_not_found")
+            if not _same(agent.owner_user_id, by_user_id):
+                raise Forbidden("agent_owner_only")
+            wanted = list(dict.fromkeys(str(u) for u in user_ids)) if (
+                access is AgentAccess.SELECTED
+            ) else []
+            for who in wanted:
+                try:
+                    member = await uow.memberships.get(agent.workspace_id, UUID(who))
+                except ValueError:
+                    member = None
+                if member is None:
+                    raise BadRequest("member_not_found")
+            agent.access = access
+            agent.updated_at = utcnow()
+            await uow.mariuses.update(agent)
+            await uow.marius_grants.replace(marius_id, wanted)
+            await uow.commit()
+            return agent
+
+    async def may_edit(self, marius_id: UUID, user_id: str, role: WorkspaceRole) -> None:
+        """Its owner edits it; so does a workspace owner (FR-022). Anyone else is refused with
+        the role that would do."""
+        async with self._uow() as uow:
+            agent = await uow.mariuses.get(marius_id)
+        if agent is None:
+            raise NotFound("agent_not_found")
+        if _same(agent.owner_user_id, user_id) or role is WorkspaceRole.OWNER:
+            return
+        raise Forbidden("role_required", at_least=str(WorkspaceRole.OWNER))
+
     async def get(self, marius_id: UUID) -> Marius | None:
         async with self._uow() as uow:
             return await uow.mariuses.get(marius_id)
@@ -248,3 +311,12 @@ class MariusService:
             elif not placement.ready:
                 reasons[marius_id] = placement.not_ready_reason or PLACEMENT_NOT_READY
         return reasons
+
+
+def _same(a: str | None, b: str | None) -> bool:
+    if not a or not b:
+        return False
+    try:
+        return UUID(str(a)) == UUID(str(b))
+    except ValueError:
+        return a == b

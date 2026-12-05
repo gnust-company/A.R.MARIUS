@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
 from armarius.application.ports.unit_of_work import UnitOfWork
+from armarius.application.use_cases.access import require_runnable, require_runnable_for
 from armarius.application.use_cases.review_reset import retire_signatures_on_move
 from armarius.application.use_cases.seats import leader_marius_id
 from armarius.application.use_cases.threads import announce_comment
@@ -264,6 +265,13 @@ class TaskService:
                 )
             # Mint "{KEY}-{seq}" — the seq is allocated atomically (UPDATE … RETURNING) so
             # concurrent creates never share a number and the number is never reused.
+            if assigned_marius_id is not None:
+                # Naming who does the work is running that agent (spec 005 FR-021). A person
+                # needs the agent open to them; the Leader borrows the patron's rights (FR-024).
+                if created_by_user_id:
+                    await require_runnable(uow, created_by_user_id, assigned_marius_id)
+                elif created_by_marius_id is not None:
+                    await require_runnable_for(uow, project, assigned_marius_id)
             seq = await uow.projects.allocate_task_number(project_id)
             now = utcnow()
             task = Task(
@@ -634,6 +642,8 @@ class TaskService:
         await self._assert_phase_accepts_work(uow, task)
         if await uow.mariuses.get(marius_id) is None:
             raise NotFound("agent_not_found")
+        if user_id:
+            await require_runnable(uow, user_id, marius_id)
         previous = task.assigned_marius_id
         if (
             previous is not None

@@ -29,7 +29,7 @@ from uuid import UUID, uuid4
 
 from armarius.application.use_cases.enrollment import AgentService, PlacementNotReady
 from armarius.application.use_cases.types import UowFactory
-from armarius.domain.entities.marius import Marius, NameTaken
+from armarius.domain.entities.marius import AgentAccess, Marius, NameTaken
 from armarius.domain.entities.placement import PLACEMENT_CARRIES_NOTHING
 from armarius.shared.clock import utcnow
 from armarius.shared.errors import Conflict, NotFound
@@ -187,6 +187,9 @@ class WorkspaceAgentService:
             system_instructions=HOST_INSTRUCTIONS,
             instructions=HOST_DEFAULT_INSTRUCTIONS,
             owner_user_id=ws.owner_user_id,
+            # The workspace's own agent: everybody in it sets up projects through it, so it is
+            # open to every member from the start (spec 005 R6).
+            access=AgentAccess.WORKSPACE,
         )
         return await self.designate(workspace_id, host.id)
 

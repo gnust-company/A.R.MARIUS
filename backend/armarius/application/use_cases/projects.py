@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from armarius.application.ports.unit_of_work import UnitOfWork
-from armarius.application.use_cases.access import first_patron
+from armarius.application.use_cases.access import first_patron, require_runnable
 from armarius.application.use_cases.seats import leader_role_ids
 from armarius.application.use_cases.types import UowFactory
 from armarius.domain.entities.membership import WorkspaceRole
@@ -548,6 +548,8 @@ class ProjectService:
             # reads the same either way (Constitution I).
             if agent is None or agent.workspace_id != project.workspace_id:
                 raise NotFound("agent_not_found")
+            if granted_by_user_id:
+                await require_runnable(uow, granted_by_user_id, marius_id)
             roles = await uow.roles.list_by_project(project_id)
             bench = await self._bench(uow, project_id, roles)
             seated = await uow.seat_grants.list_by_project(project_id)
@@ -633,6 +635,10 @@ class ProjectService:
             agent = await uow.mariuses.get(marius_id)
             if agent is None or agent.workspace_id != project.workspace_id:
                 raise NotFound("agent_not_found")
+            # Seating an agent is running it (spec 005 FR-021): the person doing it has to be
+            # someone the agent is open to.
+            if granted_by_user_id:
+                await require_runnable(uow, granted_by_user_id, marius_id)
             seated = await uow.seat_grants.list_by_project(project_id)
             existing = next(
                 (g for g in seated if g.role_id == role.id and g.marius_id == marius_id),

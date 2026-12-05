@@ -80,6 +80,19 @@ async def _receive_every_letter(c: AsyncClient, p: dict[str, Session], me: Sessi
     return Response(403, json={"code": "role_required", "params": {"at_least": "owner"}})
 
 
+async def _edit_others_agents(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    """Edit an agent somebody else in the workspace made (FR-022)."""
+    from tests.support.agents import invite_agent
+
+    maker = p["B"] if me.person.key != "B" else p["A"]
+    agent = await invite_agent(c, str(_ws(p)), maker.headers, name=f"Cua{me.person.key}")
+    return await c.patch(
+        f"/v1/workspaces/{_ws(p)}/mariuses/{agent['id']}",
+        headers=me.headers,
+        json={"description": "Sửa từ ma trận vai."},
+    )
+
+
 async def _delete_workspace(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
     # The caller needs somewhere else to land, or the refusal would be *last workspace*.
     await c.post("/v1/workspaces", headers=me.headers, json={"name": "Dự phòng"})
@@ -89,7 +102,6 @@ async def _delete_workspace(c: AsyncClient, p: dict[str, Session], me: Session) 
 _LATER = {
     Action.USE_OWN_PLACES: "US5 (T039–T041): luật máy ở cổng chỗ đặt",
     Action.PLACE_ON_OTHERS_PLACES: "US5 (T039): đặt agent lên máy người khác",
-    Action.EDIT_OTHERS_AGENTS: "US4 (T033): sửa cấu hình agent người khác",
     Action.TAKE_OVER_AGENTS: "Phase 9 (T052): nhận lại agent",
     Action.MANAGE_OTHERS_PLACES: "US5 (T041): đổi tên, gỡ máy người khác",
 }
@@ -101,6 +113,7 @@ _DOORS: dict[Action, Door] = {
     Action.MANAGE_OWNERS: _manage_owners,
     Action.DELETE_WORKSPACE: _delete_workspace,
     Action.RECEIVE_EVERY_LETTER: _receive_every_letter,
+    Action.EDIT_OTHERS_AGENTS: _edit_others_agents,
 }
 
 

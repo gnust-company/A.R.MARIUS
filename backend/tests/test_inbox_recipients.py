@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 from httpx import AsyncClient
 
+from armarius.domain.entities.marius import AgentAccess
 from armarius.domain.entities.membership import WorkspaceRole
 from armarius.infrastructure.events.topic_bus import patron_topic
 from armarius.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
@@ -33,6 +34,9 @@ async def _setup(c: AsyncClient) -> tuple[dict[str, Session], OperatingProject, 
         worker = await uow.mariuses.get(UUID(p.worker_id))
         assert worker is not None
         worker.owner_user_id = str(people["B"].user_id)
+        # Open to the workspace, so the Leader may still give it work under patron K
+        # (spec 005 FR-024): this file is about letters, not about who may run an agent.
+        worker.access = AgentAccess.WORKSPACE
         await uow.mariuses.update(worker)
         project = await uow.projects.get(UUID(p.project_id))
         assert project is not None

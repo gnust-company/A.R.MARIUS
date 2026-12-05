@@ -96,3 +96,28 @@ async def team(client: AsyncClient) -> dict[str, Session]:
     await join(ws, people["K"], WorkspaceRole.COORDINATOR)
     await join(ws, people["B"], WorkspaceRole.MEMBER)
     return people
+
+
+async def a_member(
+    uow_factory, workspace_id: UUID, role: WorkspaceRole = WorkspaceRole.OWNER
+) -> str:  # noqa: ANN001
+    """A real person in `workspace_id`, for service-level tests that need a caller who is
+    somebody (spec 005: rights are read off the members of a workspace)."""
+    from uuid import uuid4
+
+    from armarius.domain.entities.user import User
+
+    tag = uuid4().hex[:8]
+    person = User.create(
+        email=f"member-{tag}@armarius.dev",
+        username=f"member{tag}",
+        full_name="Thành viên",
+        password="x",
+    )
+    async with uow_factory() as uow:
+        await uow.users.add(person)
+        await uow.memberships.add(
+            Membership(workspace_id=workspace_id, user_id=person.id, role=role, joined_at=utcnow())
+        )
+        await uow.commit()
+    return str(person.id)
