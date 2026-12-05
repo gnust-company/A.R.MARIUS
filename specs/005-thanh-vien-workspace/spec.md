@@ -58,7 +58,7 @@ Theo nguyên tắc chung của dự án: làm y Multica, trừ chỗ đặc tả
 Gỡ một thành viên thì: runtime của họ thôi nhận việc, agent của họ ngừng, lượt chạy họ khởi động bị huỷ, nội dung họ
 viết thì giữ lại.
 
-### Ba chỗ lệch Multica có chủ ý
+### Năm chỗ lệch Multica có chủ ý
 
 1. **Không cần gửi email để mời.** Armarius tự host và hôm nay không có khả năng gửi email nào. Lời mời là một bản ghi
    gắn với địa chỉ email: người được mời đăng ký hoặc đăng nhập bằng đúng địa chỉ ấy thì thấy lời mời ngay trong
@@ -69,10 +69,29 @@ viết thì giữ lại.
    luật ai nhận và ai trả lời (FR-030 tới FR-034).
 3. **Chưa làm khách (guest) và dự án riêng tư** ở đặc tả này. Hai thứ ấy chỉ có nghĩa khi đã có thành viên; làm sau
    không phải đập đi phần nào ở đây.
+4. **Máy không chia sẻ cho thành viên khác; owner của workspace đặt được agent lên máy của bất kỳ thành viên nào.**
+   Multica cho chủ máy mở máy cho cả workspace hay vài người, và cấm cả owner đặt agent lên máy riêng của người khác.
+   Người chủ chốt ngược lại (2026-12-05): máy thuộc người thêm nó, chỉ chủ máy và owner của workspace tạo được agent
+   trên đó.
+5. **Chat với Trưởng dự án là một khung chung của người duyệt dự án và chủ agent Trưởng dự án.** Multica cho mỗi người
+   một cuộc chat riêng. Người chủ chốt (2026-12-05): hai người cùng chịu trách nhiệm về dự án thì cùng xem một mạch.
 
 ## Clarifications
 
-*(Chưa có phiên nào. Ba câu cần người chủ chốt nằm ở chỗ đánh dấu [NEEDS CLARIFICATION] bên dưới.)*
+### Session 2026-12-05
+
+- Q: Agent mới tạo thì mặc định ai được chạy nó? → A: **Chỉ mình tôi**, y Multica (FR-021).
+- Q: Thư chờ duyệt của dự án đi tới ai, ai trả lời? → A: người chủ: *"chủ của agent phải có trách nhiệm theo dõi tình
+  trạng của agent cũng như đảm bảo đầu ra của agent => ko chỉ chủ dự án, chủ workspace mà còn chủ của agent đang làm
+  task đó hoặc agent đang gây ra thông báo cũng được thông báo"*. Thư đi tới **người duyệt dự án, chủ agent liên quan,
+  và các owner của workspace** (FR-031). Multica cũng đặt chủ agent làm người nhận thông báo cho việc của agent mình.
+- Q: Chat với Trưởng dự án là chung hay riêng? → A: người chủ: *"Chỉ chủ dự án và owner của agent trưởng dự án mới chat
+  được với nó, trong trường hợp chủ dự án và owner là 2 người khác nhau thì là khung chat chung cả 2 cùng chat và cùng
+  xem được tin nhắn chung"* (FR-040).
+- Thêm, cùng câu trả lời: *"runtime chắc chắn là thuộc về người thêm nhưng agent giờ cũng phải có rule là chỉ owner hoặc
+  workspace owner mới tạo được agent từ runtime của owner đó, ko tạo agent từ runtime của người khác, chỉ có workspace
+  owner mới làm được thôi"*. Runtime **không chia sẻ** cho thành viên khác; chỉ chủ máy và owner của workspace đặt được
+  agent lên đó (FR-025, FR-026). Lệch Multica, xem Bối cảnh.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -140,13 +159,15 @@ ai, là dự án đứng im mà không ai biết.
 
 **Acceptance Scenarios**:
 
-1. **Given** dự án P có người duyệt A, **When** một agent nộp kết quả ở P, **Then** thư chờ ký nhận đi tới đúng người
-   theo FR-030, và huy hiệu Hộp thư của người ấy tăng một.
-2. **Given** thư chờ trong Hộp thư của A, **When** B (không phải người nhận) mở Hộp thư, **Then** B thấy hay không thấy
-   thư ấy, và trả lời được hay không, đúng theo FR-031.
-3. **Given** A bị gỡ khỏi workspace, **When** việc gỡ xong, **Then** mọi thư đang chờ của A trong workspace ấy chuyển
+1. **Given** dự án P có người duyệt A, agent X của B đang làm đầu việc, **When** X nộp kết quả, **Then** thư chờ ký nhận
+   hiện trong Hộp thư của A, của B (chủ X), và của các owner của workspace; huy hiệu của mỗi người tăng một.
+2. **Given** thư ấy, **When** B ký nhận, **Then** thư đóng với cả ba người, ghi B là người trả lời; A và owner không còn
+   thấy nó ở mục *đang chờ*.
+3. **Given** một thành viên C không phải người duyệt, không phải chủ agent, không phải owner, **When** C mở Hộp thư,
+   **Then** C không thấy thư của dự án P.
+4. **Given** A bị gỡ khỏi workspace, **When** việc gỡ xong, **Then** mọi thư đang chờ của A trong workspace ấy chuyển
    sang người duyệt mới của dự án tương ứng (FR-033), và đầu việc A từng phải ký vẫn ký được.
-4. **Given** một dự án chưa từng ghi người tạo (dữ liệu cũ), **When** hệ thống cần gửi thư, **Then** thư vẫn tới một
+5. **Given** một dự án chưa từng ghi người tạo (dữ liệu cũ), **When** hệ thống cần gửi thư, **Then** thư vẫn tới một
    người (FR-034), không bị bỏ qua.
 
 ---
@@ -174,23 +195,23 @@ thẳng API giao việc cho X thì bị từ chối. B đổi X sang *cả works
 
 ---
 
-### User Story 5 - Máy có chủ, và chủ quyết ai được đặt agent lên đó (Priority: P2)
+### User Story 5 - Máy thuộc người thêm nó (Priority: P2)
 
-Người nối máy là chủ máy. Mặc định chỉ chủ máy đặt được agent lên runtime của máy mình. Chủ máy mở được cho cả
-workspace hoặc cho vài người.
+Người nối máy là chủ máy. Chỉ chủ máy và owner của workspace tạo được agent trên runtime của máy ấy. Thành viên khác
+không thấy runtime ấy trong ô chọn.
 
 **Why this priority**: lượt chạy dùng chính máy, chính file, chính tài khoản agent CLI của chủ máy. Đây là ranh giới an
 toàn thật duy nhất (Multica ghi rõ điều này trong mô hình an toàn của họ).
 
-**Independent Test**: B nối máy M. A tạo agent và chọn runtime: không thấy runtime của M. B mở M cho cả workspace: A
-chọn được. B thu hẹp lại: agent của A trên M ngừng nhận việc và B được báo trước.
+**Independent Test**: B (member) nối máy M. C (member khác) tạo agent: không thấy runtime của M. A (owner) tạo agent:
+thấy và chọn được runtime của M. C gọi thẳng API tạo agent trên runtime của M thì bị từ chối như chỗ đặt không dùng được.
 
 **Acceptance Scenarios**:
 
-1. **Given** B vừa nối máy M, **When** A mở ô chọn runtime, **Then** runtime của M không có trong đó.
-2. **Given** B mở M cho cả workspace, **When** A tạo agent, **Then** A chọn được runtime của M.
-3. **Given** agent của A đang đặt trên M, **When** B thu hẹp quyền dùng M, **Then** B thấy trước danh sách agent và lượt
-   chạy bị ảnh hưởng; xác nhận xong, các agent ấy thành *chưa có chỗ làm* và lượt chạy của chúng bị huỷ có lý do.
+1. **Given** B vừa nối máy M, **When** C mở ô chọn runtime, **Then** runtime của M không có trong đó.
+2. **Given** máy M của B, **When** A (owner) tạo agent, **Then** A chọn được runtime của M; giao diện nói rõ agent ấy sẽ
+   chạy bằng máy và tài khoản agent CLI của B.
+3. **Given** một admin, **When** họ tạo agent, **Then** họ chỉ chọn được runtime trên máy của chính họ.
 
 ---
 
@@ -290,10 +311,9 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
 - **FR-020**: Mỗi agent PHẢI có đúng một **chủ** là thành viên của workspace: người tạo nó. Agent đã có trước đặc tả này
   lấy chủ là chủ workspace hiện tại.
 - **FR-021**: Mỗi agent PHẢI có một **mức truy cập**: *chỉ mình tôi*, *cả workspace*, hoặc *vài người cụ thể*. *Chạy*
-  một agent gồm: giao đầu việc, nhắc tên, chat, xếp ghế trong dự án, đặt làm Trưởng dự án. Mức mặc định khi tạo:
-  [NEEDS CLARIFICATION: mặc định là *chỉ mình tôi* như Multica (an toàn: agent dùng máy và tài khoản CLI của chủ), hay
-  *cả workspace* (đúng tinh thần agent là đội làm việc chung của workspace, người chủ đã nói ở Đài quan sát: *"agent là
-  workpool chung"*)?]
+  một agent gồm: giao đầu việc, nhắc tên, chat (trừ Trưởng dự án, xem FR-040), xếp ghế trong dự án, đặt làm Trưởng dự
+  án. Mức mặc định khi tạo là **chỉ mình tôi** (y Multica, chốt 2026-12-05). Agent đã có trước đặc tả này lấy mức *cả
+  workspace*, để không ai mất việc đang làm sau migration (FR-060).
 - **FR-022**: Chỉ **chủ agent** đổi được mức truy cập. Owner và admin xem và sửa được cấu hình của mọi agent (tên, chỉ
   dẫn, skill, model, runtime) nhưng KHÔNG chạy được agent không được cấp cho họ (y Multica).
 - **FR-023**: Mọi ô chọn agent (giao việc, xếp ghế, nhắc tên, chat) PHẢI chỉ liệt kê agent người đang xem được chạy.
@@ -303,38 +323,46 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
 
 **Máy: chủ và chia sẻ**
 
-- **FR-025**: Người nối máy là **chủ máy**. Runtime của máy PHẢI mặc định là **riêng của chủ máy**: chỉ chủ máy đặt được
-  agent lên, kể cả owner hay admin cũng không (y Multica; trùng FR-006c của đặc tả 004).
-- **FR-026**: Chủ máy (và chỉ chủ máy) PHẢI mở được runtime của máy cho *cả workspace* hoặc *vài người cụ thể*. Mở máy
-  KHÔNG chia sẻ tài khoản đăng nhập agent CLI của máy với ai; giao diện PHẢI nói rõ điều đó lúc mở: lượt chạy của người
-  khác sẽ chạy bằng máy và tài khoản của chủ máy.
-- **FR-027**: Thu hẹp quyền dùng máy PHẢI cho chủ máy thấy trước agent và lượt chạy bị ảnh hưởng; xác nhận xong thì agent
-  của người mất quyền thành *chưa có chỗ làm* và lượt chạy của chúng bị huỷ có lý do.
-- **FR-028**: Owner và admin PHẢI đổi được tên và gỡ được máy của người khác trong workspace (để dọn máy của người đã đi),
-  nhưng KHÔNG mở rộng được quyền dùng máy ấy.
+- **FR-025**: Người nối máy là **chủ máy**, và runtime của máy thuộc về người ấy. Chỉ **chủ máy** và các **owner của
+  workspace** tạo được agent, hay đặt agent, lên runtime của máy ấy (chốt 2026-12-05). Admin và member chỉ dùng được
+  runtime trên máy của chính mình.
+- **FR-026**: Runtime KHÔNG chia sẻ được cho thành viên khác (lệch Multica có chủ ý, xem Bối cảnh). Khi owner của
+  workspace đặt agent lên máy của người khác, giao diện PHẢI nói rõ agent ấy sẽ chạy bằng máy và tài khoản agent CLI của
+  chủ máy, và chủ máy PHẢI thấy agent ấy trong danh sách agent đang đặt trên máy mình.
+- **FR-027**: Mọi ô chọn runtime PHẢI chỉ liệt kê runtime người đang xem được dùng theo FR-025; server PHẢI từ chối cả khi
+  ô chọn bị bỏ qua, bằng đúng lỗi *chỗ đặt không dùng được* đang có, không lộ máy ấy của ai.
+- **FR-028**: Owner và admin PHẢI đổi được tên và gỡ được máy của người khác trong workspace (để dọn máy của người đã đi).
 
 **Người duyệt (Patron) và Hộp thư**
 
 - **FR-030**: Mỗi dự án PHẢI có đúng một **người duyệt**: mặc định là người tạo dự án; owner, admin, và chính người
   duyệt đổi được sang một thành viên khác. Thư chờ quyết định của dự án (ký nhận kết quả, duyệt bối cảnh, duyệt kế
-  hoạch, chuyển đợt, đầu việc ngoài phạm vi, leo thang, Trưởng dự án ngoại tuyến) PHẢI đi tới người duyệt. *Ký nhận kết
-  quả* hôm nay đi tới **người xếp ghế** cho agent; từ nay đi tới người duyệt của dự án, để một dự án có một Hộp thư.
-- **FR-031**: Ai **thấy** và ai **trả lời** được thư của một dự án: [NEEDS CLARIFICATION: (A) chỉ người duyệt thấy và trả
-  lời, owner và admin trả lời thay được khi mở đúng dự án; (B) mọi thành viên thấy hàng chờ của dự án, chỉ người duyệt
-  trả lời; (C) như A, nhưng thư quá hạn nhắc thì tự leo lên owner và admin?]
-- **FR-032**: Huy hiệu Hộp thư PHẢI đếm thư **của người đang xem** trong workspace đang mở. Đài quan sát (bàn CEO) giữ
+  hoạch, chuyển đợt, đầu việc ngoài phạm vi, leo thang, Trưởng dự án ngoại tuyến) PHẢI tới người duyệt, cùng những người
+  ở FR-031. *Ký nhận kết quả* hôm nay chỉ tới **người xếp ghế** cho agent; từ nay theo FR-031.
+- **FR-031**: Mỗi thư PHẢI tới **một nhóm người nhận** (chốt 2026-12-05):
+  - **người duyệt** của dự án;
+  - **chủ của agent liên quan**: agent đang làm đầu việc ấy, hoặc agent đã gây ra thư (Trưởng dự án đề xuất kế hoạch,
+    agent bị leo thang, Trưởng dự án ngoại tuyến…);
+  - các **owner** của workspace.
+
+  Một người ở nhiều vai thì nhận một lần. Bất kỳ ai trong nhóm **trả lời được**; trả lời một lần là thư đóng với cả
+  nhóm, ghi người đã trả lời (FR-050). Hai người trả lời cùng lúc thì một người thắng, người kia được báo thư đã có người
+  trả lời, và không thao tác nào chạy hai lần. Thành viên ngoài nhóm KHÔNG thấy thư. Ký nhận kết quả không còn bắt buộc
+  đúng người xếp ghế (bỏ lỗi `not_the_signing_patron`); công tắc *tự duyệt* của dự án thuộc người duyệt.
+- **FR-032**: Huy hiệu Hộp thư PHẢI đếm thư **người đang xem nằm trong nhóm nhận** ở workspace đang mở. Đài quan sát (bàn CEO) giữ
   nghĩa *mọi báo cáo chờ duyệt của workspace*, không đổi theo người xem.
-- **FR-033**: Người duyệt bị gỡ hay tự rời thì người duyệt của các dự án ấy PHẢI chuyển sang một owner còn lại, và mọi
-  thư đang chờ của họ PHẢI chuyển theo. Không thư nào bị xoá.
+- **FR-033**: Người duyệt bị gỡ hay tự rời thì người duyệt của các dự án ấy PHẢI chuyển sang một owner còn lại; nhóm nhận
+  của mọi thư đang chờ PHẢI tính lại theo FR-031. Chủ agent bị gỡ thì agent ấy theo FR-016, và nhóm nhận tính lại theo
+  chủ mới khi có. Không thư nào bị xoá.
 - **FR-034**: Thư KHÔNG ĐƯỢC lặng lẽ bị bỏ qua vì thiếu người nhận. Dự án cũ không ghi người tạo thì người duyệt là chủ
   workspace (khi migration). Không tìm ra ai thì thư PHẢI đi tới các owner, và log ghi lý do.
 
 **Chat với Trưởng dự án và với agent**
 
-- **FR-040**: Khi workspace có nhiều người: [NEEDS CLARIFICATION: (A) mỗi dự án vẫn một cuộc chat với Trưởng dự án,
-  **dùng chung** cho mọi người được phép, mỗi lời ghi tên người nói, và agent biết ai đang nói (như một kênh nhóm);
-  (B) mỗi người **một cuộc chat riêng** với Trưởng dự án, người khác không đọc được (y Multica: chat riêng tư, kể cả
-  với admin)?] Chat với một agent bất kỳ (không phải Trưởng dự án) theo cùng lựa chọn ấy.
+- **FR-040**: Chỉ **người duyệt của dự án** và **chủ agent Trưởng dự án** chat được với Trưởng dự án (chốt 2026-12-05). Hai
+  người ấy khác nhau thì dùng **một khung chat chung**: cả hai cùng đọc mọi tin, mỗi tin ghi tên người nói, và Trưởng dự
+  án biết ai đang nói. Owner của workspace KHÔNG tự động chat được; muốn thì tự nhận vai người duyệt dự án. Chat với một
+  agent không phải Trưởng dự án: những người chạy được agent ấy (FR-021), cũng một khung chung ghi tên người nói.
 - **FR-041**: Đến lượt nói thì vẫn một người một lượt như hôm nay; người thứ hai nói khi agent đang trả lời PHẢI được báo
   rõ là đang tới lượt ai, không chỉ một lỗi 409.
 
@@ -360,8 +388,9 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
   một mã bí mật cho đường link.
 - **Chủ và mức truy cập của agent**: chủ (một thành viên), mức (*chỉ mình tôi* / *cả workspace* / *vài người*), danh sách
   người được cấp khi chọn *vài người*.
-- **Chia sẻ của máy**: chủ máy, mức (*riêng* / *cả workspace* / *vài người*), danh sách người.
+- **Chủ máy**: người nối máy; quyết định ai được đặt agent lên runtime của máy cùng với owner của workspace (FR-025).
 - **Người duyệt của dự án**: một thành viên, đổi được.
+- **Nhóm nhận của một thư**: người duyệt, chủ agent liên quan, các owner; người trả lời và lúc trả lời.
 - **Người làm** trên bình luận, đầu việc, quyết định, lời chat: luôn là người đăng nhập.
 
 ## Success Criteria *(mandatory)*
@@ -377,13 +406,16 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
   mới trong cùng thao tác gỡ.
 - **SC-005**: Một thành viên **không** giao việc, nhắc tên, hay chat được với agent không mở cho họ, ở mọi đường (giao
   diện, API, qua Trưởng dự án).
+- **SC-008**: Một admin hay member **không** tạo hay đặt được agent lên runtime trên máy của người khác, ở mọi đường; owner
+  của workspace thì làm được.
 - **SC-006**: Sau migration, mỗi người dùng hiện có làm lại được đúng việc họ làm hôm qua: kiểm bằng chạy lại các kịch
   bản kiểm của đặc tả 001 và 003 trên dữ liệu đã migration.
 - **SC-007**: Mọi bình luận, quyết định và lời chat tạo sau đặc tả này ghi đúng người làm (0 bản ghi trống tác giả).
 
 ## Assumptions
 
-- **Phạm vi**: ba vai `owner`/`admin`/`member`. **Khách (guest)** và **dự án riêng tư** để đặc tả sau.
+- **Phạm vi**: ba vai `owner`/`admin`/`member`. **Khách (guest)**, **dự án riêng tư** và **chia sẻ máy cho thành viên** để
+  đặc tả sau (nếu cần).
 - **Không gửi email** trong đặc tả này (FR-004). Thêm SMTP là việc riêng nếu người chủ muốn.
 - **Một tài khoản, một mật khẩu** như hôm nay. Không SSO, không đổi hay đặt lại mật khẩu trong đặc tả này.
 - **Đăng ký vẫn mở** như hôm nay.
