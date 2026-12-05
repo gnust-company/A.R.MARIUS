@@ -85,6 +85,11 @@ export default function RuntimePicker({
                     <Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     <span className="truncate">{t('runtimePicker.onMachine', { machine: one.machine_name })}</span>
                   </span>
+                  {one.on_someone_elses_machine && (
+                    <span className="mt-1 block font-body text-body-sm text-gold" data-testid="someone-elses-machine">
+                      {t('runtimePicker.someoneElses', { name: one.machine_owner_name })}
+                    </span>
+                  )}
                 </span>
               </button>
             )

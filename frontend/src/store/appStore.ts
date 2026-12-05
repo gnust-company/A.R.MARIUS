@@ -124,6 +124,9 @@ export interface WorkplaceChoice {
   id: string
   cliKind: string
   machineName: string
+  /** Whose machine it is when not the viewer's (spec 005 FR-026); only owners are offered one. */
+  machineOwnerName?: string
+  onSomeoneElsesMachine?: boolean
   /** What may be set on an agent put here (FR-007k). Empty is ordinary and means this
    *  workplace offers nothing to choose — its agents run on the tool's own defaults. */
   options: PlacementOption[]
@@ -697,6 +700,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       id: r.id,
       cliKind: r.cli_kind,
       machineName: r.machine_name,
+      machineOwnerName: r.machine_owner_name ?? '',
+      onSomeoneElsesMachine: r.on_someone_elses_machine ?? false,
       options: (r.options ?? []).map((o) => ({
         key: o.key,
         values: o.values ?? [],

@@ -634,8 +634,19 @@ export default function Directory() {
                     cliKind: w.cliKind,
                     machineName: w.machineName,
                   }),
+                  // Somebody else's machine — only an owner is ever offered one (FR-025).
+                  hint: w.onSomeoneElsesMachine
+                    ? t('runtimePicker.someoneElses', { name: w.machineOwnerName })
+                    : undefined,
                 }))}
               />
+            )}
+            {workplaces.find((w) => w.id === workplaceId)?.onSomeoneElsesMachine && (
+              <p className="mt-1.5 font-body text-[12px] leading-relaxed text-gold" data-testid="someone-elses-machine">
+                {t('runtimePicker.someoneElses', {
+                  name: workplaces.find((w) => w.id === workplaceId)?.machineOwnerName,
+                })}
+              </p>
             )}
             <p className={HINT_CLS}>{t('directory.workplaceHint')}</p>
           </div>
