@@ -34,6 +34,7 @@ function Section({
 
 export default function Account() {
   const { currentUser, logout } = useAppStore();
+  const myRole = useAppStore((s) => s.workspaces.find((w) => w.id === s.activeWorkspaceId)?.myRole);
   const navigate = useNavigate();
   const { i18n, t } = useTranslation();
 
@@ -75,10 +76,14 @@ export default function Account() {
               <p className="truncate font-body text-body-sm text-ink-light">
                 {currentUser?.email || 'patron@armarius.local'}
               </p>
-              <span className="status-pill mt-2 border-gold/35 text-gold">
-                <span className="status-dot bg-gold" aria-hidden />
-                {t('account.patron')}
-              </span>
+              {/* The role this person holds in the workspace open now (spec 005 FR-051), not one
+                  label for everybody: with more than one person here, roles differ. */}
+              {myRole && (
+                <span className="status-pill mt-2 border-gold/35 text-gold">
+                  <span className="status-dot bg-gold" aria-hidden />
+                  {t(`roles.${myRole}`)}
+                </span>
+              )}
             </div>
           </div>
         </Section>

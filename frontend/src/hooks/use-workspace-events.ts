@@ -43,6 +43,9 @@ const REFRESH_DEBOUNCE_MS = 300
 /** A run began or ended somewhere in this workspace (the server's `EVENT_RUN_STATE_CHANGED`). */
 const RUN_STATUS_CHANGED = 'run.status_changed'
 
+/** The people of this workspace changed (spec 005). */
+const MEMBER_CHANGED = 'member.changed'
+
 export function useWorkspaceEvents(workspaceId: string | null | undefined): void {
   const setSseConnected = useAppStore((s) => s.setSseConnected)
 
@@ -76,6 +79,12 @@ export function useWorkspaceEvents(workspaceId: string | null | undefined): void
         // only its lifecycle — not its every line of output — is a reason to re-read agents.
         if (event.type.startsWith('marius.') || event.type === RUN_STATUS_CHANGED) {
           scheduleRefresh()
+        }
+        // Someone joined, left, or changed role — perhaps the person looking. The list carries
+        // each workspace's `my_role`, so a role that drops takes its buttons with it on every
+        // screen without a reload (spec 005 R13).
+        if (event.type === MEMBER_CHANGED) {
+          void useAppStore.getState().refreshWorkspaces().catch(() => {})
         }
         for (const listener of listeners) listener({ type: event.type, payload })
       },

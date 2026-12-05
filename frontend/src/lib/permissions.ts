@@ -49,3 +49,21 @@ export function can(role: WorkspaceRole | null | undefined, action: WorkspaceAct
 export function isWorkspaceRole(value: unknown): value is WorkspaceRole {
   return typeof value === 'string' && (WORKSPACE_ROLES as readonly string[]).includes(value)
 }
+
+/** Whether `actor` may change `target`'s role to `next`, or remove them (`next` = current role).
+ *  A coordinator moves people between coordinator and member; anything that involves the owner
+ *  role takes an owner (FR-010). The server decides the same way and has the last word. */
+export function mayChangeRole(
+  actor: WorkspaceRole | null | undefined,
+  target: WorkspaceRole,
+  next: WorkspaceRole = target,
+): boolean {
+  if (!can(actor, 'manage_people')) return false
+  if (target === 'owner' || next === 'owner') return can(actor, 'manage_owners')
+  return true
+}
+
+/** The roles `actor` may give someone who is `target` now. Empty when they may change nothing. */
+export function rolesOffered(actor: WorkspaceRole | null | undefined, target: WorkspaceRole): WorkspaceRole[] {
+  return WORKSPACE_ROLES.filter((r) => mayChangeRole(actor, target, r))
+}

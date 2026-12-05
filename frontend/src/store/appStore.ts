@@ -650,6 +650,9 @@ interface AppStoreState {
   // ── API hydration thunks ───────────────────────────────────────
   hydrateMe: () => Promise<void>
   hydrateWorkspaces: () => Promise<void>
+  /** Re-read only the workspace list — names, my role, owners (spec 005). What a
+   *  `member.changed` or `membership.revoked` push triggers; far lighter than hydrating. */
+  refreshWorkspaces: () => Promise<void>
   hydrateWorkspace: (workspaceId: string) => Promise<void>
   refreshMariuses: (workspaceId: string) => Promise<void>
   hydrateProject: (projectId: string) => Promise<void>
@@ -1194,6 +1197,11 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     } catch {
       // Not logged in (401) — leave currentUser null; the auth guard redirects to Landing.
     }
+  },
+
+  refreshWorkspaces: async () => {
+    const dtos = await api.listWorkspaces()
+    set({ workspaces: dtos.map((d) => workspaceToVM(d)) })
   },
 
   hydrateWorkspaces: async () => {
