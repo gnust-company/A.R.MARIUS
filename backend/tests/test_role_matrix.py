@@ -93,6 +93,56 @@ async def _edit_others_agents(c: AsyncClient, p: dict[str, Session], me: Session
     )
 
 
+async def _use_own_places(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    """Put an agent on a machine of one's own (FR-025)."""
+    from tests.support.agents import ready_workplace
+
+    place = await ready_workplace(_ws(p), machine_name="cua-minh", owner_user_id=me.user_id)
+    return await c.post(
+        f"/v1/workspaces/{_ws(p)}/mariuses",
+        headers=me.headers,
+        json={"name": f"Minh{me.person.key}", "instructions": "", "workplace_id": place},
+    )
+
+
+def _someone_else(p: dict[str, Session], me: Session) -> Session:
+    return p["B"] if me.person.key != "B" else p["K"]
+
+
+async def _place_on_others_places(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    """Put an agent on somebody else's machine (FR-025). The refusal is the existing *place not
+    usable* answer, which says nothing about whose machine it is (FR-027) — reported here the
+    way the other rows refuse."""
+    from tests.support.agents import ready_workplace
+
+    place = await ready_workplace(
+        _ws(p), machine_name="cua-nguoi", owner_user_id=_someone_else(p, me).user_id
+    )
+    r = await c.post(
+        f"/v1/workspaces/{_ws(p)}/mariuses",
+        headers=me.headers,
+        json={"name": f"Nguoi{me.person.key}", "instructions": "", "workplace_id": place},
+    )
+    if r.status_code == 400 and r.json().get("code") == "placement_not_ready":
+        return Response(403, json={"code": "role_required", "params": {"at_least": "owner"}})
+    return r
+
+
+async def _manage_others_places(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    """Set the ceiling of somebody else's machine (FR-028)."""
+    from tests.support.agents import ready_workplace
+
+    owner = _someone_else(p, me)
+    await ready_workplace(_ws(p), machine_name="may-nguoi", owner_user_id=owner.user_id)
+    listed = await c.get(f"/v1/workspaces/{_ws(p)}/machines", headers=me.headers)
+    machine = next(m for m in listed.json() if m["owner_user_id"] == str(owner.user_id))
+    return await c.patch(
+        f"/v1/workspaces/{_ws(p)}/machines/{machine['id']}",
+        headers=me.headers,
+        json={"max_concurrent": 2},
+    )
+
+
 async def _delete_workspace(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
     # The caller needs somewhere else to land, or the refusal would be *last workspace*.
     await c.post("/v1/workspaces", headers=me.headers, json={"name": "Dự phòng"})
@@ -100,10 +150,7 @@ async def _delete_workspace(c: AsyncClient, p: dict[str, Session], me: Session) 
 
 
 _LATER = {
-    Action.USE_OWN_PLACES: "US5 (T039–T041): luật máy ở cổng chỗ đặt",
-    Action.PLACE_ON_OTHERS_PLACES: "US5 (T039): đặt agent lên máy người khác",
     Action.TAKE_OVER_AGENTS: "Phase 9 (T052): nhận lại agent",
-    Action.MANAGE_OTHERS_PLACES: "US5 (T041): đổi tên, gỡ máy người khác",
 }
 
 _DOORS: dict[Action, Door] = {
@@ -114,6 +161,9 @@ _DOORS: dict[Action, Door] = {
     Action.DELETE_WORKSPACE: _delete_workspace,
     Action.RECEIVE_EVERY_LETTER: _receive_every_letter,
     Action.EDIT_OTHERS_AGENTS: _edit_others_agents,
+    Action.USE_OWN_PLACES: _use_own_places,
+    Action.PLACE_ON_OTHERS_PLACES: _place_on_others_places,
+    Action.MANAGE_OTHERS_PLACES: _manage_others_places,
 }
 
 

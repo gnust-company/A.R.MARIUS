@@ -768,8 +768,18 @@ class PlacementRepository(ABC):
     """
 
     @abstractmethod
-    async def get(self, workspace_id: UUID, placement_id: UUID) -> Placement | None:
+    async def get(
+        self,
+        workspace_id: UUID,
+        placement_id: UUID,
+        *,
+        for_user_id: UUID | str | None = None,
+    ) -> Placement | None:
         """One placement, or None when it is not there **or not this workspace's**.
+
+        With `for_user_id`, a placement that person may not use comes back *not ready*
+        (spec 005 FR-025): the rule of who may put an agent where lives behind this port,
+        so the business layer never learns what the place is.
 
         The two collapse on purpose. Telling them apart would let a caller confirm that an
         id exists somewhere they cannot see (Constitution I).

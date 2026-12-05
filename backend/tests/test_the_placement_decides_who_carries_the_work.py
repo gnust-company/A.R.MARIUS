@@ -263,8 +263,8 @@ async def test_a_place_that_names_nobody_takes_no_agent(monkeypatch) -> None:
     """
     real = SqlPlacementRepository.get
 
-    async def silent(self, workspace_id, placement_id):
-        found = await real(self, workspace_id, placement_id)
+    async def silent(self, workspace_id, placement_id, *, for_user_id=None):
+        found = await real(self, workspace_id, placement_id, for_user_id=for_user_id)
         return None if found is None else Placement(
             id=found.id,
             workspace_id=found.workspace_id,

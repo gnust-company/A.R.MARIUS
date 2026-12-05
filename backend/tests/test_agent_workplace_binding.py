@@ -280,6 +280,9 @@ async def test_the_picker_lists_only_ready_workplaces_with_their_machine() -> No
                 # (T039g, FR-007k). Rỗng là chuyện thường — agent ở đó chạy bằng mặc định
                 # của chính tool — nên nó phải có mặt trong hình dạng, không phải vắng.
                 "options": [],
+                # The caller's own machine (spec 005 FR-026): nobody else's to warn about.
+                "machine_owner_name": "",
+                "on_someone_elses_machine": False,
             }
         ]
 

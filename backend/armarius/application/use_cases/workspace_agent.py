@@ -220,6 +220,7 @@ class WorkspaceAgentService:
         *,
         instructions: str | None = None,
         name: str | None = None,
+        by_user_id: str | None = None,
     ) -> Marius:
         """Put the host to work where its owner chose (spec 003 FR-125, FR-126, FR-128).
 
@@ -259,7 +260,9 @@ class WorkspaceAgentService:
             if (await uow.placements.placed_at([agent.id])).get(agent.id) is not None:
                 raise Conflict("agent_already_placed")
 
-            place = await uow.placements.get(workspace_id, placement_id)
+            place = await uow.placements.get(
+                workspace_id, placement_id, for_user_id=by_user_id
+            )
             if place is None:
                 raise NotFound("placement_not_found")
             if not place.ready:

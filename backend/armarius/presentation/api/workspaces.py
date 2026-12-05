@@ -16,7 +16,7 @@ from armarius.infrastructure.events.workspace_trace import (
     announce_member_changed,
     announce_membership_revoked,
 )
-from armarius.presentation.api.access import require_action, require_member
+from armarius.presentation.api.access import caller_id, require_action, require_member
 from armarius.presentation.api.auth import CurrentUser
 from armarius.presentation.container import Container
 from armarius.presentation.deps import ContainerDep
@@ -47,7 +47,7 @@ from armarius.presentation.schemas import (
     WorkplaceChoiceOut,
     WorkspaceOut,
 )
-from armarius.shared.errors import BadRequest, CodedError, Conflict, NotFound
+from armarius.shared.errors import BadRequest, CodedError, Conflict, Forbidden, NotFound
 
 router = APIRouter(prefix="/v1", tags=["workspaces"])
 
@@ -168,13 +168,27 @@ async def update_machine(
     A machine in a workspace that is not the caller's reads exactly like one that does not
     exist (Constitution I).
     """
-    await _require_owned_workspace(container, user, workspace_id)
+    await _may_manage_machine(container, user, workspace_id, machine_id)
     machine = await container.daemon_workplaces.set_ceiling(
         workspace_id, machine_id, body.max_concurrent
     )
     if machine is None:
         raise NotFound("machine_not_found")
     return _machine_out(machine)
+
+
+async def _may_manage_machine(
+    container: Container, user: object, workspace_id: UUID, machine_id: UUID
+) -> None:
+    """Its owner manages their machine; an owner of the workspace manages any (spec 005 FR-028).
+    Anyone else in the workspace is refused with the role that would do."""
+    role = await require_member(container, user, workspace_id)
+    owner = await container.daemon_workplaces.owner_of(workspace_id, machine_id)
+    if owner is False:
+        raise NotFound("machine_not_found")
+    if role is WorkspaceRole.OWNER or owner == caller_id(user):
+        return
+    raise Forbidden("role_required", at_least=str(WorkspaceRole.OWNER))
 
 
 def _machine_out(machine: LinkedMachine) -> MachineOut:
@@ -188,6 +202,8 @@ def _machine_out(machine: LinkedMachine) -> MachineOut:
         reachable=machine.reachable,
         max_concurrent=machine.max_concurrent,
         update_problem=machine.update_problem,
+        owner_user_id=str(machine.owner_user_id) if machine.owner_user_id else None,
+        owner_name=machine.owner_name,
         workplaces=[
             MachineWorkplaceOut(
                 id=place.id,
@@ -227,7 +243,7 @@ async def remove_machine(
     A machine in a workspace that is not the caller's reads exactly like one that does not
     exist (Constitution I).
     """
-    await _require_owned_workspace(container, user, workspace_id)
+    await _may_manage_machine(container, user, workspace_id, machine_id)
     unplaced = await container.daemon_workplaces.remove(workspace_id, machine_id)
     if unplaced is None:
         raise NotFound("machine_not_found")
@@ -256,13 +272,16 @@ async def list_workplaces(
     error they cannot read.
     """
     await _require_owned_workspace(container, user, workspace_id)
-    offered = await container.daemon_workplaces.list_ready(workspace_id)
+    # Only the places this person may use (spec 005 FR-025, FR-027).
+    offered = await container.daemon_workplaces.list_ready(workspace_id, for_user_id=user.id)
     return [
         WorkplaceChoiceOut(
             id=one.id,
             cli_kind=one.cli_kind,
             machine_name=one.machine_name,
             options=[_option_out(option) for option in one.options],
+            machine_owner_name=one.machine_owner_name,
+            on_someone_elses_machine=one.on_someone_elses_machine,
         )
         for one in offered
     ]
@@ -597,6 +616,7 @@ async def place_host(
             body.workplace_id,
             instructions=body.instructions,
             name=body.name,
+            by_user_id=str(user.id),
         )
     except Conflict as refused:
         if refused.code != "agent_already_placed":

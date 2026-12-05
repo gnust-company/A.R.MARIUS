@@ -28,9 +28,14 @@ from armarius.infrastructure.daemon.models import (
     MachineModel,
     WorkplaceModel,
 )
+from armarius.infrastructure.database.models import WorkspaceMemberModel
 from armarius.shared.clock import utcnow
 from armarius.shared.config import settings
 from armarius.shared.errors import Conflict
+
+#: Why a workplace is not offered to someone: it is on another person's machine and they are
+#: not an owner of the workspace (spec 005 FR-025). Says nothing about whose machine it is.
+REASON_NOT_YOURS = "not_on_your_machine"
 
 # Why the place an agent was put cannot take work. Codes, never sentences — the screen
 # builds the sentence (Constitution VI + VII). This one is the module's own; the rest
@@ -58,7 +63,13 @@ class SqlPlacementRepository(PlacementRepository):
         self._s = session
         self._clock = clock
 
-    async def get(self, workspace_id: UUID, placement_id: UUID) -> Placement | None:
+    async def get(
+        self,
+        workspace_id: UUID,
+        placement_id: UUID,
+        *,
+        for_user_id: UUID | str | None = None,
+    ) -> Placement | None:
         row = (
             await self._s.execute(
                 select(WorkplaceModel).where(
@@ -72,14 +83,33 @@ class SqlPlacementRepository(PlacementRepository):
         ).scalar_one_or_none()
         if row is None:
             return None
+        ready, reason = row.ready, row.not_ready_reason
+        if for_user_id is not None and not await self._usable_by(row, for_user_id):
+            # Somebody else's machine, and the caller is not an owner of the workspace
+            # (spec 005 FR-025). Told it is not usable, the same way a shut place is — never
+            # whose it is (FR-027).
+            ready, reason = False, REASON_NOT_YOURS
         return Placement(
             id=row.id,
             workspace_id=row.workspace_id,
-            ready=row.ready,
-            not_ready_reason=row.not_ready_reason,
+            ready=ready,
+            not_ready_reason=reason,
             options=options_of(row),
             carried_by=CARRIED_BY_DAEMON,
         )
+
+    async def _usable_by(self, row: WorkplaceModel, user_id: UUID | str) -> bool:
+        """The R7 rule: a workplace is usable by the person whose machine it is on, and by
+        an owner of the workspace."""
+        try:
+            who = user_id if isinstance(user_id, UUID) else UUID(str(user_id))
+        except ValueError:
+            return False
+        machine = await self._s.get(MachineModel, row.machine_id)
+        if machine is not None and machine.owner_user_id == who:
+            return True
+        member = await self._s.get(WorkspaceMemberModel, (row.workspace_id, who))
+        return member is not None and member.role == "owner"
 
     async def attach(
         self, marius_id: UUID, workspace_id: UUID, placement_id: UUID

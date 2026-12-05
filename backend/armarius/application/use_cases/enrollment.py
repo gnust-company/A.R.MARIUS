@@ -163,7 +163,11 @@ class AgentService:
             if any(one.name.strip().lower() == name.strip().lower() for one in taken):
                 raise NameTaken("agent_name_taken", name=name)
 
-            placement = await uow.placements.get(workspace_id, placement_id)
+            # Read as the person creating it (spec 005 FR-025): a place they may not use comes
+            # back not ready, which is refused just below like any other.
+            placement = await uow.placements.get(
+                workspace_id, placement_id, for_user_id=owner_user_id
+            )
             if placement is None:
                 raise NotFound("placement_not_found")
             if not placement.ready:
