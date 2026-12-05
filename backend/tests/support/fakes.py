@@ -773,6 +773,9 @@ class _FakePlacementRepo:
     def __init__(self, store: _Store) -> None:
         self._s = store
 
+    async def let_go_of_runs(self, run_ids) -> None:  # noqa: ANN001
+        return None
+
     async def get(
         self, workspace_id: UUID, placement_id: UUID, *, for_user_id: object = None
     ) -> Placement | None:

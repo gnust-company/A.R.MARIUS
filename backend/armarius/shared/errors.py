@@ -265,6 +265,7 @@ ENGLISH: dict[str, str] = {
     ),
     "already_answered": "Someone else already answered this.",
     "agent_owner_only": "Only the agent's owner decides who may use it.",
+    "agent_has_an_owner": "This agent's owner is still here; there is nothing to take over.",
     "leader_chat_not_found": "There is no chat with this project's Leader for you.",
     "agent_not_runnable": (
         "Agent {agent} is not open to the person this would run it for; its owner decides who "

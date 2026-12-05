@@ -534,6 +534,30 @@ async def set_agent_access(
     return (await _as_shown(container, [marius], str(user.id)))[0]
 
 
+@router.post(
+    "/workspaces/{workspace_id}/mariuses/{marius_id}/take-over",
+    response_model=MariusOut,
+)
+async def take_over_agent(
+    workspace_id: UUID, marius_id: UUID, container: ContainerDep, user: CurrentUser
+) -> MariusOut:
+    """An owner takes over an agent whose owner left (spec 005 FR-016, FR-010): it runs again,
+    under the caller, keeping everything it was. Letters about it are addressed again, and the
+    workspace hears `marius.access_changed`."""
+    await require_action(container, user, workspace_id, Action.TAKE_OVER_AGENTS)
+    existing = await container.mariuses.get(marius_id)
+    if existing is None or existing.workspace_id != workspace_id:
+        raise NotFound("agent_not_found")
+    marius = await container.mariuses.take_over(marius_id, by_user_id=str(user.id))
+    # Measured now rather than at the next tick of a long backoff: it may work again at once.
+    await container.liveness.placement_changed([marius_id])
+    for project, _, _ in await container.projects.list_with_seat_counts(workspace_id):
+        await container.inbox.regroup_project(project.id)
+    await announce_access_changed(container.control_bus, workspace_id, marius_id)
+    marius = await container.mariuses.get(marius_id) or marius
+    return (await _as_shown(container, [marius], str(user.id)))[0]
+
+
 @router.get(
     "/workspaces/{workspace_id}/mariuses/{marius_id}/options",
     response_model=list[PlacementOptionOut],

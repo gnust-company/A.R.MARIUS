@@ -662,6 +662,25 @@ class DaemonWorkplaceService:
             return False
         return machine.owner_user_id
 
+    async def withdraw(self, workspace_id: UUID, user_id: UUID) -> list[UUID]:
+        """Take out every machine `user_id` linked to this workspace (spec 005 FR-016) — each
+        the way a person removing it would. Returns the agents left with nowhere to work."""
+        async with self._sessions()() as session:
+            mine = list(
+                (
+                    await session.execute(
+                        select(MachineModel.id).where(
+                            MachineModel.workspace_id == workspace_id,
+                            MachineModel.owner_user_id == user_id,
+                        )
+                    )
+                ).scalars()
+            )
+        homeless: list[UUID] = []
+        for machine_id in mine:
+            homeless.extend(await self.remove(workspace_id, machine_id) or [])
+        return homeless
+
     async def remove(self, workspace_id: UUID, machine_id: UUID) -> list[UUID] | None:
         """Take a machine out of its workspace (FR-001d).
 

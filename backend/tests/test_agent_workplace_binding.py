@@ -212,7 +212,9 @@ def test_nothing_in_the_port_can_move_an_agent() -> None:
     # `placed_at` is on the list on purpose and it reads only: it answers where an agent
     # already is, which is the question liveness asks every tick. Nothing in it writes, so
     # it cannot become the move FR-007 forbids.
-    assert offered == {"get", "attach", "placed_at"}, (
+    # `let_go_of_runs` stops holding runs for a suspended agent (spec 005 FR-016); it touches
+    # no binding, so it moves nobody.
+    assert offered == {"get", "attach", "placed_at", "let_go_of_runs"}, (
         "PlacementRepository grew a method. If it moves an agent between workplaces it "
         "breaks FR-007; if it does not, add it here on purpose."
     )

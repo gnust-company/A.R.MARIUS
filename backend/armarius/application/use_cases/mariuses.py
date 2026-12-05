@@ -24,7 +24,7 @@ from armarius.domain.entities.placement import (
     PlacementOption,
 )
 from armarius.shared.clock import utcnow
-from armarius.shared.errors import BadRequest, Forbidden, NotFound
+from armarius.shared.errors import BadRequest, Conflict, Forbidden, NotFound
 
 
 class MariusService:
@@ -251,6 +251,35 @@ class MariusService:
             agent.updated_at = utcnow()
             await uow.mariuses.update(agent)
             await uow.marius_grants.replace(marius_id, wanted)
+            await uow.commit()
+            return agent
+
+    async def take_over(self, marius_id: UUID, *, by_user_id: str) -> Marius:
+        """An owner becomes the owner of an agent whose owner left (spec 005 FR-016).
+
+        Only an agent that is suspended, or whose owner is no longer in the workspace — an
+        owner does not take somebody's working agent away from them this way. Everything it
+        is stays: access level, instructions, skills, history. The caller checks the role.
+        """
+        async with self._uow() as uow:
+            agent = await uow.mariuses.get(marius_id)
+            if agent is None or agent.workspace_id is None:
+                raise NotFound("agent_not_found")
+            owner_here = False
+            if agent.owner_user_id:
+                try:
+                    owner_here = (
+                        await uow.memberships.get(agent.workspace_id, UUID(agent.owner_user_id))
+                        is not None
+                    )
+                except ValueError:
+                    owner_here = False
+            if agent.suspended_at is None and owner_here:
+                raise Conflict("agent_has_an_owner")
+            agent.owner_user_id = by_user_id
+            agent.suspended_at = None
+            agent.updated_at = utcnow()
+            await uow.mariuses.update(agent)
             await uow.commit()
             return agent
 

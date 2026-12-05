@@ -786,6 +786,11 @@ class PlacementRepository(ABC):
         """
 
     @abstractmethod
+    async def let_go_of_runs(self, run_ids: Sequence[UUID]) -> None:
+        """Stop holding these runs for whatever was carrying them. Whatever is running them
+        is told to stop at its next contact (spec 005 FR-016)."""
+
+    @abstractmethod
     async def attach(self, marius_id: UUID, workspace_id: UUID, placement_id: UUID) -> None:
         """Put an agent at a placement, once. Refuses an agent that already has one."""
 

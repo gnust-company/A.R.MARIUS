@@ -16,6 +16,7 @@ from armarius.application.use_cases.agent_chat import AgentChatService
 from armarius.application.use_cases.approvals import ApprovalService
 from armarius.application.use_cases.artifacts import ArtifactService
 from armarius.application.use_cases.auth import AuthService
+from armarius.application.use_cases.departure import DepartureService
 from armarius.application.use_cases.enrollment import AgentService
 from armarius.application.use_cases.inbox import InboxService
 from armarius.application.use_cases.leader_chat import LeaderChatService
@@ -437,6 +438,19 @@ def build_container() -> Container:
             task_log=TaskLogService(uow_factory),
             push_reasons=push_reasons,
             leader_notifier=leader_chat,
+        )
+    )
+    # What follows a person leaving a workspace (spec 005 FR-016, R9): every step down a road
+    # that already exists — machines taken out, agents suspended and offline, chats freed,
+    # projects and letters handed on.
+    members.attach_departure(
+        DepartureService(
+            uow_factory,
+            places=DaemonWorkplaceService(),
+            liveness=liveness,
+            wake=wake_engine,
+            inbox=inbox,
+            control_bus=control_bus,
         )
     )
 
