@@ -134,5 +134,8 @@ class Project:
     # so identifiers are never reused and never collide under concurrent creates.
     next_task_seq: int = 1
     created_by_user_id: str | None = None
+    # The person who answers for this project (spec 005 FR-030). Its letters go to them,
+    # the owner of the agent concerned and the owners (FR-031).
+    patron_user_id: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None

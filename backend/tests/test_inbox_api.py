@@ -1,8 +1,8 @@
 """Patron inbox — real surface, routed per recipient, tenant-scoped (spec 001 §11).
 
 Replaces the browser-side filtering the Inbox page does today. Two things must hold:
-an item is visible to **exactly** the patron it was addressed to (FR-035), and nothing
-crosses a workspace boundary (Constitution I).
+an item is visible to **exactly** the people it was addressed to (spec 005 FR-031), and
+nothing crosses a workspace boundary (Constitution I).
 """
 
 from __future__ import annotations
@@ -11,8 +11,9 @@ from uuid import UUID
 
 from httpx import ASGITransport, AsyncClient
 
-from armarius.domain.entities.inbox_item import InboxItemKind
+from armarius.domain.entities.inbox_item import InboxItem, InboxItemKind
 from armarius.main import app
+from armarius.shared.clock import utcnow
 
 
 async def _client() -> AsyncClient:
@@ -35,12 +36,19 @@ async def _register(c: AsyncClient, email: str) -> tuple[str, str, str]:
 async def _put_item(
     *, workspace_id: str, recipient: str, kind: InboxItemKind, title: str
 ) -> UUID:
-    item = await app.state.container.inbox.place(
+    """A letter addressed to exactly `recipient` — written straight to the store, because
+    these tests are about the reading side, not about who a letter is worked out to go to
+    (that is `test_who_gets_the_letter.py`)."""
+    item = InboxItem(
         workspace_id=UUID(workspace_id),
-        recipient_user_id=recipient,
+        recipient_user_ids=[recipient],
         kind=kind,
         title=title,
+        created_at=utcnow(),
     )
+    async with app.state.container.uow_factory() as uow:
+        await uow.inbox.add(item)
+        await uow.commit()
     return item.id
 
 
@@ -123,7 +131,6 @@ async def test_filter_by_project() -> None:
         for project_id, title in ((project_a, "của A"), (project_b, "của B")):
             await app.state.container.inbox.place(
                 workspace_id=UUID(ws_id),
-                recipient_user_id=uid,
                 kind=InboxItemKind.QUESTION,
                 title=title,
                 project_id=project_id,

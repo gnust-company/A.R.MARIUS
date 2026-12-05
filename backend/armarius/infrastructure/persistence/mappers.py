@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import UUID
 
 from armarius.domain.entities.agent_chat import AgentConversation
@@ -106,6 +107,7 @@ def project_to_entity(m: ProjectModel) -> Project:
         status=ProjectStatus(m.status) if m.status else ProjectStatus.SETUP,
         next_task_seq=m.next_task_seq if m.next_task_seq is not None else 1,
         created_by_user_id=m.created_by_user_id,
+        patron_user_id=str(m.patron_user_id) if m.patron_user_id else None,
         created_at=m.created_at,
         updated_at=m.updated_at,
     )
@@ -428,11 +430,13 @@ def task_log_to_entity(m: TaskLogModel) -> TaskLogEntry:
     )
 
 
-def inbox_item_to_entity(m: InboxItemModel) -> InboxItem:
+def inbox_item_to_entity(
+    m: InboxItemModel, recipients: Sequence[UUID] = ()
+) -> InboxItem:
     return InboxItem(
         id=m.id,
         workspace_id=m.workspace_id,
-        recipient_user_id=m.recipient_user_id,
+        recipient_user_ids=[str(u) for u in recipients],
         project_id=m.project_id,
         task_id=m.task_id,
         kind=InboxItemKind(m.kind),
@@ -444,6 +448,7 @@ def inbox_item_to_entity(m: InboxItemModel) -> InboxItem:
         created_at=m.created_at,
         last_reminded_at=m.last_reminded_at,
         resolved_at=m.resolved_at,
+        answered_by_user_id=str(m.answered_by_user_id) if m.answered_by_user_id else None,
     )
 
 

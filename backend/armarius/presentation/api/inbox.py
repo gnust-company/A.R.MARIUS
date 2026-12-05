@@ -1,9 +1,10 @@
 """Patron inbox endpoints (spec 001 §11, contracts/user-surface.md §5).
 
 Replaces the browser-side filtering the Inbox page does today with a real surface. Every
-route is scoped to the **calling** patron: there is deliberately no way to read or
-resolve someone else's item, and an item that is not yours reads as *not found* rather
-than *forbidden* so its existence stays hidden (Constitution I).
+route is scoped to the **caller**: a person reads and answers the letters they are one of
+the recipients of (spec 005 FR-031), and a letter addressed to others reads as *not found*
+rather than *forbidden* so its existence stays hidden (Constitution I). Answering a letter
+somebody else in its group already answered is a 409 `already_answered`.
 
 Live updates arrive on the patron event channel, not by polling (Constitution IV) — see
 ``GET /v1/inbox/events`` in the events router.
@@ -11,13 +12,15 @@ Live updates arrive on the patron event channel, not by polling (Constitution IV
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import UUID
 
 from fastapi import APIRouter
 
 from armarius.application.use_cases.recovery import EscalationAnswer
-from armarius.domain.entities.inbox_item import InboxItemStatus
+from armarius.domain.entities.inbox_item import InboxItem, InboxItemStatus
 from armarius.presentation.api.auth import CurrentUser
+from armarius.presentation.container import Container
 from armarius.presentation.deps import ContainerDep
 from armarius.presentation.schemas import AnswerEscalationIn, InboxItemOut
 from armarius.shared.errors import BadRequest
@@ -41,7 +44,7 @@ async def list_inbox(
     """Items addressed to the caller. ``status=all`` returns both pending and resolved."""
     wanted = None if status == "all" else _parse_status(status)
     items = await container.inbox.list_for(str(user.id), status=wanted, project_id=project_id)
-    return [InboxItemOut.model_validate(i) for i in items]
+    return await _out(container, items)
 
 
 @router.post("/inbox/{item_id}/resolve", response_model=InboxItemOut)
@@ -56,8 +59,8 @@ async def resolve_inbox_item(
     once the letter is written, so handing the letter back is what puts it under the net
     again. Every other kind of item just resolves.
     """
-    item = await container.recovery.patron_answered(item_id, recipient_user_id=str(user.id))
-    return InboxItemOut.model_validate(item)
+    item = await container.recovery.patron_answered(item_id, answered_by=str(user.id))
+    return (await _out(container, [item]))[0]
 
 
 @router.post("/inbox/{item_id}/answer", response_model=InboxItemOut)
@@ -77,9 +80,21 @@ async def answer_inbox_item(
         answer=EscalationAnswer(body.answer),
         marius_id=body.marius_id,
         text=body.text,
-        recipient_user_id=str(user.id),
+        answered_by=str(user.id),
     )
-    return InboxItemOut.model_validate(item)
+    return (await _out(container, [item]))[0]
+
+
+async def _out(container: Container, items: Sequence[InboxItem]) -> list[InboxItemOut]:
+    explained = await container.inbox.explain(items)
+    out: list[InboxItemOut] = []
+    for item in items:
+        marks, answered_by_name = explained.get(item.id, ({}, None))
+        row = InboxItemOut.model_validate(item)
+        row.recipient_marks = marks
+        row.answered_by_name = answered_by_name
+        out.append(row)
+    return out
 
 
 def _parse_status(value: str) -> InboxItemStatus:

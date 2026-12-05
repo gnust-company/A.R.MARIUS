@@ -63,7 +63,7 @@ class _Store:
     roles: dict[UUID, Role] = field(default_factory=dict)
     seat_grants: dict[UUID, SeatGrant] = field(default_factory=dict)
     approvals: list[Approval] = field(default_factory=list)
-    auto_approvals: dict[tuple[UUID, str], AutoApproval] = field(default_factory=dict)
+    auto_approvals: dict[UUID, AutoApproval] = field(default_factory=dict)
     mariuses: dict[UUID, Marius] = field(default_factory=dict)
     placements: dict[UUID, Placement] = field(default_factory=dict)
     attachments: dict[UUID, UUID] = field(default_factory=dict)
@@ -472,20 +472,21 @@ class _FakeApprovalRepo:
 
 
 class _FakeAutoApprovalRepo:
+    """One switch per project (spec 005 R5)."""
+
     def __init__(self, store: _Store) -> None:
         self._s = store
 
-    async def get(self, project_id: UUID, user_id: str) -> AutoApproval | None:
-        return self._s.auto_approvals.get((project_id, user_id))
+    async def get(self, project_id: UUID) -> AutoApproval | None:
+        return self._s.auto_approvals.get(project_id)
 
     async def set_enabled(
         self, project_id: UUID, user_id: str, *, enabled: bool
     ) -> AutoApproval:
-        row = self._s.auto_approvals.get((project_id, user_id)) or AutoApproval(
-            project_id=project_id, user_id=user_id
-        )
+        row = self._s.auto_approvals.get(project_id) or AutoApproval(project_id=project_id)
         row.enabled = enabled
-        self._s.auto_approvals[(project_id, user_id)] = row
+        row.user_id = user_id
+        self._s.auto_approvals[project_id] = row
         return row
 
 
@@ -653,10 +654,13 @@ class _FakeTaskLogRepo:
 
 
 class _FakeInboxRepo:
+    """One letter, many recipients (spec 005 R4); `close` is the only way off the list."""
+
     def __init__(self, store: _Store) -> None:
         self._s = store
 
     async def add(self, item: InboxItem) -> InboxItem:
+        item.recipient_user_ids = list(dict.fromkeys(item.recipient_user_ids))
         self._s.inbox[item.id] = item
         return item
 
@@ -664,8 +668,37 @@ class _FakeInboxRepo:
         return self._s.inbox.get(item_id)
 
     async def update(self, item: InboxItem) -> InboxItem:
-        self._s.inbox[item.id] = item
+        stored = self._s.inbox.get(item.id)
+        if stored is not None and stored is not item:
+            for name in ("title", "body", "reminder_tier", "attempt_dossier", "last_reminded_at"):
+                setattr(stored, name, getattr(item, name))
         return item
+
+    async def close(
+        self,
+        item_id: UUID,
+        *,
+        status: InboxItemStatus,
+        resolved_at: datetime,
+        answered_by_user_id: str | None = None,
+    ) -> bool:
+        stored = self._s.inbox.get(item_id)
+        if stored is None or stored.status is not InboxItemStatus.PENDING:
+            return False
+        stored.status = status
+        stored.resolved_at = resolved_at
+        stored.answered_by_user_id = answered_by_user_id
+        return True
+
+    async def set_recipients(self, item_id: UUID, user_ids: list[str]) -> None:
+        stored = self._s.inbox.get(item_id)
+        if stored is not None:
+            stored.recipient_user_ids = list(dict.fromkeys(user_ids))
+
+    def _sorted(self, items: list[InboxItem]) -> list[InboxItem]:
+        epoch = datetime.min.replace(tzinfo=UTC)
+        items.sort(key=lambda i: i.created_at or epoch)
+        return items
 
     async def list_for_recipient(
         self,
@@ -674,39 +707,32 @@ class _FakeInboxRepo:
         status: InboxItemStatus | None = None,
         project_id: UUID | None = None,
     ) -> list[InboxItem]:
-        epoch = datetime.min.replace(tzinfo=UTC)
-        items = [
+        return self._sorted([
             i for i in self._s.inbox.values()
-            if i.recipient_user_id == recipient_user_id
+            if recipient_user_id in i.recipient_user_ids
             and (status is None or i.status == status)
             and (project_id is None or i.project_id == project_id)
-        ]
-        items.sort(key=lambda i: i.created_at or epoch)
-        return items
+        ])
+
+    async def list_for_task(self, task_id: UUID) -> list[InboxItem]:
+        return self._sorted([i for i in self._s.inbox.values() if i.task_id == task_id])
 
     async def list_pending(self, *, limit: int = 500) -> list[InboxItem]:
-        epoch = datetime.min.replace(tzinfo=UTC)
-        items = [i for i in self._s.inbox.values() if i.status == InboxItemStatus.PENDING]
-        items.sort(key=lambda i: i.created_at or epoch)
-        return items[:limit]
+        return self._sorted(
+            [i for i in self._s.inbox.values() if i.status == InboxItemStatus.PENDING]
+        )[:limit]
 
     async def list_pending_for_task(self, task_id: UUID) -> list[InboxItem]:
-        epoch = datetime.min.replace(tzinfo=UTC)
-        items = [
+        return self._sorted([
             i for i in self._s.inbox.values()
             if i.task_id == task_id and i.status == InboxItemStatus.PENDING
-        ]
-        items.sort(key=lambda i: i.created_at or epoch)
-        return items
+        ])
 
     async def list_pending_for_project(self, project_id: UUID) -> list[InboxItem]:
-        epoch = datetime.min.replace(tzinfo=UTC)
-        items = [
+        return self._sorted([
             i for i in self._s.inbox.values()
             if i.project_id == project_id and i.status == InboxItemStatus.PENDING
-        ]
-        items.sort(key=lambda i: i.created_at or epoch)
-        return items
+        ])
 
 
 class _FakeQueueView(QueueView):

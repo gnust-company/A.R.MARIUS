@@ -40,6 +40,7 @@ from armarius.domain.entities.run import WakeSource
 from armarius.domain.entities.seat_grant import SeatGrant
 from armarius.domain.entities.task import TaskStatus
 from armarius.domain.entities.task_log import TaskLogKind
+from armarius.domain.entities.user import User
 from armarius.domain.entities.wakeup import WakeupRequest
 from armarius.domain.services.escalation import EscalationLevel
 from armarius.infrastructure.adapters.registry import InMemoryAdapterRegistry
@@ -85,21 +86,34 @@ class RecordingNotifier:
         return True
 
 
-async def _world(uow_factory, *, patron: str = "patron-1"):
+#: The project's patron and the workspace's owner: a real person, because a letter goes to the
+#: people of the workspace (spec 005 FR-031). STRANGER is in no workspace at all.
+PATRON = "00000000-0000-4000-8000-0000000000a1"
+STRANGER = "00000000-0000-4000-8000-0000000000b2"
+
+
+async def _world(uow_factory, *, patron: str = PATRON):
     """A running project with a named patron, a Leader seat, and one worker.
 
     The project is written through the repository rather than nudged afterwards:
     `created_by_user_id` is set at creation and never rewritten by `update`, so a test that
     tried to patch it in place would be asserting against a write path that does not exist.
     """
-    ws = await WorkspaceService(uow_factory).create_workspace("WS")
+    person = User.create(
+        email="patron-1@armarius.dev", username="patron1", full_name="Người chủ", password="x"
+    )
+    person.id = UUID(PATRON)
+    async with uow_factory() as uow:
+        await uow.users.add(person)
+        await uow.commit()
+    ws = await WorkspaceService(uow_factory).create_workspace("WS", owner_user_id=patron)
     alice = await make_agent(uow_factory, 
         workspace_id=ws.id, name="Alice", role="Backend", skills=[],
         adapter_type="echo", adapter_config={},
     )
     project = Project(
         workspace_id=ws.id, name="P", slug="p", key="P1",
-        created_by_user_id=patron,
+        created_by_user_id=patron, patron_user_id=patron,
     )
     async with uow_factory() as uow:
         project = await uow.projects.add(project)
@@ -341,7 +355,7 @@ async def test_the_patron_dossier_keeps_the_unassigned_case_apart(uow_factory) -
         await escalator.climb(task, cause=CAUSE, now=T0 + timedelta(hours=hour))
 
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     escalations = [i for i in items if i.kind is InboxItemKind.ESCALATION]
     assert escalations, "leo hết thang mà người chủ không nhận được gì"
     dossier = escalations[0].attempt_dossier
@@ -435,7 +449,7 @@ async def test_an_unreachable_leader_still_reaches_the_patron_but_truthfully(
         await escalator.climb(task, cause=CAUSE, now=T0 + timedelta(hours=hour))
 
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     escalations = [i for i in items if i.kind is InboxItemKind.ESCALATION]
     assert len(escalations) == 1, (
         f"người chủ nhận {len(escalations)} mục — Trưởng dự án mất liên lạc mà việc kẹt "
@@ -473,7 +487,7 @@ async def test_the_patron_is_not_told_on_the_first_failed_handover(uow_factory) 
 
     assert len(notifier.attempts) == 1, f"đã thử {len(notifier.attempts)} lần chuyển giao"
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     assert [i for i in items if i.kind is InboxItemKind.ESCALATION] == [], (
         "gọi hụt Trưởng dự án đúng một lần đã làm phiền người chủ"
     )
@@ -503,7 +517,7 @@ async def test_a_handover_that_lands_on_a_retry_still_counts_as_asked(
         "lời hỏi tới nơi ở lần thử thứ hai mà vẫn bị ghi là không gọi được"
     )
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     escalations = [i for i in items if i.kind is InboxItemKind.ESCALATION]
     assert escalations and escalations[0].attempt_dossier.get("leader_asked") is True
 
@@ -560,7 +574,7 @@ async def test_reaching_the_patron_carries_the_record_of_what_was_tried(
         await escalator.climb(task, cause=CAUSE, now=T0 + timedelta(hours=hour))
 
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     escalations = [i for i in items if i.kind is InboxItemKind.ESCALATION]
     assert escalations, "leo hết thang mà người chủ không nhận được gì"
     dossier = escalations[0].attempt_dossier
@@ -570,7 +584,7 @@ async def test_reaching_the_patron_carries_the_record_of_what_was_tried(
     assert dossier.get("cause"), "hồ sơ không nói vì sao kẹt"
     assert dossier.get("question"), "hồ sơ không nêu chính xác điều cần quyết"
 
-    types = [e.type for e in bus.backlog(patron_topic("patron-1"))]
+    types = [e.type for e in bus.backlog(patron_topic(PATRON))]
     assert "escalation.level_3" in types
 
 
@@ -587,7 +601,7 @@ async def test_the_patron_is_asked_once_not_on_every_sweep(uow_factory) -> None:
         await escalator.climb(task, cause=CAUSE, now=T0 + timedelta(hours=hour))
 
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     escalations = [i for i in items if i.kind is InboxItemKind.ESCALATION]
     assert len(escalations) == 1, (
         f"người chủ bị hỏi {len(escalations)} lần về đúng một đầu việc"
@@ -680,7 +694,7 @@ async def test_the_leader_going_offline_goes_straight_to_the_patron(uow_factory)
 
     async with uow_factory() as uow:
         items = list(
-            await uow.inbox.list_for_recipient("patron-1", status=InboxItemStatus.PENDING)
+            await uow.inbox.list_for_recipient(PATRON, status=InboxItemStatus.PENDING)
         )
     assert items, "Trưởng dự án biến mất mà người chủ không hay biết"
     assert any("Trưởng dự án" in i.title for i in items)
@@ -723,7 +737,7 @@ async def test_a_decision_that_changed_nothing_still_reaches_the_patron(
         await escalator.climb(task, cause=CAUSE, now=T0 + timedelta(hours=hour))
 
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     assert [i for i in items if i.kind is InboxItemKind.ESCALATION], (
         "Trưởng dự án quyết mãi mà đầu việc đứng im, người chủ không bao giờ được báo"
     )
@@ -760,7 +774,7 @@ async def test_the_decision_door_is_shut_once_the_question_is_the_patrons(
     async with uow_factory() as uow:
         pending = [
             i for i in await uow.inbox.list_for_recipient(
-                "patron-1", status=InboxItemStatus.PENDING
+                PATRON, status=InboxItemStatus.PENDING
             )
             if i.kind is InboxItemKind.ESCALATION
         ]
@@ -812,7 +826,7 @@ async def test_standing_down_leaves_the_patrons_letter_alone(uow_factory) -> Non
     async with uow_factory() as uow:
         assert [
             i for i in await uow.inbox.list_for_recipient(
-                "patron-1", status=InboxItemStatus.PENDING
+                PATRON, status=InboxItemStatus.PENDING
             )
             if i.kind is InboxItemKind.ESCALATION
         ]
@@ -824,7 +838,7 @@ async def test_standing_down_leaves_the_patrons_letter_alone(uow_factory) -> Non
     async with uow_factory() as uow:
         pending = [
             i for i in await uow.inbox.list_for_recipient(
-                "patron-1", status=InboxItemStatus.PENDING
+                PATRON, status=InboxItemStatus.PENDING
             )
             if i.kind is InboxItemKind.ESCALATION
         ]
@@ -885,7 +899,7 @@ async def test_the_leader_can_hand_a_task_straight_to_the_patron(uow_factory) ->
     )
 
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     escalations = [i for i in items if i.kind is InboxItemKind.ESCALATION]
     assert len(escalations) == 1, "Trưởng dự án báo chịu mà người chủ không nhận được gì"
     assert (await _ladder(uow_factory, task.id)).level is EscalationLevel.LEVEL_3
@@ -914,7 +928,7 @@ async def test_the_give_up_door_cannot_be_used_to_skip_a_rung(uow_factory) -> No
         )
 
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     assert [i for i in items if i.kind is InboxItemKind.ESCALATION] == [], (
         "người chủ bị gọi về một đầu việc hệ thống còn chưa thử xong"
     )
@@ -942,7 +956,7 @@ async def test_a_silent_leader_is_asked_three_times_before_the_patron(
         await escalator.climb(task, cause=CAUSE, now=T0 + timedelta(hours=3, minutes=minute))
 
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     assert [i for i in items if i.kind is InboxItemKind.ESCALATION] == [], (
         "người chủ bị gọi vào trong vòng vài phút, trước khi Trưởng dự án kịp đọc xong"
     )
@@ -954,7 +968,7 @@ async def test_a_silent_leader_is_asked_three_times_before_the_patron(
         f"hỏi Trưởng dự án {len(notifier.calls)} lần, ngân sách là {HANDOVER_CAP}"
     )
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     assert [i for i in items if i.kind is InboxItemKind.ESCALATION], (
         "hỏi hết lượt mà đầu việc vẫn đứng im, người chủ vẫn không được báo"
     )
@@ -988,7 +1002,7 @@ async def test_the_patron_is_told_once_per_outage_not_once_per_reprobe(
 
     async with uow_factory() as uow:
         items = list(
-            await uow.inbox.list_for_recipient("patron-1", status=InboxItemStatus.PENDING)
+            await uow.inbox.list_for_recipient(PATRON, status=InboxItemStatus.PENDING)
         )
     leader_items = [i for i in items if i.kind is InboxItemKind.ESCALATION]
     assert len(leader_items) == 1, (
@@ -1014,7 +1028,7 @@ async def test_a_resolved_outage_notice_can_be_raised_again(uow_factory) -> None
     await fallout.agent_went_offline(alice.id, now=T0)
     async with uow_factory() as uow:
         first = [
-            i for i in await uow.inbox.list_for_recipient("patron-1")
+            i for i in await uow.inbox.list_for_recipient(PATRON)
             if i.kind is InboxItemKind.ESCALATION
         ][0]
     await InboxService(uow_factory, TopicEventBus()).resolve(first.id)
@@ -1024,7 +1038,7 @@ async def test_a_resolved_outage_notice_can_be_raised_again(uow_factory) -> None
     async with uow_factory() as uow:
         pending = [
             i for i in await uow.inbox.list_for_recipient(
-                "patron-1", status=InboxItemStatus.PENDING
+                PATRON, status=InboxItemStatus.PENDING
             )
             if i.kind is InboxItemKind.ESCALATION
         ]
@@ -1266,7 +1280,6 @@ async def test_a_task_that_recovers_onto_a_different_question_still_leaves_the_l
     # The work came back and stopped on the patron — a different question entirely.
     await InboxService(uow_factory, bus).place(
         workspace_id=ws.id,
-        recipient_user_id="patron-1",
         kind=InboxItemKind.OUTPUT_ACCEPTANCE,
         title="Có thành phẩm chờ bạn công nhận",
         project_id=project.id,
@@ -1360,7 +1373,7 @@ async def test_the_answer_moves_the_task_and_closes_the_letter_together(
         answer=EscalationAnswer.REASSIGN,
         marius_id=bob.id,
         text="Alice treo, chuyển sang Bob.",
-        recipient_user_id="patron-1",
+        answered_by=PATRON,
         now=T0 + timedelta(hours=13),
     )
 
@@ -1404,7 +1417,7 @@ async def test_answering_the_same_letter_twice_does_nothing_the_second_time(
             answer=EscalationAnswer.REASSIGN,
             marius_id=bob.id,
             text="Alice treo, chuyển sang Bob.",
-            recipient_user_id="patron-1",
+            answered_by=PATRON,
             now=T0 + timedelta(hours=13),
         )
 
@@ -1434,7 +1447,7 @@ async def test_cancelling_from_the_letter_survives_being_pressed_again(
             letter.id,
             answer=EscalationAnswer.CANCEL,
             text="Khách đổi ý, bỏ hạng mục này.",
-            recipient_user_id="patron-1",
+            answered_by=PATRON,
             now=T0 + timedelta(hours=13),
         )
 
@@ -1468,7 +1481,7 @@ async def test_an_answer_that_fails_leaves_the_question_standing(uow_factory) ->
             answer=EscalationAnswer.REASSIGN,
             marius_id=UUID("00000000-0000-0000-0000-0000000000ff"),  # nobody
             text="Chuyển cho người không tồn tại.",
-            recipient_user_id="patron-1",
+            answered_by=PATRON,
             now=T0 + timedelta(hours=13),
         )
 
@@ -1495,7 +1508,7 @@ async def test_someone_elses_letter_is_not_found(uow_factory) -> None:
         await escalator.answer_escalation(
             letter.id,
             answer=EscalationAnswer.HANDLED,
-            recipient_user_id="patron-2",
+            answered_by=STRANGER,
             now=T0 + timedelta(hours=13),
         )
     assert await _letter_status(uow_factory, letter.id) is InboxItemStatus.PENDING
@@ -1602,7 +1615,7 @@ async def test_the_dossier_keeps_the_two_ways_level_one_was_skipped_apart(
         await escalator.climb(task, cause=CAUSE, now=T0 + timedelta(hours=hour))
 
     async with uow_factory() as uow:
-        items = list(await uow.inbox.list_for_recipient("patron-1"))
+        items = list(await uow.inbox.list_for_recipient(PATRON))
     escalations = [i for i in items if i.kind is InboxItemKind.ESCALATION]
     assert escalations, "leo hết thang mà người chủ không nhận được gì"
     dossier = escalations[0].attempt_dossier

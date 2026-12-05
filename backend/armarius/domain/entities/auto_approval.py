@@ -1,8 +1,9 @@
-"""AutoApproval — one patron's "stop asking me" switch on one project (spec 001 FR-036 → FR-039).
+"""AutoApproval — the project's "stop asking us" switch (spec 001 FR-036 → FR-039).
 
-Keyed by the pair *(project, patron)*, not by project alone. Today every project has
-exactly one patron (chốt 2026-08-03), so the pair looks like waste — but collapsing it to
-a project-level flag throws away *whose* switch it was, and that is not recoverable later.
+One per project (spec 005 R5). Once a letter goes to a group — the patron, the agent's
+owner, the owners — a switch per person would mean one recipient silently signing for the
+others. So the switch belongs to the project, and only its patron flips it; `user_id`
+records who flipped it last, which is the part a per-person key used to keep.
 
 Three things the switch must not do:
 
@@ -25,7 +26,7 @@ from uuid import UUID, uuid4
 class AutoApproval:
     id: UUID = field(default_factory=uuid4)
     project_id: UUID | None = None
-    # The patron this switch belongs to. Nobody else may flip it.
+    # Who flipped it last — the project's patron at the time.
     user_id: str = ""
     enabled: bool = False
     updated_at: datetime | None = None

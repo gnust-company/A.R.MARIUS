@@ -35,6 +35,8 @@ from uuid import UUID
 
 from armarius.application.ports.artifact_store import ArtifactStore
 from armarius.application.ports.unit_of_work import UnitOfWork
+from armarius.application.use_cases.access import recipients_for
+from armarius.application.use_cases.inbox import InboxService
 from armarius.application.use_cases.review_reset import retire_signatures_on_move
 from armarius.application.use_cases.seats import leader_marius_id
 from armarius.application.use_cases.types import UowFactory
@@ -66,7 +68,7 @@ from armarius.infrastructure.events.topic_bus import (
     project_topic,
 )
 from armarius.shared.clock import utcnow
-from armarius.shared.errors import CodedError, NotFound
+from armarius.shared.errors import CodedError, Conflict, Forbidden, NotFound
 
 if TYPE_CHECKING:  # pragma: no cover — typing only, keeps the import graph acyclic
     from armarius.application.use_cases.task_log import TaskLogService
@@ -75,18 +77,11 @@ if TYPE_CHECKING:  # pragma: no cover — typing only, keeps the import graph ac
 
 EVENT_APPROVAL_SIGNED = "signature.recorded"
 EVENT_INBOX_ITEM_PLACED = "inbox.item_added"
+EVENT_INBOX_ITEM_RESOLVED = "inbox.item_resolved"
 
 
 class ApprovalError(CodedError):
     """Raised when a signature cannot be applied as asked."""
-
-
-class ResponsiblePatronUnknown(ApprovalError):
-    """No seat grant says who is responsible for this task's agent (FR-034).
-
-    Broken data, not a case to paper over: guessing the workspace owner would be right
-    today and silently wrong the day a project has more than one patron.
-    """
 
 
 class NotReadyForSignatureError(ApprovalError):
@@ -135,39 +130,62 @@ class ApprovalService:
         # there when somebody is about to sign for it (FR-069).
         self._artifact_store = artifact_store
 
-    # ── who has to sign (FR-034) ─────────────────────────────────────────────
+    # ── who may sign (spec 005 FR-031) ─────────────────────────────────────────
 
-    async def responsible_patron(self, task_id: UUID) -> str:
-        """The patron who granted the seat of the agent doing this task."""
-        async with self._uow() as uow:
-            task = await uow.tasks.get(task_id)
-            if task is None:
-                raise NotFound("task_not_found")
-            return await self._responsible_patron_in(uow, task)
+    async def _may_sign(self, uow: UnitOfWork, task: Task, user_id: str) -> None:
+        """Anyone in the acceptance letter's group signs; nobody else learns the task exists.
 
-    async def _responsible_patron_in(self, uow: UnitOfWork, task: Task) -> str:
-        if task.assigned_marius_id is None or task.project_id is None:
-            raise ResponsiblePatronUnknown("signer_unknown_no_assignee")
-        grants = await uow.seat_grants.list_by_project(task.project_id)
-        for grant in grants:
-            if grant.marius_id == task.assigned_marius_id:
-                if not (grant.granted_by_user_id or "").strip():
-                    raise ResponsiblePatronUnknown("signer_unknown_no_granter")
-                return grant.granted_by_user_id or ""
-        raise ResponsiblePatronUnknown("signer_unknown_no_seat")
+        The group is the letter's when one is waiting — it is what each of them was shown —
+        and otherwise the one the letter would go to: the project's patron, the owner of
+        the agent that did the work, and the owners.
+        """
+        letters = [
+            i
+            for i in await uow.inbox.list_pending_for_task(task.id)
+            if i.kind is InboxItemKind.OUTPUT_ACCEPTANCE
+        ]
+        if letters:
+            allowed = any(i.addressed_to(user_id) for i in letters)
+        else:
+            project = await uow.projects.get(task.project_id) if task.project_id else None
+            allowed = user_id in await recipients_for(uow, project, task.assigned_marius_id)
+        if not allowed:
+            raise NotFound("task_not_found")
 
-    # ── the switch (FR-036 → FR-038) ─────────────────────────────────────────
+    async def _refuse_if_already_answered(
+        self, uow: UnitOfWork, task: Task, user_id: str
+    ) -> None:
+        """A signature arriving after somebody else's closed the question is told so.
 
-    async def auto_approval(self, project_id: UUID, user_id: str) -> bool:
+        Without this the late signer meets *not ready to sign* — true, and useless: what
+        they need to hear is that someone in their group already decided (FR-031).
+        """
+        for letter in reversed(list(await uow.inbox.list_for_task(task.id))):
+            if letter.kind is not InboxItemKind.OUTPUT_ACCEPTANCE:
+                continue
+            if letter.status is InboxItemStatus.RESOLVED and letter.answered_by_user_id:
+                InboxService.refuse_late_answer(letter, user_id)
+            return
+
+    # ── the switch (FR-036 → FR-038, spec 005 R5) ─────────────────────────────
+
+    async def auto_approval(self, project_id: UUID) -> bool:
         """Off until the patron says otherwise (FR-038)."""
         async with self._uow() as uow:
-            row = await uow.auto_approvals.get(project_id, user_id)
+            row = await uow.auto_approvals.get(project_id)
         return bool(row and row.enabled)
 
     async def set_auto_approval(
         self, project_id: UUID, user_id: str, *, enabled: bool
     ) -> bool:
+        """Only the project's patron flips it: the switch signs for every recipient of the
+        acceptance letter, and that is the patron's call to make (spec 005 R5)."""
         async with self._uow() as uow:
+            project = await uow.projects.get(project_id)
+            if project is None:
+                raise NotFound("project_not_found")
+            if project.patron_user_id != user_id:
+                raise Forbidden("patron_only")
             row = await uow.auto_approvals.set_enabled(
                 project_id, user_id, enabled=enabled
             )
@@ -250,10 +268,23 @@ class ApprovalService:
         lost: tuple[UUID | None, str] | None = None
         label = ""
 
+        answered: list[InboxItem] = []
+        closed_on_send_back: list[InboxItem] = []
+
         async with self._uow() as uow:
             task = await uow.tasks.get(task_id)
             if task is None:
                 raise NotFound("task_not_found")
+            if signer_kind is SignerKind.PATRON:
+                assert user_id is not None
+                if task.status is not TaskStatus.IN_REVIEW:
+                    await self._refuse_if_already_answered(uow, task, user_id)
+                else:
+                    await self._may_sign(uow, task, user_id)
+                    # The letter is closed before anything is written, by one conditional
+                    # statement: of two people in the group signing in the same second,
+                    # the second finds it closed, is told so, and writes nothing.
+                    answered = await self._close_acceptance(uow, task.id, user_id)
             if task.status is not TaskStatus.IN_REVIEW:
                 raise NotReadyForSignatureError("not_ready_to_sign", status=task.status)
             project_id = task.project_id
@@ -295,20 +326,13 @@ class ApprovalService:
                 await self._log_signature(uow, signature, task_id)
                 this_round = [signature]
 
-                if signer_kind is SignerKind.PATRON:
-                    # The patron just answered the question their inbox was holding. Leaving
-                    # the item pending would keep asking for a decision already made — and an
-                    # inbox that lies about what is outstanding stops being read.
-                    await self._resolve_pending_acceptance(uow, task_id)
-
                 if approve and signer_kind is SignerKind.LEADER and project_id is not None:
-                    patron_id = await self._responsible_patron_in(uow, task)
-                    auto = await uow.auto_approvals.get(project_id, patron_id)
+                    auto = await uow.auto_approvals.get(project_id)
                     if auto is not None and auto.enabled:
                         stand_in = Approval(
                             task_id=task_id,
                             signer_kind=SignerKind.PATRON,
-                            signer_user_id=patron_id,
+                            signer_user_id=auto.user_id,
                             result=ApprovalResult.APPROVE,
                             is_auto=True,
                             signed_at=now,
@@ -317,15 +341,15 @@ class ApprovalService:
                         await self._log_signature(uow, stand_in, task_id)
                         this_round.append(stand_in)
                     else:
-                        placed = await self._ask_patron_to_accept(
-                            uow, task, patron_id=patron_id, now=now
-                        )
+                        placed = await self._ask_patron_to_accept(uow, task, now=now)
 
                 current = current_signatures(history) + this_round
                 if not approve:
                     rejected_worker = task.assigned_marius_id
                     pull_in_leader = brief_needs_review(history + this_round)
-                    await self._send_back(uow, task, reason=reason or "", now=now)
+                    closed_on_send_back = await self._send_back(
+                        uow, task, reason=reason or "", now=now
+                    )
                     if pull_in_leader:
                         await self._log_brief_escalation(uow, task_id, history + this_round)
                 else:
@@ -351,7 +375,9 @@ class ApprovalService:
             return task
 
         if placed is not None:
-            await self._publish_inbox(placed)
+            await self._publish_inbox(placed, EVENT_INBOX_ITEM_PLACED)
+        for letter in answered + closed_on_send_back:
+            await self._publish_inbox(letter, EVENT_INBOX_ITEM_RESOLVED)
         await self._publish_signature(project_id, task_id, signer_kind, approve)
 
         if close_it:
@@ -385,7 +411,7 @@ class ApprovalService:
 
     async def _send_back(
         self, uow: UnitOfWork, task: Task, *, reason: str, now: datetime
-    ) -> None:
+    ) -> list[InboxItem]:
         """Back to *in_progress* with the feedback as the next action (FR-040).
 
         The rejection just recorded is retired along with everything else: it stands in
@@ -408,12 +434,12 @@ class ApprovalService:
         task.drive_code = reason_now.code if reason_now else None
         task.updated_at = now
         await uow.tasks.update(task)
-        await self._resolve_pending_acceptance(uow, task.id)
+        return await self._close_acceptance(uow, task.id, None)
 
     async def _ask_patron_to_accept(
-        self, uow: UnitOfWork, task: Task, *, patron_id: str, now: datetime
+        self, uow: UnitOfWork, task: Task, *, now: datetime
     ) -> InboxItem:
-        """Park the decision on the responsible patron (FR-035).
+        """Park the decision on the task's recipient group (spec 005 FR-031).
 
         Written through the caller's transaction on purpose: an item that promises a
         decision is waiting must commit together with the signature that made it wait.
@@ -421,7 +447,7 @@ class ApprovalService:
         project = await uow.projects.get(task.project_id) if task.project_id else None
         item = InboxItem(
             workspace_id=project.workspace_id if project else None,
-            recipient_user_id=patron_id,
+            recipient_user_ids=await recipients_for(uow, project, task.assigned_marius_id),
             project_id=task.project_id,
             task_id=task.id,
             kind=InboxItemKind.OUTPUT_ACCEPTANCE,
@@ -432,13 +458,34 @@ class ApprovalService:
         )
         return await uow.inbox.add(item)
 
-    async def _resolve_pending_acceptance(self, uow: UnitOfWork, task_id: UUID) -> None:
+    async def _close_acceptance(
+        self, uow: UnitOfWork, task_id: UUID, user_id: str | None
+    ) -> list[InboxItem]:
+        """Close the acceptance letters still waiting on this task, and return them.
+
+        `user_id` is the person whose signature answers them; a person who loses the race to
+        someone else in the group is refused (`already_answered`) and the caller's whole
+        transaction goes with it. `None` is the system closing them — a send-back — where a
+        letter already closed is simply already closed.
+        """
+        closed: list[InboxItem] = []
+        now = utcnow()
         for item in await uow.inbox.list_pending_for_task(task_id):
             if item.kind is not InboxItemKind.OUTPUT_ACCEPTANCE:
                 continue
-            item.status = InboxItemStatus.RESOLVED
-            item.resolved_at = utcnow()
-            await uow.inbox.update(item)
+            if await uow.inbox.close(
+                item.id,
+                status=InboxItemStatus.RESOLVED,
+                resolved_at=now,
+                answered_by_user_id=user_id,
+            ):
+                item.status = InboxItemStatus.RESOLVED
+                item.resolved_at = now
+                item.answered_by_user_id = user_id
+                closed.append(item)
+            elif user_id is not None:
+                raise Conflict("already_answered")
+        return closed
 
     async def _wake_for_rework(
         self, task_id: UUID, marius_id: UUID, cause: WakeReason
@@ -562,19 +609,19 @@ class ApprovalService:
             },
         )
 
-    async def _publish_inbox(self, item: InboxItem) -> None:
+    async def _publish_inbox(self, item: InboxItem, event: str) -> None:
+        """To every person the letter is addressed to (spec 005 R4, Constitution IV)."""
         if self._bus is None:
             return
-        await self._bus.publish(
-            patron_topic(item.recipient_user_id),
-            EVENT_INBOX_ITEM_PLACED,
-            {
-                "item_id": str(item.id),
-                "kind": str(item.kind),
-                "project_id": str(item.project_id) if item.project_id else None,
-                "task_id": str(item.task_id) if item.task_id else None,
-            },
-        )
+        payload = {
+            "item_id": str(item.id),
+            "kind": str(item.kind),
+            "status": str(item.status),
+            "project_id": str(item.project_id) if item.project_id else None,
+            "task_id": str(item.task_id) if item.task_id else None,
+        }
+        for user_id in item.recipient_user_ids:
+            await self._bus.publish(patron_topic(user_id), event, payload)
 
 
     # ── thành phẩm mất hoặc hỏng lúc chuẩn bị công nhận (FR-069) ─────────────────
@@ -635,6 +682,5 @@ __all__ = [
     "ApprovalError",
     "ApprovalService",
     "NotReadyForSignatureError",
-    "ResponsiblePatronUnknown",
     "missing_signatures",
 ]

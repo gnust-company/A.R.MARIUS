@@ -86,6 +86,7 @@ from armarius.infrastructure.database.models import (
     ChecklistItemModel,
     CommentModel,
     InboxItemModel,
+    InboxRecipientModel,
     MariusModel,
     OnboardingSessionModel,
     OrchestrationSweepModel,
@@ -179,6 +180,13 @@ async def _purge_projects(session: AsyncSession, project_ids: Sequence[UUID]) ->
         await session.execute(delete(TaskModel).where(TaskModel.id.in_(task_ids)))
     if plan_ids:
         await session.execute(delete(PlanItemModel).where(PlanItemModel.plan_id.in_(plan_ids)))
+    await session.execute(
+        delete(InboxRecipientModel).where(
+            InboxRecipientModel.item_id.in_(
+                select(InboxItemModel.id).where(InboxItemModel.project_id.in_(ids))
+            )
+        )
+    )
     for owned_by_project in (
         PlanModel,
         ProjectContextModel,
@@ -572,6 +580,7 @@ class SqlProjectRepository(ProjectRepository):
                 context=project.context,
                 settings=dict(project.settings) if project.settings else None,
                 created_by_user_id=project.created_by_user_id,
+                patron_user_id=_uuid_or_none(project.patron_user_id),
                 created_at=project.created_at,
                 updated_at=project.updated_at,
             )
@@ -637,6 +646,7 @@ class SqlProjectRepository(ProjectRepository):
         m.github_url = project.github_url
         m.context = project.context
         m.settings = dict(project.settings) if project.settings else None
+        m.patron_user_id = _uuid_or_none(project.patron_user_id)
         m.updated_at = project.updated_at
         await self._s.flush()
         return project
@@ -813,29 +823,24 @@ class SqlAutoApprovalRepository(AutoApprovalRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
 
-    async def get(self, project_id: UUID, user_id: str) -> AutoApproval | None:
-        m = (
+    async def _row(self, project_id: UUID) -> ProjectAutoApprovalModel | None:
+        return (
             await self._s.execute(
                 select(ProjectAutoApprovalModel).where(
-                    ProjectAutoApprovalModel.project_id == project_id,
-                    ProjectAutoApprovalModel.user_id == user_id,
+                    ProjectAutoApprovalModel.project_id == project_id
                 )
             )
         ).scalars().first()
+
+    async def get(self, project_id: UUID) -> AutoApproval | None:
+        m = await self._row(project_id)
         return mappers.auto_approval_to_entity(m) if m else None
 
     async def set_enabled(
         self, project_id: UUID, user_id: str, *, enabled: bool
     ) -> AutoApproval:
         now = utcnow()
-        m = (
-            await self._s.execute(
-                select(ProjectAutoApprovalModel).where(
-                    ProjectAutoApprovalModel.project_id == project_id,
-                    ProjectAutoApprovalModel.user_id == user_id,
-                )
-            )
-        ).scalars().first()
+        m = await self._row(project_id)
         if m is None:
             m = ProjectAutoApprovalModel(
                 id=uuid4(),
@@ -848,6 +853,7 @@ class SqlAutoApprovalRepository(AutoApprovalRepository):
             self._s.add(m)
         else:
             m.enabled = enabled
+            m.user_id = user_id
             m.updated_at = now
         await self._s.flush()
         return mappers.auto_approval_to_entity(m)
@@ -2124,6 +2130,12 @@ class SqlTaskLogRepository(TaskLogRepository):
 
 
 class SqlInboxRepository(InboxRepository):
+    """One letter, many recipients (spec 005 R4).
+
+    The recipients live in `inbox_recipients`; every read attaches them in one extra query
+    for the whole page, not one per letter.
+    """
+
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
 
@@ -2132,7 +2144,6 @@ class SqlInboxRepository(InboxRepository):
             InboxItemModel(
                 id=item.id,
                 workspace_id=item.workspace_id,
-                recipient_user_id=item.recipient_user_id,
                 project_id=item.project_id,
                 task_id=item.task_id,
                 kind=str(item.kind),
@@ -2144,28 +2155,84 @@ class SqlInboxRepository(InboxRepository):
                 created_at=item.created_at,
                 last_reminded_at=item.last_reminded_at,
                 resolved_at=item.resolved_at,
+                answered_by_user_id=_uuid_or_none(item.answered_by_user_id),
             )
         )
         await self._s.flush()
+        await self._write_recipients(item.id, item.recipient_user_ids)
         return item
 
+    async def _write_recipients(self, item_id: UUID, user_ids: Sequence[str]) -> None:
+        seen: set[UUID] = set()
+        for raw in user_ids:
+            who = _uuid_or_none(raw)
+            if who is None or who in seen:
+                continue
+            seen.add(who)
+            self._s.add(InboxRecipientModel(item_id=item_id, user_id=who))
+        await self._s.flush()
+
+    async def set_recipients(self, item_id: UUID, user_ids: Sequence[str]) -> None:
+        await self._s.execute(
+            delete(InboxRecipientModel).where(InboxRecipientModel.item_id == item_id)
+        )
+        await self._write_recipients(item_id, user_ids)
+
+    async def _entities(self, rows: Sequence[InboxItemModel]) -> list[InboxItem]:
+        if not rows:
+            return []
+        who: dict[UUID, list[UUID]] = {}
+        for link in (
+            await self._s.execute(
+                select(InboxRecipientModel).where(
+                    InboxRecipientModel.item_id.in_([m.id for m in rows])
+                )
+            )
+        ).scalars():
+            who.setdefault(link.item_id, []).append(link.user_id)
+        return [mappers.inbox_item_to_entity(m, sorted(who.get(m.id, []), key=str)) for m in rows]
+
     async def get(self, item_id: UUID) -> InboxItem | None:
-        m = await self._s.get(InboxItemModel, item_id)
-        return mappers.inbox_item_to_entity(m) if m else None
+        m = await self._s.get(InboxItemModel, item_id, populate_existing=True)
+        if m is None:
+            return None
+        return (await self._entities([m]))[0]
 
     async def update(self, item: InboxItem) -> InboxItem:
         m = await self._s.get(InboxItemModel, item.id)
         if m is None:
             return item
-        m.status = str(item.status)
         m.title = item.title
         m.body = item.body
         m.reminder_tier = item.reminder_tier
         m.attempt_dossier = dict(item.attempt_dossier or {})
         m.last_reminded_at = item.last_reminded_at
-        m.resolved_at = item.resolved_at
         await self._s.flush()
         return item
+
+    async def close(
+        self,
+        item_id: UUID,
+        *,
+        status: InboxItemStatus,
+        resolved_at: datetime,
+        answered_by_user_id: str | None = None,
+    ) -> bool:
+        result = cast(
+            "CursorResult[Any]",
+            await self._s.execute(
+                update(InboxItemModel)
+                .where(InboxItemModel.id == item_id)
+                .where(InboxItemModel.status == str(InboxItemStatus.PENDING))
+                .values(
+                    status=str(status),
+                    resolved_at=resolved_at,
+                    answered_by_user_id=_uuid_or_none(answered_by_user_id),
+                )
+                .execution_options(synchronize_session=False)
+            ),
+        )
+        return (result.rowcount or 0) == 1
 
     async def list_for_recipient(
         self,
@@ -2174,8 +2241,13 @@ class SqlInboxRepository(InboxRepository):
         status: InboxItemStatus | None = None,
         project_id: UUID | None = None,
     ) -> Sequence[InboxItem]:
+        who = _uuid_or_none(recipient_user_id)
+        if who is None:
+            return []
         stmt = select(InboxItemModel).where(
-            InboxItemModel.recipient_user_id == recipient_user_id
+            InboxItemModel.id.in_(
+                select(InboxRecipientModel.item_id).where(InboxRecipientModel.user_id == who)
+            )
         )
         if status is not None:
             stmt = stmt.where(InboxItemModel.status == str(status))
@@ -2184,7 +2256,17 @@ class SqlInboxRepository(InboxRepository):
         rows = (
             await self._s.execute(stmt.order_by(InboxItemModel.created_at))
         ).scalars().all()
-        return [mappers.inbox_item_to_entity(m) for m in rows]
+        return await self._entities(rows)
+
+    async def list_for_task(self, task_id: UUID) -> Sequence[InboxItem]:
+        rows = (
+            await self._s.execute(
+                select(InboxItemModel)
+                .where(InboxItemModel.task_id == task_id)
+                .order_by(InboxItemModel.created_at)
+            )
+        ).scalars().all()
+        return await self._entities(rows)
 
     async def list_pending_for_task(self, task_id: UUID) -> Sequence[InboxItem]:
         rows = (
@@ -2195,7 +2277,7 @@ class SqlInboxRepository(InboxRepository):
                 .order_by(InboxItemModel.created_at)
             )
         ).scalars().all()
-        return [mappers.inbox_item_to_entity(m) for m in rows]
+        return await self._entities(rows)
 
     async def list_pending_for_project(self, project_id: UUID) -> Sequence[InboxItem]:
         rows = (
@@ -2206,7 +2288,7 @@ class SqlInboxRepository(InboxRepository):
                 .order_by(InboxItemModel.created_at)
             )
         ).scalars().all()
-        return [mappers.inbox_item_to_entity(m) for m in rows]
+        return await self._entities(rows)
 
     async def list_pending(self, *, limit: int = 500) -> Sequence[InboxItem]:
         stmt = (
@@ -2216,7 +2298,19 @@ class SqlInboxRepository(InboxRepository):
             .limit(limit)
         )
         rows = (await self._s.execute(stmt)).scalars().all()
-        return [mappers.inbox_item_to_entity(m) for m in rows]
+        return await self._entities(rows)
+
+
+def _uuid_or_none(value: object) -> UUID | None:
+    """A user id as the database stores it. Ids that are not UUIDs name nobody."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, UUID):
+        return value
+    try:
+        return UUID(str(value))
+    except ValueError:
+        return None
 
 
 class SqlProjectContextRepository(ProjectContextRepository):

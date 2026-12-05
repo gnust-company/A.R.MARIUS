@@ -48,7 +48,7 @@ from armarius.presentation.schemas import (
     WakeIn,
     decode_artifact_content,
 )
-from armarius.shared.errors import BadRequest, Forbidden
+from armarius.shared.errors import BadRequest
 
 # FR-005 — a closed project is frozen. The guard hangs on the router, not on each
 # route, so a route added later cannot forget it.
@@ -158,15 +158,14 @@ async def reopen_task(
 async def sign_approval(
     task_id: UUID, body: SignApprovalIn, container: ContainerDep, user: CurrentUser
 ) -> TaskOut:
-    """The patron's signature on an output (FR-033, FR-035).
+    """A person's signature on an output (FR-033, spec 005 FR-031).
 
-    Only the patron **responsible for the agent that did the work** may sign — the one who
-    granted its seat (FR-034). Anyone else gets a 403; the task is not theirs to close.
+    Anyone in the acceptance letter's group signs — the project's patron, the owner of the
+    agent that did the work, the owners. Anyone else gets a 404, as if the task were not
+    there; somebody in the group signing after another already did gets 409
+    `already_answered`.
     """
     await own_task(container, user, task_id)
-    responsible = await container.approvals.responsible_patron(task_id)
-    if responsible != str(user.id):
-        raise Forbidden("not_the_signing_patron")
     task = await container.approvals.sign_as_patron(
         task_id, user_id=str(user.id), approve=body.approve, reason=body.reason
     )
