@@ -10,10 +10,11 @@ infrastructure fact through it without the layers above ever having a word for i
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from uuid import UUID
 
 from armarius.application.ports.workspace_trace import WorkspaceTracePublisher
-from armarius.infrastructure.events.topic_bus import TopicEventBus
+from armarius.infrastructure.events.topic_bus import TopicEventBus, patron_topic
 
 
 class ControlBusWorkspaceTrace(WorkspaceTracePublisher):
@@ -92,3 +93,46 @@ async def announce_workplaces_reported(
         EVENT_WORKPLACES_REPORTED,
         {"workspace_id": str(workspace_id)},
     )
+
+
+# ── membership (spec 005, research R13) ──────────────────────────────────────────────────
+# Someone joined, changed role, left or was removed, or an invitation was issued, taken up
+# or withdrawn. The Members page and every role-gated button re-read on it, so a person whose
+# role drops sees the management buttons go without reloading (Constitution IV).
+EVENT_MEMBER_CHANGED = "member.changed"
+
+# A person lost a workspace — removed, left, or the workspace was deleted. Sent on that
+# person's own channel: every stream they hold open on the workspace closes when it arrives,
+# because streams check membership only when they open (spec 005 FR-015, R9).
+EVENT_MEMBERSHIP_REVOKED = "membership.revoked"
+
+# An invitation was made out to this person's address. Carries no workspace name: until the
+# person holds the link, the interface only says *you have an invitation* (FR-004).
+EVENT_INVITATION_RECEIVED = "invitation.received"
+
+
+async def announce_member_changed(bus: TopicEventBus | None, workspace_id: UUID) -> None:
+    if bus is None:
+        return
+    await bus.publish(
+        f"ws:{workspace_id}", EVENT_MEMBER_CHANGED, {"workspace_id": str(workspace_id)}
+    )
+
+
+async def announce_membership_revoked(
+    bus: TopicEventBus | None, workspace_id: UUID, user_ids: Iterable[UUID]
+) -> None:
+    if bus is None:
+        return
+    for user_id in user_ids:
+        await bus.publish(
+            patron_topic(user_id),
+            EVENT_MEMBERSHIP_REVOKED,
+            {"workspace_id": str(workspace_id)},
+        )
+
+
+async def announce_invitation_received(bus: TopicEventBus | None, user_id: UUID) -> None:
+    if bus is None:
+        return
+    await bus.publish(patron_topic(user_id), EVENT_INVITATION_RECEIVED, {})

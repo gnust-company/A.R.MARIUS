@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -36,6 +37,78 @@ class WorkspaceModel(Base):
     workspace_agent_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WorkspaceMemberModel(Base):
+    """One person in one workspace, with a role (spec 005 FR-001, research R1).
+
+    Replaces `workspaces.owner_user_id` as the thing doors check. A UUID with a foreign key,
+    unlike the older free-text user columns, so removing a person can never leave a member
+    row pointing at nobody.
+    """
+
+    __tablename__ = "workspace_members"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('owner', 'coordinator', 'member')", name="ck_workspace_members_role"
+        ),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("workspaces.id"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("users.id"), primary_key=True, index=True
+    )
+    role: Mapped[str] = mapped_column(String(16))
+    invited_by: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id"), nullable=True
+    )
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WorkspaceInvitationModel(Base):
+    """An address asked into a workspace (spec 005 FR-003…FR-005, research R3).
+
+    Expiry is not a stored status: a pending row past `expires_at` is expired. At most one
+    pending row per address per workspace — inviting again renews it.
+    """
+
+    __tablename__ = "workspace_invitations"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('coordinator', 'member')", name="ck_workspace_invitations_role"
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'accepted', 'revoked')",
+            name="ck_workspace_invitations_status",
+        ),
+        UniqueConstraint("token_hash", name="uq_workspace_invitations_token_hash"),
+        Index(
+            "uq_workspace_invitations_one_pending",
+            "workspace_id",
+            "email",
+            unique=True,
+            sqlite_where=text("status = 'pending'"),
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    workspace_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("workspaces.id"), index=True
+    )
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    role: Mapped[str] = mapped_column(String(16))
+    token_hash: Mapped[str] = mapped_column(String(64))
+    invited_by: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_by: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class ProjectModel(Base):

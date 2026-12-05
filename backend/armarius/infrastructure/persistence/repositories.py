@@ -108,6 +108,8 @@ from armarius.infrastructure.database.models import (
     TaskPushReasonModel,
     UserModel,
     WakeupModel,
+    WorkspaceInvitationModel,
+    WorkspaceMemberModel,
     WorkspaceModel,
 )
 from armarius.infrastructure.persistence import mappers
@@ -349,6 +351,16 @@ class SqlWorkspaceRepository(WorkspaceRepository):
             delete(MariusModel).where(MariusModel.workspace_id == workspace_id)
         )
         await self._s.execute(delete(SkillModel).where(SkillModel.workspace_id == workspace_id))
+        # The people and the open invitations go with it (spec 005). Nobody keeps a seat in a
+        # workspace that is gone.
+        await self._s.execute(
+            delete(WorkspaceInvitationModel).where(
+                WorkspaceInvitationModel.workspace_id == workspace_id
+            )
+        )
+        await self._s.execute(
+            delete(WorkspaceMemberModel).where(WorkspaceMemberModel.workspace_id == workspace_id)
+        )
         m = await self._s.get(WorkspaceModel, workspace_id)
         if m is not None:
             await self._s.delete(m)

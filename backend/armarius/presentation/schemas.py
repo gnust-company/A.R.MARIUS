@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from armarius.application.use_cases.plans import MajorChangeArea
 from armarius.domain.services.project_key import PROJECT_KEY_RE
@@ -37,6 +37,10 @@ class WorkspaceOut(_Out):
     # The designated host Marius (#32) — the FE derives each agent's "WA" badge from it.
     workspace_agent_id: UUID | None = None
     created_at: datetime | None = None
+    # The caller's role here, read from the server rather than guessed from who is signed in
+    # (spec 005 R11). Null only where a response is not about one caller.
+    my_role: str | None = None
+    owner_names: list[str] = Field(default_factory=list)
 
 
 class CreateProjectIn(BaseModel):
@@ -1283,3 +1287,56 @@ class NextBatchOut(BaseModel):
     # False when no wrap-up letter was waiting: the answer had already been given, and
     # giving it again called nobody.
     answered: bool
+
+
+# ── spec 005: members and invitations ─────────────────────────────────────────────────────
+
+
+class MemberOut(BaseModel):
+    user_id: UUID
+    name: str
+    email: str
+    role: str
+    joined_at: datetime | None = None
+
+
+class InviteIn(BaseModel):
+    email: EmailStr
+    role: Literal["coordinator", "member"]
+
+
+class InvitationOut(BaseModel):
+    """A pending invitation as the Members page lists it. Never carries the link: the
+    server does not keep the token, only its hash."""
+
+    id: UUID
+    email: str
+    role: str
+    expires_at: datetime
+
+
+class InvitationCreatedOut(InvitationOut):
+    """Returned once, when an invitation is made or renewed: the only time the link exists."""
+
+    link: str
+
+
+class PendingInvitationsOut(BaseModel):
+    """What a signed-in person learns without the link (FR-004): a count, and when the
+    soonest one runs out. No workspace, no inviter."""
+
+    pending_count: int
+    earliest_expires_at: datetime | None = None
+
+
+class InvitationPreviewOut(BaseModel):
+    workspace_id: UUID
+    workspace_name: str
+    role: str
+    invited_by_name: str
+    expires_at: datetime
+
+
+class InvitationAcceptedOut(BaseModel):
+    workspace_id: UUID
+    role: str

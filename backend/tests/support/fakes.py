@@ -27,6 +27,7 @@ from armarius.domain.entities.auto_approval import AutoApproval
 from armarius.domain.entities.checklist_item import ChecklistItem
 from armarius.domain.entities.inbox_item import InboxItem, InboxItemStatus
 from armarius.domain.entities.marius import Marius
+from armarius.domain.entities.membership import Membership
 from armarius.domain.entities.onboarding import OnboardingSession
 from armarius.domain.entities.placement import Placement
 from armarius.domain.entities.push_reason import TaskPushReason
@@ -68,6 +69,39 @@ class _Store:
     attachments: dict[UUID, UUID] = field(default_factory=dict)
     skills: dict[UUID, Skill] = field(default_factory=dict)
     wakeups: dict[UUID, WakeupRequest] = field(default_factory=dict)
+    memberships: dict[tuple[UUID, UUID], Membership] = field(default_factory=dict)
+
+
+class _FakeMembershipRepo:
+    """In-memory membership table (spec 005), keyed like the real one."""
+
+    def __init__(self, store: _Store) -> None:
+        self._s = store
+
+    async def add(self, membership: Membership) -> Membership:
+        self._s.memberships[(membership.workspace_id, membership.user_id)] = membership
+        return membership
+
+    async def get(self, workspace_id: UUID, user_id: UUID) -> Membership | None:
+        return self._s.memberships.get((workspace_id, user_id))
+
+    async def list(self, workspace_id: UUID) -> list[Membership]:
+        return [m for (ws, _), m in self._s.memberships.items() if ws == workspace_id]
+
+    async def of_user(self, user_id: UUID) -> list[Membership]:
+        return [m for (_, u), m in self._s.memberships.items() if u == user_id]
+
+    async def with_role(self, workspace_ids, role) -> list[Membership]:  # noqa: ANN001
+        wanted = set(workspace_ids)
+        return [
+            m for (ws, _), m in self._s.memberships.items() if ws in wanted and m.role == role
+        ]
+
+    async def set_role(self, workspace_id: UUID, user_id: UUID, role) -> None:  # noqa: ANN001
+        self._s.memberships[(workspace_id, user_id)].role = role
+
+    async def remove(self, workspace_id: UUID, user_id: UUID) -> None:
+        self._s.memberships.pop((workspace_id, user_id), None)
 
 
 class _FakeWorkspaceRepo:
@@ -761,6 +795,7 @@ class FakeUnitOfWork(UnitOfWork):
     async def __aenter__(self) -> FakeUnitOfWork:
         s = self._store
         self.workspaces = _FakeWorkspaceRepo(s)  # type: ignore[assignment]
+        self.memberships = _FakeMembershipRepo(s)  # type: ignore[assignment]
         self.onboardings = _FakeOnboardingRepo(s)  # type: ignore[assignment]
         self.projects = _FakeProjectRepo(s)  # type: ignore[assignment]
         self.tasks = _FakeTaskRepo(s)  # type: ignore[assignment]

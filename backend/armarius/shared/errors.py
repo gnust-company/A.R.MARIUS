@@ -72,6 +72,19 @@ ENGLISH: dict[str, str] = {
     "agent_is_on_this_project": (
         "That agent is already on this project — take it off before seating it elsewhere."
     ),
+    # ── who is in a workspace (spec 005) ──────────────────────────────────────
+    "role_required": "This needs the {at_least} role in this workspace.",
+    "already_member": "That person is already a member of this workspace.",
+    "invitation_not_found": "Invitation not found.",
+    "invitation_role_not_allowed": (
+        "An invitation can make someone a coordinator or a member, never an owner."
+    ),
+    "invitation_for_other_email": (
+        "This invitation was made out to a different email address than the one you are "
+        "signed in with."
+    ),
+    "invitation_gone": "This invitation has expired, been withdrawn, or already been used.",
+    "too_many_invitations": "Too many invitations sent. Try again in {seconds} seconds.",
     # ── who is calling ────────────────────────────────────────────────────────
     "missing_bearer_token": "Missing bearer token.",
     "invalid_machine_token": "Invalid or expired machine token.",
@@ -422,6 +435,12 @@ class Unauthorized(CodedError):
 
 class Conflict(CodedError):
     """The call is well formed; the state it lands in refuses it — 409."""
+
+
+class Gone(CodedError):
+    """The thing was real and is not any more — 410. An invitation that expired, was
+    withdrawn or was already used (spec 005 FR-005): the link was right, it just leads
+    nowhere now, which is a different answer from *there never was such a link*."""
 
 
 class TooManyRequests(CodedError):

@@ -53,6 +53,11 @@ _NEEDS_NO_GUARD: dict[tuple[str, str], str] = {
     ("POST", "/v1/workspaces"): "tầng trên dự án",
     ("PATCH", "/v1/workspaces/{workspace_id}"): "tầng trên dự án",
     ("DELETE", "/v1/workspaces/{workspace_id}"): "tầng trên dự án",
+    # Người trong workspace và lời mời vào nó (đặc tả 005): tầng trên dự án, không thuộc dự án
+    # nào, nên một dự án đóng không khoá được việc mời người hay nhận lời mời.
+    ("POST", "/v1/workspaces/{workspace_id}/invitations"): "tầng trên dự án",
+    ("DELETE", "/v1/workspaces/{workspace_id}/invitations/{invitation_id}"): "tầng trên dự án",
+    ("POST", "/v1/invitations/by-token/{token}/accept"): "tầng trên dự án",
     # Gỡ một máy là thu lại giấy tờ của nó (FR-001d). Một máy thuộc về không gian làm
     # việc, không thuộc dự án nào, và một dự án đã đóng KHÔNG ĐƯỢC giữ cho một cái máy bị
     # mất tiếp tục có giấy tờ đi làm — chặn cửa này sau khi dự án đóng là khoá đúng cái

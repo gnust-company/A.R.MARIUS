@@ -22,6 +22,7 @@ from armarius.application.use_cases.leader_chat import LeaderChatService
 from armarius.application.use_cases.liveness import LivenessEngine
 from armarius.application.use_cases.liveness_watchdog import LivenessWatchdog
 from armarius.application.use_cases.mariuses import MariusService
+from armarius.application.use_cases.members import MemberService
 from armarius.application.use_cases.onboarding_session import OnboardingService
 from armarius.application.use_cases.orchestrator import OrchestrationLoop
 from armarius.application.use_cases.plans import PlanService
@@ -68,6 +69,7 @@ class Container:
     registry: InMemoryAdapterRegistry
     wake_engine: WakeEngine
     workspaces: WorkspaceService
+    members: MemberService
     workspace_agent: WorkspaceAgentService
     projects: ProjectService
     plans: PlanService
@@ -181,6 +183,7 @@ def build_container() -> Container:
     # could not disagree, but one is one fewer thing to wonder about.
     workspace_agent = WorkspaceAgentService(uow_factory, liveness=liveness_for_chat)
     workspaces = WorkspaceService(uow_factory, skills, workspace_agent)
+    members = MemberService(uow_factory, control_bus)
 
     # The reminder ladder reads each project's own tiers (FR-065), but the full project
     # service needs the inbox — a genuine cycle. Broken with a second, thresholds-only
@@ -443,6 +446,7 @@ def build_container() -> Container:
         registry=registry,
         wake_engine=wake_engine,
         workspaces=workspaces,
+        members=members,
         workspace_agent=workspace_agent,
         projects=projects,
         plans=PlanService(

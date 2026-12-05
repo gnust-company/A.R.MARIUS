@@ -39,9 +39,10 @@ from armarius.infrastructure.events.workspace_trace import (
     ControlBusWorkspaceTrace,
     announce_workplaces_reported,
 )
+from armarius.presentation.api.access import require_member
 from armarius.presentation.api.auth import CurrentUser
+from armarius.presentation.api.web_origin import web_origin
 from armarius.presentation.deps import ContainerDep
-from armarius.shared.config import settings
 from armarius.shared.errors import Conflict, NotFound, Unauthorized
 
 router = APIRouter(prefix="/daemon", tags=["daemon"])
@@ -406,15 +407,7 @@ def _where_to_approve(request: Request) -> str:
     that port, where `/link` is a 404 — the compose file publishes that port on every interface,
     so it is a wrong turn available everywhere rather than only on a developer's laptop.
     """
-    configured = settings.web_base_url.strip().rstrip("/")
-    if configured:
-        return configured
-    host = request.headers.get("host") or request.url.netloc
-    scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
-    # One value, one scheme: a proxy chain writes `https, http` into this header, and the
-    # first hop is the one the person's browser spoke.
-    scheme = scheme.split(",")[0].strip() or "http"
-    return f"{scheme}://{host}"
+    return web_origin(request)
 
 
 @router.post("/link/start", response_model=LinkStartOut)
@@ -816,9 +809,9 @@ async def approve_link(
     two budgets would only mean twice the guesses.
     """
     container.daemon_link_guard.before_a_person_asks(str(user.id))
-    workspace = await container.workspaces.get_workspace(body.workspace_id)
-    if workspace is None or workspace.owner_user_id != str(user.id):
-        raise NotFound("workspace_not_found")
+    # Any member may link a machine of their own (spec 005 FR-010); the machine belongs to
+    # whoever approves it.
+    await require_member(container, user, body.workspace_id)
     try:
         pending = await container.daemon_enrollment.approve_link(
             code, workspace_id=body.workspace_id, approved_by_user_id=user.id
