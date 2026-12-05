@@ -9,6 +9,14 @@ import {
 } from 'lucide-react';
 
 import type { InboxItemDTO } from '@/lib/api';
+import { ApiError } from '@/lib/errors';
+
+/** Somebody else in the letter's group answered it first (spec 005 FR-031). The screen says
+ *  so and re-reads, so the letter turns into *answered by …* instead of offering buttons that
+ *  can only fail. */
+export function answeredElsewhere(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'already_answered';
+}
 
 /** The server files each letter under a kind; each kind has its own mark. */
 const KIND_ICON: Record<string, LucideIcon> = {

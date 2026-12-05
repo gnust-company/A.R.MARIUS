@@ -14,6 +14,10 @@ import { cn, wsHref } from '@/lib/utils';
 import PageTitle from '@/components/PageTitle';
 import AgentAvatar from '@/components/AgentAvatar';
 import LeaderChatWidget from '@/components/LeaderChatWidget';
+import Dropdown from '@/components/Dropdown';
+import { onWorkspaceEvent } from '@/hooks/use-workspace-events';
+import { errorText } from '@/lib/errors';
+import { nameOf, peopleIndex } from '@/lib/people';
 import { formatDate, projectCode } from '@/components/project/projectFormat';
 import { notifyLoadFailed } from '@/lib/notify';
 
@@ -58,8 +62,57 @@ export default function ProjectHeader({
     if (needsDetail) void hydrateProject(project.id).catch(notifyLoadFailed);
   }, [needsDetail, project.id, hydrateProject]);
 
-  // The viewer's own auto-approval switch (FR-036 → FR-038). It is not a project setting: every
-  // patron has their own, and nobody switches it on for anyone else.
+  // Who answers for the project (spec 005 FR-030). An owner or the patron may hand it on; the
+  // line follows `project.patron_changed`, so whoever changed it — here or elsewhere — the
+  // header says the same thing without a reload.
+  const currentUserId = useAppStore((s) => s.currentUser?.id);
+  const myRole = useAppStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.myRole);
+  const isPatron = Boolean(project.patronUserId && project.patronUserId === currentUserId);
+  const mayChangePatron = myRole === 'owner' || isPatron;
+  const [members, setMembers] = useState<api.MemberDTO[]>([]);
+  const [patronError, setPatronError] = useState<string | null>(null);
+  const [patronNote, setPatronNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!workspaceId) return;
+    let alive = true;
+    api
+      .listMembers(workspaceId)
+      .then((rows) => alive && setMembers(rows))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [workspaceId, project.patronUserId]);
+  useEffect(
+    () =>
+      onWorkspaceEvent((event) => {
+        if (event.type === 'project.patron_changed' && event.payload.project_id === project.id) {
+          void hydrateProject(project.id).catch(notifyLoadFailed);
+        }
+      }),
+    [project.id, hydrateProject],
+  );
+  const people = peopleIndex(members);
+  const patronName = project.patronUserId
+    ? project.patronUserId === currentUserId
+      ? t('inbox.you')
+      : nameOf(people, project.patronUserId, t('people.departed'))
+    : null;
+  const changePatron = async (userId: string) => {
+    if (!userId || userId === project.patronUserId) return;
+    setPatronError(null);
+    setPatronNote(null);
+    try {
+      await api.changeProjectPatron(project.id, userId);
+      await hydrateProject(project.id);
+      setPatronNote(t('projectView.patronChanged'));
+    } catch (e) {
+      setPatronError(errorText(e, t));
+    }
+  };
+
+  // The project's auto-approval switch (FR-036 → FR-038, spec 005 R5): one per project, and only
+  // its patron flips it — it signs for everyone the acceptance letter goes to.
   const acceptsTasks = project.status === 'operating' || project.status === 'maintaining';
   const [autoApproval, setAutoApproval] = useState<boolean | null>(null);
   const [switching, setSwitching] = useState(false);
@@ -139,6 +192,32 @@ export default function ProjectHeader({
               <span className="font-normal text-ink-muted">{t('projectView.noLeader')}</span>
             )}
           </InfoCell>
+          <InfoCell label={t('projectView.infoPatron')}>
+            {mayChangePatron && members.length > 0 ? (
+              <Dropdown
+                size="xs"
+                value={project.patronUserId ?? ''}
+                onChange={(v) => void changePatron(v)}
+                ariaLabel={t('projectView.changePatron')}
+                placeholder={t('projectView.changePatron')}
+                testId="project-patron"
+                items={members.map((m) => ({
+                  value: m.user_id,
+                  label: m.name || m.email,
+                  text: m.name || m.email,
+                }))}
+                className="max-w-full"
+              />
+            ) : (
+              <span data-testid="project-patron-name" className={cn(!patronName && 'font-normal text-ink-muted')}>
+                {patronName ?? '—'}
+              </span>
+            )}
+            {patronError && <span role="alert" className="block font-normal text-[12px] text-danger">{patronError}</span>}
+            {patronNote && !patronError && (
+              <span role="status" className="block font-normal text-[12px] text-ink-muted">{patronNote}</span>
+            )}
+          </InfoCell>
           <InfoCell label={t('projectView.infoTeam')}>
             {t('projectView.seatsFilled', { filled: seatsFilled, total: seatsTotal })}
           </InfoCell>
@@ -197,13 +276,22 @@ export default function ProjectHeader({
         {/* Only once the project takes real work: before that there is no output to accept. */}
         {acceptsTasks && autoApproval !== null && (
           <label
-            className="ml-auto inline-flex items-center gap-2 min-h-[44px] font-body text-[13px] text-ink-light cursor-pointer"
-            title={autoApproval ? t('board.autoApprovalOn') : t('board.autoApprovalOff')}
+            className={cn(
+              'ml-auto inline-flex items-center gap-2 min-h-[44px] font-body text-[13px] text-ink-light',
+              isPatron ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+            )}
+            title={
+              isPatron
+                ? autoApproval
+                  ? t('board.autoApprovalOn')
+                  : t('board.autoApprovalOff')
+                : t('projectView.autoApprovePatronOnly')
+            }
           >
             <input
               type="checkbox"
               checked={autoApproval}
-              disabled={switching}
+              disabled={switching || !isPatron}
               onChange={() => void toggleAutoApproval()}
               aria-describedby="auto-approval-explainer"
               className="w-[17px] h-[17px] accent-sapphire-strong"

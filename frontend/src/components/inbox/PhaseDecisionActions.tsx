@@ -4,6 +4,7 @@ import { Archive, Layers, Wrench } from 'lucide-react';
 
 import { changeProjectPhase, openNextBatch, type InboxItemDTO } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { answeredElsewhere } from './inbox-utils';
 
 interface Props {
   item: InboxItemDTO;
@@ -61,6 +62,7 @@ export default function PhaseDecisionActions({ item, frozen, busy, setBusy, onEr
       onDone();
     } catch (e) {
       onError(errorText(e, t));
+      if (answeredElsewhere(e)) onDone();
     }
     setBusy(null);
   };

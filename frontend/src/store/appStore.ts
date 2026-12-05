@@ -478,6 +478,8 @@ export interface Project {
   definitionOfDone?: string
   objective?: string
   githubUrl?: string
+  /** Who answers for the project (spec 005 FR-030); its letters go to them. */
+  patronUserId?: string
   createdAt?: string
 }
 
