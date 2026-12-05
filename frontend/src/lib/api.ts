@@ -257,6 +257,11 @@ export interface MariusDTO {
 export type AgentAccess = 'private' | 'workspace' | 'selected'
 
 /** Who may run this agent (spec 005 FR-021). Its owner only; the server refuses anyone else. */
+/** An owner takes over an agent whose owner left the workspace (spec 005 FR-016). */
+export async function takeOverAgent(workspaceId: string, mariusId: string): Promise<MariusDTO> {
+  return post<MariusDTO>(`/v1/workspaces/${workspaceId}/mariuses/${mariusId}/take-over`, {})
+}
+
 export async function setAgentAccess(
   workspaceId: string,
   mariusId: string,

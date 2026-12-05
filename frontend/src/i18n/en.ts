@@ -583,6 +583,7 @@ export const en = {
     retry: 'Retry',
   },
   directory: {
+    suspended: 'Suspended — owner left',
     notOpenToYou: 'Not open to you',
     hostBanner: {
       title: 'This workspace has no host yet',
@@ -1207,6 +1208,7 @@ export const en = {
     errorBoundaryHint: 'An unexpected error broke this page. Reload to try again.',
   },
   agentDetail: {
+    takeOver: 'Take over this agent',
     tab: {
       overview: 'Overview',
       activity: 'Activity',
@@ -1351,6 +1353,7 @@ export const en = {
       machine: 'Machine',
     },
     offlineReason: {
+      owner_left: 'This agent’s owner left the workspace, so it is suspended. Once an owner takes it over it runs again, with its instructions and skills.',
       label: 'Runtime',
       not_placed: 'No runtime has been chosen for this agent yet.',
       machine_unreachable: 'The machine holding this runtime has stopped beating — it is most likely powered off or off the network.',
@@ -1653,6 +1656,7 @@ export const en = {
     criteria_not_scored: 'Not every acceptance criterion has passed, so this cannot be signed yet — still open: {{unmet}}.',
     rejection_needs_reason: 'A rejection must say why — the worker needs to know what to fix.',
     already_answered: 'Someone else in the group has already answered this.',
+    agent_has_an_owner: 'This agent still has its owner; there is nothing to take over.',
     leader_chat_not_found: 'Chat with the Leader is for the project’s patron and the Leader’s owner.',
     agent_not_runnable: 'Agent {{agent}} is not open to you. Its owner decides who may use it.',
     agent_owner_only: 'Only the agent’s owner changes who may use it.',
