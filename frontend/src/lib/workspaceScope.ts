@@ -1,3 +1,15 @@
+/** The agents the signed-in person may run (spec 005 FR-023): every picker — give work, seat,
+ *  lead, chat — lists only these. The directory does not filter: owners manage every agent. */
+export function runnableOf<T extends { canRun?: boolean }>(agents: readonly T[]): T[] {
+  return agents.filter((agent) => agent.canRun !== false)
+}
+
+/** The ids of the agents in the store the signed-in person may run, for pickers fed by another
+ *  list (a project's seated agents) that carries no rights of its own. */
+export function runnableIds(agents: readonly { id: string; canRun?: boolean }[]): Set<string> {
+  return new Set(runnableOf(agents).map((agent) => agent.id))
+}
+
 /**
  * The agents of one workspace, out of the store's list of every workspace's agents (FR-007q).
  *

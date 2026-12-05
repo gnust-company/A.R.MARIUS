@@ -173,6 +173,14 @@ export interface Marius {
   /** Code for why this agent has nowhere to work (FR-006c). Undefined when it does. */
   offlineReason?: string
   roleKey?: string
+  /** Who made it, and who may run it (spec 005 FR-020 → FR-023). */
+  ownerUserId?: string
+  access?: 'private' | 'workspace' | 'selected'
+  grantedUserIds?: string[]
+  /** Whether the signed-in person may give it work, seat it, mention it or chat to it. Every
+   *  picker filters on this; the directory still lists everything for the owners to manage. */
+  canRun?: boolean
+  suspended?: boolean
 }
 
 /** What a board card draws besides the task's own fields.

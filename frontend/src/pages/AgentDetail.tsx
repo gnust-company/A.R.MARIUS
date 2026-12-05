@@ -49,6 +49,7 @@ import SkillsTab, { type SkillRow } from '@/components/agent/SkillsTab';
 import SettingsTab from '@/components/agent/SettingsTab';
 import SettingsSection from '@/components/agent/SettingsSection';
 import AgentChatDrawer from '@/components/agent/AgentChatDrawer';
+import AccessSection from '@/components/agent/AccessSection';
 import { heldTasks, useHydrateWorkspaceTasks } from '@/components/agent/holding';
 import ConfirmDialog from '@/components/ConfirmDialog';
 
@@ -264,6 +265,10 @@ export default function AgentDetail() {
   const deleteMarius = useAppStore((s) => s.deleteMarius);
   const listAgentOptions = useAppStore((s) => s.listAgentOptions);
   const agent = mariuses.find((m) => m.id === id);
+  // Its owner edits it, and so does a workspace owner (spec 005 FR-022); others read it.
+  const viewerId = useAppStore((s) => s.currentUser?.id);
+  const viewerRole = useAppStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.myRole);
+  const mayEdit = viewerRole === 'owner' || Boolean(agent?.ownerUserId && agent.ownerUserId === viewerId);
 
   // The Overview says what this agent holds, and tasks are loaded per project.
   useHydrateWorkspaceTasks();
@@ -495,6 +500,9 @@ export default function AgentDetail() {
                 onClick={() => setChatOpen(true)}
                 aria-haspopup="dialog"
                 aria-expanded={chatOpen}
+                // Chatting is running it (spec 005 FR-021); the server refuses it anyway.
+                disabled={agent.canRun === false}
+                title={agent.canRun === false ? t('agentDetail.notRunnable') : undefined}
                 className="btn btn-secondary"
               >
                 <MessageCircle className="h-[18px] w-[18px]" aria-hidden />
@@ -783,7 +791,7 @@ export default function AgentDetail() {
               runtime={agent.runtime}
               options={options}
               optionsLoading={optionsLoading}
-              canEdit
+              canEdit={mayEdit}
               onSave={saveProfile}
               onSaveRuntimeOptions={saveRuntimeOptions}
             />
@@ -795,7 +803,7 @@ export default function AgentDetail() {
             >
               <SkillsTab
                 carried={carriedSkills}
-                canEdit
+                canEdit={mayEdit}
                 onRemove={removeSkill}
                 onAdd={openLinkSkills}
               />
@@ -810,13 +818,16 @@ export default function AgentDetail() {
                 key={agent.id}
                 instructions={agent.instructions ?? ''}
                 systemInstructions={agent.systemInstructions ?? ''}
-                canEdit
+                canEdit={mayEdit}
                 onSave={saveInstructions}
               />
             </SettingsSection>
 
+            {workspaceId && <AccessSection key={`access-${agent.id}`} agent={agent} workspaceId={workspaceId} index="05" />}
+
+            {mayEdit && (
             <SettingsSection
-              index="05"
+              index="06"
               tone="danger"
               title={t('agentDetail.deleteAgent')}
               hint={t('agentDetail.config.deleteHint')}
@@ -827,6 +838,7 @@ export default function AgentDetail() {
                 </button>
               </div>
             </SettingsSection>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

@@ -579,6 +579,7 @@ export const en = {
     retry: 'Retry',
   },
   directory: {
+    notOpenToYou: 'Not open to you',
     hostBanner: {
       title: 'This workspace has no host yet',
       body: 'The host sets up projects with you by question and answer. Pick an agent that is online.',
@@ -1213,6 +1214,26 @@ export const en = {
     eyebrowHost: 'Host · {{workspace}}',
     eyebrowMember: '{{role}} · {{workspace}}',
     chat: 'Chat',
+    notRunnable: 'This agent is not open to you. Its owner decides who may use it.',
+    access: {
+      heading: 'Who may use this agent',
+      hint: 'Using it means giving it work, putting it on a project, mentioning it and chatting to it. Only its owner changes this.',
+      owner: 'Owner: {{name}}',
+      level: {
+        private: 'Only me',
+        workspace: 'The whole workspace',
+        selected: 'A few people',
+      },
+      levelHint: {
+        private: 'Only its owner may use it. A new agent starts here.',
+        workspace: 'Every member of the workspace may use it.',
+        selected: 'Only the people chosen below, and its owner.',
+      },
+      nobodyElse: 'There is nobody else in this workspace to choose yet.',
+      save: 'Save who may use it',
+      saved: 'Saved. Everyone’s agent lists update on their own.',
+      readOnly: 'Only {{name}}, its owner, changes who may use this agent.',
+    },
     configure: 'Configure',
     identity: {
       hostLine: 'Hosts this workspace and builds projects with you',
@@ -1626,6 +1647,9 @@ export const en = {
     criteria_not_scored: 'Not every acceptance criterion has passed, so this cannot be signed yet — still open: {{unmet}}.',
     rejection_needs_reason: 'A rejection must say why — the worker needs to know what to fix.',
     already_answered: 'Someone else in the group has already answered this.',
+    agent_not_runnable: 'Agent {{agent}} is not open to you. Its owner decides who may use it.',
+    agent_owner_only: 'Only the agent’s owner changes who may use it.',
+    unknown_agent_access: 'There is no access level "{{access}}". Choose only me, the whole workspace, or a few people.',
     patron_only: 'Only the project\'s patron can change this.',
     not_the_leaders_call: 'This task is not waiting on the Leader\'s decision, so no recovery action can be recorded.',
     not_yet_the_leaders_call: 'This task has not reached the Leader\'s rung yet, so it cannot go to the patron. The system is still retrying.',
