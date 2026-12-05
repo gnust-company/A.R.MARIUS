@@ -799,6 +799,15 @@ class MembershipRepository(ABC):
         """Everyone holding `role` across several workspaces, in one query."""
 
     @abstractmethod
+    async def lock_owners(self, workspace_id: UUID) -> Sequence[Membership]:
+        """The owners of a workspace, locked for the rest of the transaction.
+
+        Taken before any change that could leave a workspace with no owner (FR-011), so two
+        owners demoting each other at the same moment cannot both see the other one still
+        there: the second waits, then reads the first one's change.
+        """
+
+    @abstractmethod
     async def set_role(self, workspace_id: UUID, user_id: UUID, role: WorkspaceRole) -> None: ...
 
     @abstractmethod

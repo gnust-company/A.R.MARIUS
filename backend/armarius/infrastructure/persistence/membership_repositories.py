@@ -104,6 +104,20 @@ class SqlMembershipRepository(MembershipRepository):
         ).scalars()
         return [_membership(m) for m in rows]
 
+    async def lock_owners(self, workspace_id: UUID) -> Sequence[Membership]:
+        # FOR UPDATE on Postgres; SQLite has no row locks and serialises writers instead.
+        rows = (
+            await self._s.execute(
+                select(WorkspaceMemberModel)
+                .where(
+                    WorkspaceMemberModel.workspace_id == workspace_id,
+                    WorkspaceMemberModel.role == str(WorkspaceRole.OWNER),
+                )
+                .with_for_update()
+            )
+        ).scalars()
+        return [_membership(m) for m in rows]
+
     async def set_role(self, workspace_id: UUID, user_id: UUID, role: WorkspaceRole) -> None:
         await self._s.execute(
             update(WorkspaceMemberModel)

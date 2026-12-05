@@ -1,0 +1,115 @@
+"""Mọi dòng của bảng FR-010 gọi qua cửa thật bằng ba vai (đặc tả 005 T019, SC-003).
+
+`test_role_table.py` kiểm bảng nằm đúng một chỗ. Bài này kiểm các **cửa** hỏi đúng bảng ấy: mỗi
+dòng một thao tác thật, gọi bằng owner, coordinator và member, rồi so với ô của bảng.
+
+Dòng nào chưa có cửa (vì thuộc phần sau của đặc tả 005) đánh dấu `xfail` kèm lý do; phần ấy
+làm xong thì gỡ `xfail` và bài phải xanh.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+
+import pytest
+from httpx import ASGITransport, AsyncClient, Response
+
+from armarius.domain.entities.membership import Action, WorkspaceRole, role_can
+from armarius.main import app
+from tests.support.people import Session, team
+from tests.support.work import a_project
+
+Door = Callable[[AsyncClient, dict[str, Session], Session], Awaitable[Response]]
+
+
+def _ws(p: dict[str, Session]):  # noqa: ANN202
+    return p["A"].personal_workspace_id
+
+
+async def _work(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    project_id = await a_project(_ws(p))
+    return await c.get(f"/v1/projects/{project_id}/tasks", headers=me.headers)
+
+
+async def _manage_workspace(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    return await c.patch(f"/v1/workspaces/{_ws(p)}", headers=me.headers, json={"name": "Đổi"})
+
+
+async def _manage_people(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    # Invite someone, then move a member between the two non-owner roles.
+    r = await c.post(
+        f"/v1/workspaces/{_ws(p)}/invitations",
+        headers=me.headers,
+        json={"email": f"matrix-{me.person.key.lower()}@armarius.dev", "role": "member"},
+    )
+    if r.status_code != 201:
+        return r
+    target = p["B"] if me.person.key != "B" else p["K"]
+    return await c.patch(
+        f"/v1/workspaces/{_ws(p)}/members/{target.user_id}",
+        headers=me.headers,
+        json={"role": "coordinator" if target is p["B"] else "member"},
+    )
+
+
+async def _manage_owners(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    target = p["B"] if me.person.key != "B" else p["K"]
+    return await c.patch(
+        f"/v1/workspaces/{_ws(p)}/members/{target.user_id}",
+        headers=me.headers,
+        json={"role": "owner"},
+    )
+
+
+async def _delete_workspace(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    # The caller needs somewhere else to land, or the refusal would be *last workspace*.
+    await c.post("/v1/workspaces", headers=me.headers, json={"name": "Dự phòng"})
+    return await c.delete(f"/v1/workspaces/{_ws(p)}", headers=me.headers)
+
+
+_LATER = {
+    Action.USE_OWN_PLACES: "US5 (T039–T041): luật máy ở cổng chỗ đặt",
+    Action.PLACE_ON_OTHERS_PLACES: "US5 (T039): đặt agent lên máy người khác",
+    Action.EDIT_OTHERS_AGENTS: "US4 (T033): sửa cấu hình agent người khác",
+    Action.TAKE_OVER_AGENTS: "Phase 9 (T052): nhận lại agent",
+    Action.MANAGE_OTHERS_PLACES: "US5 (T041): đổi tên, gỡ máy người khác",
+    Action.RECEIVE_EVERY_LETTER: "US3 (T026): thư tới nhóm nhận",
+}
+
+_DOORS: dict[Action, Door] = {
+    Action.WORK: _work,
+    Action.MANAGE_WORKSPACE: _manage_workspace,
+    Action.MANAGE_PEOPLE: _manage_people,
+    Action.MANAGE_OWNERS: _manage_owners,
+    Action.DELETE_WORKSPACE: _delete_workspace,
+}
+
+
+def _cases():  # noqa: ANN202
+    for action in Action:
+        for key, role in (
+            ("A", WorkspaceRole.OWNER),
+            ("K", WorkspaceRole.COORDINATOR),
+            ("B", WorkspaceRole.MEMBER),
+        ):
+            marks = (
+                [pytest.mark.xfail(reason=_LATER[action], strict=True)] if action in _LATER else []
+            )
+            yield pytest.param(action, key, role, id=f"{action}-{role}", marks=marks)
+
+
+@pytest.mark.parametrize(("action", "key", "role"), list(_cases()))
+async def test_each_cell_of_fr_010_holds_at_the_door(action: Action, key: str, role: WorkspaceRole):
+    door = _DOORS.get(action)
+    assert door is not None, f"chưa có cửa cho {action}"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        people = await team(c)
+        r = await door(c, people, people[key])
+    allowed = role_can(role, action)
+    if allowed:
+        assert r.status_code < 400, f"{role} phải làm được {action}: {r.status_code} {r.text[:200]}"
+    else:
+        assert r.status_code == 403, (
+            f"{role} không được làm {action}: {r.status_code} {r.text[:200]}"
+        )
+        assert r.json()["code"] == "role_required"

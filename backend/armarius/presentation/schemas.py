@@ -1340,3 +1340,7 @@ class InvitationPreviewOut(BaseModel):
 class InvitationAcceptedOut(BaseModel):
     workspace_id: UUID
     role: str
+
+
+class MemberRoleIn(BaseModel):
+    role: Literal["owner", "coordinator", "member"]

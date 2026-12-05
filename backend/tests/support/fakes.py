@@ -97,6 +97,13 @@ class _FakeMembershipRepo:
             m for (ws, _), m in self._s.memberships.items() if ws in wanted and m.role == role
         ]
 
+    async def lock_owners(self, workspace_id: UUID) -> list[Membership]:
+        return [
+            m
+            for (ws, _), m in self._s.memberships.items()
+            if ws == workspace_id and m.role == "owner"
+        ]
+
     async def set_role(self, workspace_id: UUID, user_id: UUID, role) -> None:  # noqa: ANN001
         self._s.memberships[(workspace_id, user_id)].role = role
 

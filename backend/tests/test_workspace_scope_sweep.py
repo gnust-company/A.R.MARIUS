@@ -122,6 +122,9 @@ async def _seed(c: AsyncClient, h: dict, ws_id: str) -> dict[str, str]:
         "skill_id": skill.json()["id"],
         "machine_id": machines.json()[0]["id"],
         "invitation_id": invitation.json()["id"],
+        # The owner's own id: the member doors name a person, and the owner is the one person
+        # certain to be in the workspace.
+        "user_id": (await c.get("/auth/me", headers=h)).json()["id"],
     }
 
 
