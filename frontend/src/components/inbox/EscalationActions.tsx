@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useAppStore } from '@/store/appStore';
+import { runnableIds } from '@/lib/workspaceScope';
 import { useTranslation } from 'react-i18next';
 import { CheckCheck, PencilLine, UserPlus, XCircle } from 'lucide-react';
 
@@ -55,6 +57,9 @@ export default function EscalationActions({
   const { t } = useTranslation();
   const [mode, setMode] = useState<'assign' | 'next' | 'cancel' | null>(null);
   const [agents, setAgents] = useState<ProjectAgentDTO[] | null>(null);
+  // Handing it to someone is running them (spec 005 FR-023): only agents open to the viewer.
+  const everyAgent = useAppStore((s) => s.mariuses);
+  const runnable = useMemo(() => runnableIds(everyAgent), [everyAgent]);
   const [agentId, setAgentId] = useState('');
   const [text, setText] = useState('');
   // The agent list is fetched only once the patron actually opens the *reassign* form.
@@ -169,7 +174,9 @@ export default function EscalationActions({
               value={agentId}
               onChange={setAgentId}
               placeholder={agents === null ? t('common.loading') : t('inbox.escalation.pickAgent')}
-              items={(agents ?? []).map((a) => ({ value: a.marius_id, label: a.name }))}
+              items={(agents ?? [])
+                .filter((a) => runnable.has(a.marius_id))
+                .map((a) => ({ value: a.marius_id, label: a.name }))}
             />
           )}
         </>

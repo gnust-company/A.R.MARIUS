@@ -2,7 +2,7 @@ import { useState, useMemo, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { cn, wsHref, suggestProjectKey } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
-import { agentsOf } from '@/lib/workspaceScope';
+import { agentsOf, runnableOf } from '@/lib/workspaceScope';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle, Check, CheckCircle2, Loader2, ArrowLeft, ArrowRight, X, PenLine, Sparkles,
@@ -184,8 +184,9 @@ export default function CreateProject() {
   const workspaces = useAppStore((s) => s.workspaces);
   // The project is created in the active workspace, so only its agents can lead it or join it.
   // The server refuses any other (FR-007q) — better not to offer the refusal.
+  // And only the ones the person may run (spec 005 FR-023): leading or joining is running.
   const mariuses = useMemo(
-    () => agentsOf(everyAgent, activeWorkspaceId),
+    () => runnableOf(agentsOf(everyAgent, activeWorkspaceId)),
     [everyAgent, activeWorkspaceId]
   );
 

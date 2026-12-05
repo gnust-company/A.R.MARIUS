@@ -243,8 +243,30 @@ export interface MariusDTO {
   runtime?: AgentRuntimeDTO | null
   /** Whether this agent is carrying out a run right now. Absent from an older server. */
   running?: boolean
+  /** Who it belongs to and who may run it (spec 005 FR-020 → FR-023). `can_run` is about the
+   *  person asking: pickers list only agents where it is true. */
+  owner_user_id?: string | null
+  access?: AgentAccess
+  granted_user_ids?: string[]
+  can_run?: boolean
+  suspended?: boolean
   last_seen_at?: string | null
   created_at?: string | null
+}
+
+export type AgentAccess = 'private' | 'workspace' | 'selected'
+
+/** Who may run this agent (spec 005 FR-021). Its owner only; the server refuses anyone else. */
+export async function setAgentAccess(
+  workspaceId: string,
+  mariusId: string,
+  access: AgentAccess,
+  userIds: string[] = [],
+): Promise<MariusDTO> {
+  return patch<MariusDTO>(`/v1/workspaces/${workspaceId}/mariuses/${mariusId}/access`, {
+    access,
+    user_ids: userIds,
+  })
 }
 
 export interface AgentRuntimeDTO {

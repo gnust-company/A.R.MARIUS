@@ -250,6 +250,12 @@ export function mariusToVM(dto: MariusDTO): Marius {
     runtime: dto.runtime ?? undefined,
     offlineReason: dto.offline_reason ?? undefined,
     lastSeen: dto.last_seen_at ?? undefined,
+    ownerUserId: dto.owner_user_id ?? undefined,
+    access: dto.access ?? 'workspace',
+    grantedUserIds: dto.granted_user_ids ?? [],
+    // An older server says nothing about rights, and everybody could run everything then.
+    canRun: dto.can_run ?? true,
+    suspended: dto.suspended ?? false,
   }
 }
 

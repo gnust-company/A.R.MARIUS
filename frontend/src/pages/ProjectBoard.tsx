@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
+import { runnableIds } from '@/lib/workspaceScope';
 import { useParams, useNavigate, Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -218,6 +219,9 @@ function AddTaskFormModal({
     title: '', description: '', status: defaultStatus as string, assigneeId: '', priority: 'medium', dueDate: '', dod: '',
   });
   const [agents, setAgents] = useState<api.ProjectAgentDTO[]>([]);
+  // Giving work is running the agent (spec 005 FR-023): only the ones open to the viewer.
+  const everyAgent = useAppStore((s) => s.mariuses);
+  const runnable = useMemo(() => runnableIds(everyAgent), [everyAgent]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -340,7 +344,7 @@ function AddTaskFormModal({
               className="field"
             >
               <option value="">{t('projectView.unassigned')}</option>
-              {agents.map((a) => (
+              {agents.filter((a) => runnable.has(a.marius_id)).map((a) => (
                 <option key={a.marius_id} value={a.marius_id}>{a.name}</option>
               ))}
             </select>

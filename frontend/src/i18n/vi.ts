@@ -579,6 +579,7 @@ export const vi = {
     retry: 'Thử lại',
   },
   directory: {
+    notOpenToYou: 'Chưa mở cho bạn',
     hostBanner: {
       title: 'Workspace chưa có người chủ nhà',
       body: 'Người chủ nhà dựng dự án cùng bạn bằng hỏi–đáp. Chọn một agent đang trực tuyến.',
@@ -1214,6 +1215,26 @@ export const vi = {
     eyebrowHost: 'Chủ nhà · {{workspace}}',
     eyebrowMember: '{{role}} · {{workspace}}',
     chat: 'Chat',
+    notRunnable: 'Agent này chưa mở cho bạn. Chủ agent quyết ai được dùng nó.',
+    access: {
+      heading: 'Ai được dùng agent này',
+      hint: 'Dùng là giao việc, xếp vào dự án, nhắc tên và chat. Chỉ chủ agent đổi được phần này.',
+      owner: 'Chủ agent: {{name}}',
+      level: {
+        private: 'Chỉ mình tôi',
+        workspace: 'Cả workspace',
+        selected: 'Vài người',
+      },
+      levelHint: {
+        private: 'Chỉ chủ agent dùng được. Agent mới tạo bắt đầu ở mức này.',
+        workspace: 'Mọi thành viên của workspace đều dùng được.',
+        selected: 'Chỉ những người được chọn bên dưới, cùng chủ agent.',
+      },
+      nobodyElse: 'Workspace chưa có ai khác để chọn.',
+      save: 'Lưu quyền dùng',
+      saved: 'Đã lưu. Danh sách agent của mọi người tự cập nhật.',
+      readOnly: 'Chỉ {{name}}, chủ agent, đổi được ai dùng agent này.',
+    },
     configure: 'Cấu hình',
     identity: {
       hostLine: 'Giữ nhịp chung cho workspace và dựng dự án cùng bạn',
@@ -1626,6 +1647,9 @@ export const vi = {
     criteria_not_scored: 'Chưa chấm đạt hết bộ tiêu chí công nhận nên chưa ký được — còn: {{unmet}}.',
     rejection_needs_reason: 'Từ chối công nhận thì phải nêu lý do — thợ cần biết sửa gì.',
     already_answered: 'Đã có người khác trong nhóm trả lời thư này rồi.',
+    agent_not_runnable: 'Agent {{agent}} chưa mở cho bạn. Chủ agent quyết ai được dùng nó.',
+    agent_owner_only: 'Chỉ chủ agent mới đổi được ai dùng agent này.',
+    unknown_agent_access: 'Mức quyền "{{access}}" không có. Chọn chỉ mình tôi, cả workspace hoặc vài người.',
     patron_only: 'Chỉ người duyệt của dự án mới đổi được việc này.',
     not_the_leaders_call: 'Đầu việc này không đang chờ Trưởng dự án quyết, nên chưa ghi nhận được hành động phục hồi.',
     not_yet_the_leaders_call: 'Đầu việc này chưa tới lượt Trưởng dự án quyết, nên chưa chuyển lên người chủ được. Hệ thống vẫn đang tự thử.',

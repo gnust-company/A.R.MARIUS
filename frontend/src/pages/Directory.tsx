@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { motion } from 'framer-motion';
 import {
@@ -28,6 +28,8 @@ import { heldTasks, useHydrateWorkspaceTasks } from '@/components/agent/holding'
 import { cn, wsHref } from '@/lib/utils';
 import { errorText } from '@/lib/errors';
 import { agentsOf } from '@/lib/workspaceScope';
+import { listMembers } from '@/lib/api';
+import { nameOf, peopleIndex, type PeopleIndex } from '@/lib/people';
 import { useTranslation } from 'react-i18next';
 
 // ─── Animation Variants ──────────────────────────────────────────────────────
@@ -67,8 +69,16 @@ const HINT_CLS = 'mt-1.5 font-body text-[12px] leading-relaxed text-ink-muted';
 
 // ─── Component: Agent Card ───────────────────────────────────────────────────
 
-function AgentCard({ agent }: { agent: Marius }) {
+function AgentCard({ agent, people }: { agent: Marius; people: PeopleIndex }) {
   const { t } = useTranslation();
+  const viewerId = useAppStore((s) => s.currentUser?.id);
+  // Whose agent it is and how open it is (spec 005 FR-020, FR-021). The directory lists every
+  // agent so the owners can manage them; the pickers elsewhere list only what one may run.
+  const ownerLabel = agent.ownerUserId
+    ? agent.ownerUserId === viewerId
+      ? t('inbox.you')
+      : nameOf(people, agent.ownerUserId, t('people.departed'))
+    : null;
   const tasks = useAppStore((s) => s.tasks);
   const holding = heldTasks(tasks, agent.id)[0];
   const navigate = useNavigate();
@@ -110,6 +120,13 @@ function AgentCard({ agent }: { agent: Marius }) {
             ? [t('directory.hostRole'), roleLine].filter(Boolean).join(' · ')
             : roleLine || t('directory.noRole')}
         </p>
+
+        {ownerLabel && (
+          <p className="mt-1 truncate font-body text-[12px] text-ink-muted" data-testid="agent-card-owner">
+            {t('agentDetail.access.owner', { name: ownerLabel })} · {t(`agentDetail.access.level.${agent.access ?? 'private'}`)}
+            {agent.canRun === false && <span className="text-warning"> · {t('directory.notOpenToYou')}</span>}
+          </p>
+        )}
 
         {/* Where it works — the CLI and the machine, which is what tells two agents apart at a
             glance (FR-007o). */}
@@ -196,6 +213,18 @@ export default function Directory() {
     () => agentsOf(everyAgent, activeWorkspaceId),
     [everyAgent, activeWorkspaceId]
   );
+  // Owner names for each card (spec 005 R10).
+  const [people, setPeople] = useState<PeopleIndex>(() => new Map());
+  useEffect(() => {
+    if (!activeWorkspaceId) return;
+    let alive = true;
+    listMembers(activeWorkspaceId)
+      .then((rows) => alive && setPeople(peopleIndex(rows)))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [activeWorkspaceId]);
 
   // The sitting host — designating anyone else is a swap and asks for confirmation (#32).
   // Scoped to the active workspace: the store holds every workspace's mariuses.
@@ -511,7 +540,7 @@ export default function Directory() {
           animate="visible"
         >
           {filteredAgents.map((agent) => (
-            <AgentCard key={agent.id} agent={agent} />
+            <AgentCard key={agent.id} agent={agent} people={people} />
           ))}
 
           {filteredAgents.length === 0 && (

@@ -9,7 +9,7 @@ import AgentAvatar from '@/components/AgentAvatar';
 import Modal from '@/components/Modal';
 import ProjectHeader from '@/components/project/ProjectHeader';
 import { cn, wsHref } from '@/lib/utils';
-import { agentsOf } from '@/lib/workspaceScope';
+import { agentsOf, runnableOf } from '@/lib/workspaceScope';
 
 const agentName = (agent: Marius) => agent.displayName || agent.name;
 
@@ -50,7 +50,8 @@ function AddAgentModal({
   // and an option that can only fail is worse than no option.
   const seatedMariusIds = new Set((project?.seats || []).map((s) => s.mariusId).filter(Boolean));
   // Only agents of the project's own workspace can be seated; the server refuses the rest (FR-007q).
-  const availableAgents = agentsOf(mariuses, project?.workspaceId).filter(
+  // And only agents the viewer may run (spec 005 FR-023): seating one is running it.
+  const availableAgents = runnableOf(agentsOf(mariuses, project?.workspaceId)).filter(
     (m) => !seatedMariusIds.has(m.id)
   );
 
