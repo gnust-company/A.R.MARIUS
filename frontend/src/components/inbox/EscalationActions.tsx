@@ -5,6 +5,7 @@ import { CheckCheck, PencilLine, UserPlus, XCircle } from 'lucide-react';
 import Dropdown from '@/components/Dropdown';
 import { answerInboxItem, listProjectAgents, type InboxItemDTO, type ProjectAgentDTO } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { answeredElsewhere } from './inbox-utils';
 import { cn } from '@/lib/utils';
 
 const fieldLabel = 'block font-body text-body-sm font-medium text-ink';
@@ -95,6 +96,7 @@ export default function EscalationActions({
       onDone();
     } catch (e) {
       onError(errorText(e, t));
+      if (answeredElsewhere(e)) onDone();
     }
     setBusy(null);
   };

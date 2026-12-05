@@ -170,6 +170,7 @@ export function projectToVM(dto: ProjectDTO): Project {
     objective: dto.objective ?? undefined,
     seatsTotal: dto.seats_total ?? 0,
     seatsFilled: dto.seats_filled ?? 0,
+    patronUserId: dto.patron_user_id ?? undefined,
     createdAt: dto.created_at ?? undefined,
   }
 }
@@ -204,6 +205,7 @@ export function projectDetailToVM(dto: ProjectDetailDTO): Project {
     status: projectPhaseFromDTO(dto.status),
     objective: dto.objective ?? undefined,
     githubUrl: dto.github_url ?? undefined,
+    patronUserId: dto.patron_user_id ?? undefined,
     createdAt: dto.created_at ?? undefined,
     seats,
   }

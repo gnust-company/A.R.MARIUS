@@ -171,6 +171,8 @@ export interface ProjectDTO {
   // Roster fill for the project card (filled / total) — list-level, no detail fetch needed.
   seats_total?: number | null
   seats_filled?: number | null
+  /** The person who answers for the project (spec 005 FR-030). */
+  patron_user_id?: string | null
   created_at?: string | null
 }
 
@@ -185,6 +187,7 @@ export interface ProjectDetailDTO {
   status: string
   objective?: string | null
   github_url?: string | null
+  patron_user_id?: string | null
   created_at?: string | null
   updated_at?: string | null
   roster: RosterRoleDTO[]
@@ -1352,6 +1355,13 @@ export interface InboxItemDTO {
   created_at?: string | null
   last_reminded_at?: string | null
   resolved_at?: string | null
+  /** Who the letter went to (spec 005 FR-031), in the order the group was worked out, and
+   *  why each of them is in it: `patron`, `agent_owner`, `owner`. Names come from the member
+   *  list, so somebody who has left reads as a former member. */
+  recipient_user_ids?: string[]
+  recipient_marks?: Record<string, string[]>
+  answered_by_user_id?: string | null
+  answered_by_name?: string | null
 }
 
 /** Effective timing thresholds — the system floor with the project's overrides applied. */
@@ -1420,6 +1430,12 @@ export async function getInbox(params?: {
   if (params?.projectId) query.set('project_id', params.projectId)
   const suffix = query.toString() ? `?${query.toString()}` : ''
   return get<InboxItemDTO[]>(`/v1/inbox${suffix}`)
+}
+
+/** Hand the project to another member to answer for (spec 005 FR-030). Owner or the current
+ *  patron only; the letters still waiting on the project follow the new patron. */
+export async function changeProjectPatron(projectId: string, userId: string): Promise<ProjectDetailDTO> {
+  return patch<ProjectDetailDTO>(`/v1/projects/${projectId}/patron`, { user_id: userId })
 }
 
 export async function resolveInboxItem(itemId: string): Promise<InboxItemDTO> {

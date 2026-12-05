@@ -25,7 +25,8 @@ import { useTranslation } from 'react-i18next';
 import PageTitle from '@/components/PageTitle';
 import InboxDetail from '@/components/inbox/InboxDetail';
 import { kindIcon, kindTone, relativeTime } from '@/components/inbox/inbox-utils';
-import { getInbox, type InboxItemDTO } from '@/lib/api';
+import { getInbox, listMembers, type InboxItemDTO } from '@/lib/api';
+import { peopleIndex, type PeopleIndex } from '@/lib/people';
 import { lettersOf } from '@/lib/workspaceScope';
 import { errorText } from '@/lib/errors';
 import { useViewport } from '@/hooks/use-viewport';
@@ -62,11 +63,22 @@ export default function Inbox() {
   const selectedParam = params.get('item');
 
   const [items, setItems] = useState<InboxItemDTO[]>([]);
+  // Every letter of this workspace, either tab. A letter somebody else in its group answers
+  // while it is open here leaves the *waiting* list but must stay on screen, now marked with
+  // who answered it (spec 005 FR-031) — so the open letter is looked up here, not in `items`.
+  const [everything, setEverything] = useState<InboxItemDTO[]>([]);
+  const currentUserId = useAppStore((s) => s.currentUser?.id);
+  const [people, setPeople] = useState<PeopleIndex>(() => new Map());
   const [pendingCount, setPendingCount] = useState(0);
   const [tab, setTab] = useState<'pending' | 'resolved'>('pending');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Two kinds of trouble, kept apart: a failed read clears itself on the next good read, but
+  // what an answer was told — *someone else already answered this* — must survive the re-read
+  // that very answer triggers, or the person never learns why their click did nothing.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error = loadError ?? actionError;
 
   // Loaded in an effect, but every state write happens after the promise settles — writing
   // state in the effect body would cost an extra render. `alive` stops a late reply from
@@ -79,16 +91,17 @@ export default function Inbox() {
     // The second tab means *no longer waiting*, which includes letters voided when their
     // project closed — nobody answered those, so the server does not file them under
     // resolved. One call for everything, filtered here, rather than two for one list.
-    getInbox({ status: tab === 'pending' ? 'pending' : 'all' })
+    getInbox({ status: 'all' })
       .then((everyone) => {
         if (!alive) return;
         const rows = lettersOf(everyone, workspaceId);
-        setItems(tab === 'pending' ? rows : rows.filter((r) => r.status !== 'pending'));
+        setEverything(rows);
+        setItems(rows.filter((r) => (tab === 'pending' ? r.status === 'pending' : r.status !== 'pending')));
         setPendingCount(rows.filter((r) => r.status === 'pending').length);
-        setError(null);
+        setLoadError(null);
       })
       .catch((e: unknown) => {
-        if (alive) setError(errorText(e, t));
+        if (alive) setLoadError(errorText(e, t));
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -97,6 +110,21 @@ export default function Inbox() {
       alive = false;
     };
   }, [tab, reloadKey, inboxSignal, t, workspaceId]);
+
+  // Names for the *Sent to* line, from the member list: somebody who has left is not in it and
+  // reads as a former member rather than as a raw id (spec 005 R10).
+  useEffect(() => {
+    if (!workspaceId) return;
+    let alive = true;
+    listMembers(workspaceId)
+      .then((members) => {
+        if (alive) setPeople(peopleIndex(members));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [workspaceId, inboxSignal]);
 
   // Task codes ("ACME-12") live with each project's tasks, which the workspace slice does not
   // carry. Load each project a letter points at, once per visit.
@@ -114,6 +142,7 @@ export default function Inbox() {
   // rather than stacking another one.
   const pushedSelection = useRef(false);
   const select = (id: string) => {
+    setActionError(null);
     pushedSelection.current = !split;
     setParams({ item: id }, { replace: split });
   };
@@ -128,6 +157,7 @@ export default function Inbox() {
 
   const switchTab = (next: 'pending' | 'resolved') => {
     if (next === tab) return;
+    setActionError(null);
     setLoading(true);
     setTab(next);
     if (selectedParam) setParams({}, { replace: true });
@@ -171,7 +201,16 @@ export default function Inbox() {
   }, [items, projectOf, projectName]);
 
   // On a wide screen something is always open; on a narrow one only what the patron opened.
-  const selected = items.find((i) => i.id === selectedParam) ?? (split ? items[0] : undefined);
+  const selected =
+    items.find((i) => i.id === selectedParam) ??
+    everything.find((i) => i.id === selectedParam) ??
+    (split ? items[0] : undefined);
+  // On a wide screen the first letter opens by itself; pin it in the address so that, if it is
+  // answered by someone else while open, it stays open instead of the next one taking its place.
+  const firstId = items[0]?.id;
+  useEffect(() => {
+    if (split && !selectedParam && firstId) setParams({ item: firstId }, { replace: true });
+  }, [split, selectedParam, firstId, setParams]);
   const showList = split || !selected;
   const showDetail = Boolean(selected);
 
@@ -185,6 +224,11 @@ export default function Inbox() {
 
   const list = (
     <nav aria-label={t('inbox.listLabel')} className="flex min-w-0 flex-col gap-6">
+      {groups.length === 0 && (
+        <p className="font-body text-body-md text-ink-muted">
+          {tab === 'pending' ? t('inbox.allCaughtUp') : t('inbox.emptyResolvedTitle')}
+        </p>
+      )}
       {groups.map((group) => (
         <section key={group.id} className="flex min-w-0 flex-col gap-2">
           <h2 className="flex min-w-0 items-center gap-2 font-body text-body-sm font-medium text-ink-light">
@@ -276,7 +320,7 @@ export default function Inbox() {
 
       {loading ? (
         <p className="font-body text-body-md text-ink-muted">{t('common.loading')}</p>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && !selected ? (
         <motion.div
           key={tab}
           initial={{ opacity: 0, scale: 0.98 }}
@@ -331,8 +375,10 @@ export default function Inbox() {
                     frozen={isFrozen(selected.project_id)}
                     busy={busyId === selected.id}
                     setBusy={setBusyId}
-                    onError={setError}
+                    onError={setActionError}
                     onDone={reload}
+                    people={people}
+                    me={currentUserId}
                   />
                 </motion.div>
               </AnimatePresence>

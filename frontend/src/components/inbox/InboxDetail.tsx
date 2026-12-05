@@ -6,12 +6,13 @@ import { ArrowUpRight, CheckCircle2, ThumbsDown } from 'lucide-react';
 import StatusChip from '@/components/StatusChip';
 import { signTaskApproval, type InboxItemDTO } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { nameOf, type PeopleIndex } from '@/lib/people';
 import { cn, wsHref } from '@/lib/utils';
 import type { Project } from '@/store/appStore';
 
 import AttemptDossier from './AttemptDossier';
 import EscalationActions from './EscalationActions';
-import { relativeTime } from './inbox-utils';
+import { answeredElsewhere, relativeTime } from './inbox-utils';
 import OutputEvidence from './OutputEvidence';
 import PhaseDecisionActions from './PhaseDecisionActions';
 
@@ -28,6 +29,10 @@ interface Props {
   setBusy: (id: string | null) => void;
   onError: (message: string | null) => void;
   onDone: () => void;
+  /** Member names, for *Sent to* (spec 005 R10). */
+  people?: PeopleIndex;
+  /** The signed-in person, who reads as *You* in that line. */
+  me?: string;
 }
 
 function InfoCell({ label, children }: { label: string; children: ReactNode }) {
@@ -36,6 +41,40 @@ function InfoCell({ label, children }: { label: string; children: ReactNode }) {
       <dt className="font-body text-body-xs text-ink-muted">{label}</dt>
       <dd className="mt-0.5 min-w-0 break-words font-body text-body-sm text-ink">{children}</dd>
     </div>
+  );
+}
+
+const MARK_ORDER = ['patron', 'agent_owner', 'owner'];
+
+/** *Sent to: You (workspace owner), Lan (agent owner)* — who else holds this same letter, and
+ *  why (spec 005 FR-031). One letter, several people: whoever answers first answers for all. */
+function Recipients({ item, people, me }: { item: InboxItemDTO; people?: PeopleIndex; me?: string }) {
+  const { t } = useTranslation();
+  // The patron first, then the agent's owner, then the owners — the order the group is
+  // worked out in, which is also the order of who is most directly answerable.
+  const rank = (id: string) => {
+    const marks = item.recipient_marks?.[id] ?? [];
+    const i = Math.min(...marks.map((m) => MARK_ORDER.indexOf(m)).filter((n) => n >= 0));
+    return Number.isFinite(i) ? i : MARK_ORDER.length;
+  };
+  const ids = [...(item.recipient_user_ids ?? [])].sort((a, b) => rank(a) - rank(b));
+  if (ids.length === 0) return null;
+  const index = people ?? new Map<string, string>();
+  return (
+    <p className="mt-3 break-words font-body text-body-sm text-ink-light" data-testid="inbox-recipients">
+      <span className="text-ink-muted">{t('inbox.sentTo')}: </span>
+      {ids.map((id, i) => {
+        const marks = (item.recipient_marks?.[id] ?? []).map((m) => t(`inbox.mark.${m}`, { defaultValue: m }));
+        const name = id === me ? t('inbox.you') : nameOf(index, id, t('people.departed'));
+        return (
+          <span key={id}>
+            {i > 0 && ', '}
+            <span className={cn(id === me ? 'font-semibold text-ink-strong' : 'text-ink')}>{name}</span>
+            {marks.length > 0 && <span className="text-ink-muted"> ({marks.join(', ')})</span>}
+          </span>
+        );
+      })}
+    </p>
   );
 }
 
@@ -64,6 +103,7 @@ function OutputAcceptanceActions({
       onDone();
     } catch (e) {
       onError(errorText(e, t));
+      if (answeredElsewhere(e)) onDone();
     }
     setBusy(null);
   };
@@ -123,6 +163,8 @@ export default function InboxDetail({
   setBusy,
   onError,
   onDone,
+  people,
+  me,
 }: Props) {
   const { t } = useTranslation();
   const pending = item.status === 'pending';
@@ -154,6 +196,8 @@ export default function InboxDetail({
           )}
         </div>
       ) : null}
+
+      <Recipients item={item} people={people} me={me} />
 
       {item.body && (
         <p className="mt-3 whitespace-pre-line break-words font-body text-[14px] leading-[1.75] text-ink-light">
@@ -245,6 +289,16 @@ export default function InboxDetail({
             <strong className="block text-body-md font-semibold">
               {item.status === 'resolved' ? t('inbox.resolvedStamp') : t('inbox.closedProject')}
             </strong>
+            {item.status === 'resolved' && item.answered_by_user_id && (
+              <span className="block text-body-sm text-ink" data-testid="inbox-answered-by">
+                {t('inbox.answeredBy', {
+                  name:
+                    item.answered_by_user_id === me
+                      ? t('inbox.you')
+                      : item.answered_by_name || nameOf(people ?? new Map(), item.answered_by_user_id, t('people.departed')),
+                })}
+              </span>
+            )}
             {item.resolved_at && (
               <span className="block text-body-xs text-ink-muted">{relativeTime(item.resolved_at, t)}</span>
             )}
