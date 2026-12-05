@@ -131,6 +131,7 @@ lần đầu và hỏi lại địa chỉ, không treo.
 | `symlink_capable` | bool | hướng dẫn bật Developer Mode trên Windows (FR-016) |
 | `token_expires_at` | thời điểm | FR-021: hiện ngày hết hạn và lỗi gia hạn |
 | `token_renew_error` | chuỗi | FR-021 |
+| `token_rejected` | bool | FR-007a: server trả 401 cho nhịp tim hay gia hạn; app chuyển sang `signed_out` và xin đăng nhập lại |
 
 `workspace_id` trong `state.json` và trong `daemon.json` thôi được dùng: máy không còn thuộc một workspace. Daemon
 đọc file cũ có trường này vẫn chạy; trường ấy bị bỏ qua.

@@ -82,6 +82,9 @@ việc cho một agent đặt trên máy ấy và thấy lượt chạy xong.
 5. **Given** người dùng là thành viên của hai workspace, **When** máy đã nối, **Then** màn Máy của **cả hai**
    workspace đều hiện máy này với runtime riêng của từng workspace, và không màn nào cho biết máy còn phục vụ
    workspace kia.
+6. **Given** một tài khoản **mới đăng ký ngay trong app**, **When** họ tới bước nối máy của onboarding (đặc tả
+   003), **Then** bước ấy hiện tiến độ app đang tự nối chính máy này, không hiện lệnh terminal nào, và tự đi
+   tiếp khi máy đã chạy (FR-005a).
 
 ---
 
@@ -93,8 +96,8 @@ và tự dựng lại nó khi nó chết. Người dùng không phải biết c�
 **Why this priority**: Một máy chạy agent mà lặng lẽ chết là tệ hơn không có máy. Agent đang đặt trên đó sẽ
 ngoại tuyến và đầu việc đậu lại, trong khi người dùng tưởng mọi thứ vẫn chạy.
 
-**Independent Test**: Với app đang chạy và máy đang trực tuyến, giết tiến trình daemon rồi xem app tự dựng
-lại nó và máy trở lại trực tuyến mà không ai làm gì.
+**Independent Test**: Với máy đang trực tuyến, giết tiến trình daemon, một lần khi app đang mở và một lần khi app
+đã thoát, rồi xem daemon được dựng lại và máy trở lại trực tuyến mà không ai làm gì.
 
 **Acceptance Scenarios**:
 
@@ -104,8 +107,10 @@ lại nó và máy trở lại trực tuyến mà không ai làm gì.
    nhiều lần liền thì app thôi thử và nói rõ cho người dùng, kèm những dòng log cuối.
 3. **Given** có lượt chạy đang chạy trên máy, **When** người dùng thoát app, **Then** app làm theo FR-012
    và không cắt ngang một lượt chạy mà người dùng không biết.
-4. **Given** phiên đăng nhập của app hết hạn, **When** daemon không còn giấy tờ hợp lệ, **Then** app nói cho
-   người dùng và đưa họ đăng nhập lại; đăng nhập lại xong thì máy trở lại trực tuyến mà không phải nối lại.
+4. **Given** server từ chối giấy tờ của daemon (token máy hết hạn hay bị thu), **When** app thấy điều ấy, **Then**
+   app nói cho người dùng và đưa họ đăng nhập lại; đăng nhập lại xong thì **chính máy ấy** được cấp lại giấy tờ
+   và trở lại trực tuyến, không thành một máy mới trên màn Máy (FR-007a). Phiên web hết hạn mà token máy còn tốt
+   thì daemon cứ chạy, không ai phải làm gì.
 
 ---
 
@@ -185,7 +190,9 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
 - **Phiên bản app và server lệch nhau** (server nâng cấp trước app, hoặc ngược lại): giao diện trong app không
   được lệch với API của server — xem FR-003.
 - **Máy chưa cài agent CLI nào**: app vẫn nối máy, và màn Máy nói ra việc phải làm, như FR-008h của đặc tả 002.
-- **Agent CLI cài sau khi app đã chạy**: máy nhận ra CLI mới mà không phải khởi động lại app.
+- **Agent CLI cài sau khi app đã chạy**: máy nhận ra CLI mới sau khi người dùng bấm *bật lại daemon* trong cài
+  đặt của app, không phải khởi động lại app hay máy. Daemon chỉ dò agent CLI lúc khởi động; Multica cũng bảo
+  người dùng khởi động lại daemon trong trường hợp này (FR-014).
 - **App mở hai lần**: chỉ một bản chạy; lần mở thứ hai đưa cửa sổ đang có lên trước.
 - **Khởi động lại máy tính**: daemon của app tự chạy lại khi người dùng đăng nhập hệ điều hành, không cần mở app
   (FR-011).
@@ -212,6 +219,11 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
   chủ ý, xem Bối cảnh.)*
 - **FR-005**: Đăng nhập, đăng xuất và mọi màn hình PHẢI hoạt động trong app y như trên trình duyệt. Chuỗi riêng
   của app (màn hỏi địa chỉ, trạng thái máy, hộp thoại thoát, cập nhật) PHẢI đi qua i18n Việt/Anh theo Điều VI.
+
+- **FR-005a**: Trong app, bước nối máy của onboarding (đặc tả 003) KHÔNG ĐƯỢC bảo người dùng gõ lệnh: nó PHẢI hiện
+  tiến độ app đang tự nối chính máy này, và tự đi tiếp khi máy đã báo runtime, như khi daemon cài bằng tay báo
+  runtime hôm nay. Trên trình duyệt thường, bước ấy giữ nguyên. *(Tìm ra ở `/speckit-analyze` 2026-12-05: tài
+  khoản mới đăng ký trong app sẽ gặp bước nối máy cũ, trái với SC-001.)*
 
 **Nối máy**
 
@@ -241,12 +253,18 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
 - **FR-007**: Đăng xuất hoặc đổi tài khoản trong app PHẢI dừng daemon của app và không để máy tiếp tục nhận việc
   bằng giấy tờ của tài khoản cũ. Người khác đăng nhập vào app trên cùng máy KHÔNG ĐƯỢC thấy gì còn sót lại của
   tài khoản trước.
+- **FR-007a**: Khi server từ chối giấy tờ của daemon trong app (token hết hạn, bị thu, máy bị gỡ hẳn), app PHẢI nói
+  cho người dùng biết và đưa họ đăng nhập lại; đăng nhập lại xong PHẢI cấp lại giấy tờ cho **chính máy ấy** nếu nó
+  còn, không tạo máy mới. Phiên web hết hạn mà token máy còn tốt KHÔNG PHẢI là lý do dừng daemon. *(Tìm ra ở
+  `/speckit-analyze` 2026-12-05: bản trước không có đường về khi token máy chết.)*
 - **FR-008**: Máy do app nối PHẢI phân biệt được với máy cài daemon bằng tay trên màn Máy.
 
 **Daemon mang theo**
 
 - **FR-009**: App PHẢI mang theo daemon của đúng phiên bản của nó, và chỉ dùng bản ấy. Daemon của app KHÔNG ĐƯỢC
-  tự cập nhật theo đường riêng (FR-008n của đặc tả 002): phiên bản của nó đi theo app.
+  tự **kéo** bản phát hành mới (đường thứ nhất của FR-008n, đặc tả 002): phiên bản của nó đi theo app. Đường thứ
+  hai của FR-008n (*theo binary trên đĩa*, khởi động lại vào bản mới khi rảnh) thì giữ, và chính app là bên đặt
+  binary mới vào (research R7).
 - **FR-010**: Daemon của app PHẢI dùng **một bộ cấu hình, giấy tờ, log và thư mục làm việc riêng**, và KHÔNG ĐƯỢC
   đọc, sửa hay dừng daemon người dùng cài bằng tay (User Story 5).
 - **FR-011**: Daemon của app PHẢI **chạy lại sau khi máy khởi động lại** và người dùng đăng nhập hệ điều hành, mà
@@ -259,8 +277,10 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
   tuỳ chọn ấy thì thoát app đi đúng đường dừng có trật tự (FR-034 của đặc tả 002), và nếu còn lượt đang chạy thì PHẢI
   nói số lượt ấy và hỏi trước khi cắt ngang. Mở lại app thì app nhận lại daemon đang chạy nền của nó, không bật cái
   thứ hai.
-- **FR-013**: App PHẢI theo dõi daemon, tự bật lại khi nó chết ngoài ý muốn, và thôi thử sau một số lần hỏng liên
-  tiếp, khi ấy nói rõ cho người dùng kèm những dòng log cuối. Server tạm không tới được KHÔNG PHẢI là daemon chết.
+- **FR-013**: Daemon của app chết ngoài ý muốn thì PHẢI được bật lại: bởi **dịch vụ hệ điều hành** app đã cài
+  (FR-011), hoặc bởi **app** khi không có dịch vụ ấy. App PHẢI theo dõi daemon lúc nó đang mở, thôi thử sau một số
+  lần hỏng liên tiếp, và khi ấy nói rõ cho người dùng kèm những dòng log cuối. Server tạm không tới được KHÔNG PHẢI
+  là daemon chết.
 - **FR-014**: App PHẢI cho người dùng xem trạng thái daemon (đang chạy hay không, phiên bản, máy đã nối vào
   workspace nào) và đọc log của nó, mà không phải mở terminal.
 - **FR-015**: Daemon bật từ app PHẢI tìm thấy các agent CLI người dùng đã cài và chạy được trong terminal của họ,
@@ -296,8 +316,8 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
 
 ### Key Entities *(include if feature involves data)*
 
-- **Cấu hình của app**: địa chỉ server người dùng đã nhập, các lựa chọn của người dùng (tự bật cùng hệ điều hành,
-  thoát app thì làm gì với daemon, tự cập nhật). Nằm trên máy người dùng, không trên server.
+- **Cấu hình của app**: địa chỉ server người dùng đã nhập, các lựa chọn của người dùng (daemon chạy lại sau khi
+  khởi động lại máy, thoát app thì làm gì với daemon, tự cập nhật). Nằm trên máy người dùng, không trên server.
 - **Bộ riêng của daemon trong app**: cấu hình, giấy tờ nối máy, log, thư mục làm việc của daemon do app quản; tách
   hẳn với bộ của daemon cài bằng tay.
 - **Máy** (đã có, đặc tả 002): đổi từ *thuộc một workspace* thành *thuộc một người*, phục vụ mọi workspace người ấy

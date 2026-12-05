@@ -51,5 +51,6 @@ interface DaemonState {
 - `signedIn` được gọi sau đăng nhập và sau mỗi lần làm mới token. App bỏ qua khi máy đã nối đúng người ấy, nên gọi
   nhiều lần là vô hại.
 - `lastError` và `phase` là mã. Câu hiện lên do giao diện tự dựng qua i18n.
+- `signed_out` nghĩa là **server từ chối token của daemon** (FR-007a), không phải phiên web hết hạn. Lần `signedIn` kế tiếp làm app cấp lại token cho chính máy ấy.
 - Main process kiểm người gửi của mọi lời gọi: đúng cửa sổ chính, đúng origin server. Sai thì bỏ qua, không trả lỗi
   có nội dung.

@@ -56,7 +56,7 @@ người dùng: `desktop.json` và thư mục `daemon/` trong `<userData>`.
 
 **Testing**:
 - `desktop/`: vitest cho logic main process (bậc thang bật lại daemon, đọc state, kiểm địa chỉ, chọn kênh cập nhật,
-  kiểm người gửi IPC, i18n hai bản đủ khoá). Playwright `_electron` lái app thật cho quickstart D1–D18.
+  kiểm người gửi IPC, i18n hai bản đủ khoá). Playwright `_electron` lái app thật cho quickstart D1–D20.
 - Backend: pytest, có migration chạy trên Postgres thật. Daemon: `make check`, `go test -race ./...`. Frontend: vitest.
 - Windows: job CI `windows-latest` (W0), rồi máy Windows thật (W1–W3, FR-020).
 
@@ -117,7 +117,7 @@ specs/004-ung-dung-desktop/
 ├── plan.md              # file này
 ├── research.md          # R1–R15
 ├── data-model.md
-├── quickstart.md        # D1–D18, W0–W3
+├── quickstart.md        # D1–D20, W0–W3
 ├── contracts/
 │   ├── server-api.md
 │   ├── desktop-bridge.md
@@ -155,7 +155,7 @@ desktop/                                  # MỚI — app Electron
 backend/armarius/
 ├── infrastructure/alembic/versions/      # machine_workspaces, bỏ machines.workspace_id, linked_by, ràng buộc workplaces
 ├── infrastructure/daemon/                # models, enrollment (self-link), workplaces (tỏa), claim, housekeeping, cleanup
-├── infrastructure/persistence/placement.py   # kiểm chủ máy (FR-006c)
+├── infrastructure/daemon/placement.py       # kiểm chủ máy (FR-006c)
 ├── presentation/api/{daemon,workspaces,health}.py
 └── application/use_cases/                # tạo workspace gọi cổng placements để thêm máy của chủ
 
@@ -190,7 +190,7 @@ song song và phát hành sau.
       cả khi chưa có app), nhận `workplaces.resync`.
    3. Frontend: duyệt mã nối không chọn workspace, màn Máy (dấu + gỡ hai kiểu).
 2. **App, trọn vòng trên Linux**: khung app và trang cục bộ → nối máy → quản daemon và dịch vụ systemd → cập nhật →
-   đóng gói → quickstart D1–D18 → phát hành Linux.
+   đóng gói → quickstart D1–D20 → phát hành Linux.
 3. **Windows, song song với bước 1–2**:
    - ngay từ đầu: job CI W0 (daemon trên `windows-latest`); dò CLI qua `Path` registry;
    - khi có máy Windows thật: W1–W3. **Bản Windows chỉ phát hành sau W2 (FR-020).** Gộp với bộ cài Windows của
@@ -203,7 +203,7 @@ Chia PR theo quy ước (khoảng 5 task có nghĩa mỗi PR):
 - app: hai hoặc ba PR (khung và trang cục bộ; daemon và dịch vụ; cập nhật, đóng gói, CI);
 - Windows: một PR (dò CLI, CI smoke).
 
-Ước lượng: khoảng 30–35 task.
+Ước lượng ban đầu là 30–35 task; `tasks.md` chốt **57** sau khi tách mỗi task đủ nhỏ để kiểm được riêng.
 
 ---
 

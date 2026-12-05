@@ -39,6 +39,8 @@ chạy `gemini` hay `codex` ở đây). Build pass hay test đơn vị pass **kh
 | D16 | Gia hạn token | Đặt `token_expires_at` của máy trên server lùi về còn 10 ngày | Trong một nhịp, daemon gia hạn; `status -json` có hạn mới | FR-021 |
 | D17 | Không có GPU | Chạy app với `--disable-gpu` | Đài quan sát hiện đường dự phòng không WebGL, không trắng màn | research R14 |
 | D18 | Đóng cửa sổ | Đóng cửa sổ | Không còn tiến trình Electron nào; daemon vẫn chạy | research R14 |
+| D19 | Token máy bị từ chối | Gỡ hẳn máy trên màn Máy rồi nối lại bằng cách đăng nhập lại trong app; lặp lại với token máy hết hạn (sửa hạn trên server) | App báo phải đăng nhập lại; sau khi đăng nhập, ca hết hạn được cấp lại cho **cùng** máy (không có máy mới trên màn Máy), ca gỡ hẳn thì thành một máy mới | FR-007a |
+| D20 | Tài khoản mới trong app | Đăng ký một tài khoản mới ngay trong cửa sổ app, đi hết onboarding | Không màn nào hiện lệnh `armarius-daemon`; bước nối máy tự đi tiếp khi máy báo runtime | FR-005a, SC-001 |
 
 ## Windows (chặn phát hành bản Windows — FR-020)
 
