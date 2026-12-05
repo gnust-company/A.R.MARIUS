@@ -141,7 +141,7 @@ người dùng là thành viên* nghĩa là *mọi workspace người ấy sở 
   và trả về mọi chỗ làm kèm `workspace_id`. Bảng runnable của daemon đã khoá theo id chỗ làm
   (`daemon/cmd/armarius-daemon/main.go`), nên nhiều chỗ làm cùng một `cli_kind` đã trỏ về cùng một binary mà
   không cần sửa.
-- **FR-006c** (chỉ chủ máy đặt được agent): hôm nay đúng *một cách tình cờ*, vì chủ máy luôn là chủ workspace.
+- **FR-006c** (chủ máy, và từ đặc tả 005 cả owner của workspace, đặt được agent): hôm nay đúng *một cách tình cờ*, vì chủ máy luôn là chủ workspace.
   Thêm phép kiểm ở tầng chỗ đặt (`placements`): chỗ làm phải thuộc một máy của chính người gọi. Phép kiểm này rẻ,
   và nó sẽ không lặng lẽ sai vào ngày Armarius có thành viên.
 - **FR-006d** (không rò giữa workspace): phía server làm được và kiểm được bằng test. Danh sách máy của workspace

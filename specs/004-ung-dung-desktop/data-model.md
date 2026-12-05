@@ -90,7 +90,8 @@ chạy gấp ba trần.
 
 ### Phép kiểm chủ máy khi đặt agent (FR-006c) — sửa trong code
 
-Khi tạo agent, hoặc đặt người chủ nhà vào chỗ làm, chỗ làm phải thuộc một máy có `owner_user_id` là người gọi. Phép
+Khi tạo agent, hoặc đặt người chủ nhà vào chỗ làm, chỗ làm phải thuộc một máy có `owner_user_id` là người gọi, hoặc
+người gọi là owner của workspace (FR-025 của đặc tả 005; đặc tả 005 làm trước và đã dựng phép kiểm này). Phép
 kiểm nằm ở cổng `placements` (tầng hạ tầng). Tầng nghiệp vụ chỉ nhận về *chỗ đặt không dùng được*, không biết chữ
 *máy* (Hiến pháp III, guard trong `backend/tests/test_constitution_guards.py`).
 

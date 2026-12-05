@@ -111,7 +111,7 @@ workspace này hay gỡ hẳn (FR-006e). Cửa này chỉ cho chủ máy.
 ### Tạo agent và đặt người chủ nhà — thêm phép kiểm chủ máy (FR-006c)
 
 `POST /v1/workspaces/{ws}/mariuses` và `POST /v1/workspaces/{ws}/mariuses/{id}/placement`: chỗ làm phải thuộc một máy
-có `owner_user_id` là người gọi. Không thì trả đúng lỗi *chỗ đặt không dùng được* đang có (`PlacementNotReady`), để
+có `owner_user_id` là người gọi, hoặc người gọi là owner của workspace (FR-025 của đặc tả 005). Không thì trả đúng lỗi *chỗ đặt không dùng được* đang có (`PlacementNotReady`), để
 không lộ máy ấy là của ai.
 
 ### Tạo workspace — thêm máy của chủ vào (FR-006b)
