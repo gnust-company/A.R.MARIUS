@@ -238,10 +238,10 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
 - **FR-006b**: Người dùng vào thêm một workspace sau khi máy đã nối thì máy PHẢI có runtime ở workspace mới mà
   **không phải nối lại máy**. Người dùng rời một workspace, hay bị gỡ khỏi đó, thì runtime của máy ở workspace ấy
   PHẢI thôi nhận việc, và giấy tờ của máy KHÔNG ĐƯỢC mở được cửa nào của workspace ấy nữa.
-- **FR-006c**: Runtime trên máy của một người PHẢI **mặc định là riêng của người ấy**: chỉ chủ máy đặt được agent
-  lên đó, kể cả chủ hay quản trị của workspace cũng không. Lý do của Multica, và cũng là của Armarius: máy là máy của
-  người ta, và một lượt chạy trên đó dùng chính máy và chính tài khoản agent CLI của họ. Mở runtime cho người khác
-  dùng là quyết định của chủ máy; cách mở để dành cho đặc tả khác.
+- **FR-006c**: Runtime trên máy của một người PHẢI **thuộc về người ấy**: chỉ **chủ máy** và các **owner của
+  workspace** đặt được agent lên đó, theo FR-025 của đặc tả 005 (người chủ chốt 2026-12-05, lệch Multica có chủ ý).
+  Lý do: máy là máy của người ta, và một lượt chạy trên đó dùng chính máy và chính tài khoản agent CLI của họ. Runtime
+  không chia sẻ được cho thành viên khác (FR-026 của đặc tả 005).
 - **FR-006d**: Một máy phục vụ nhiều workspace KHÔNG ĐƯỢC làm rò gì giữa các workspace ấy (Hiến pháp I). Thành viên
   của workspace này KHÔNG ĐƯỢC biết máy còn phục vụ workspace nào khác. Lượt chạy của workspace này KHÔNG ĐƯỢC thấy
   thư mục làm việc, phiên hay dữ liệu của lượt chạy thuộc workspace khác trên cùng máy.

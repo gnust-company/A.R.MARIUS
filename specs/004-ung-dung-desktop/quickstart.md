@@ -26,7 +26,7 @@ chạy `gemini` hay `codex` ở đây). Build pass hay test đơn vị pass **kh
 | D3 | Mở từ menu | Gỡ `~/.local/bin` khỏi PATH của phiên desktop, mở app từ menu ứng dụng | `claude_code` vẫn hiện trên màn Máy | FR-015, SC-006 |
 | D4 | Chạy một lượt thật | Tạo agent trên runtime của máy này, giao một đầu việc nhỏ | Lượt chạy xong, có hiện vật, y như daemon cài bằng tay | US1 kịch bản 4 |
 | D5 | Hai workspace | Tạo workspace thứ hai bằng cùng tài khoản khi app đang chạy | Không nối lại máy, trong 1 phút workspace mới có runtime của máy. Màn Máy của mỗi workspace không lộ workspace kia | FR-006a, FR-006b, FR-006d, SC-007 |
-| D6 | Chủ máy mới đặt được | Gọi API tạo agent bằng JWT của một tài khoản khác lên id chỗ làm của máy này | Bị từ chối như chỗ đặt không dùng được, không lộ chủ máy | FR-006c, SC-007 |
+| D6 | Chủ máy và owner mới đặt được | Gọi API tạo agent bằng JWT của một member khác lên id chỗ làm của máy này; rồi bằng JWT của owner workspace | Member bị từ chối như chỗ đặt không dùng được, không lộ chủ máy; owner làm được | FR-006c, SC-007 |
 | D7 | Gỡ khỏi một workspace | Gỡ máy khỏi workspace thứ hai, giữ ở workspace đầu | Runtime ở workspace hai đóng, agent ở đó thành *chưa có chỗ làm*; workspace một vẫn chạy | FR-006e |
 | D8 | Daemon bị giết | `kill -9` pid daemon của app, có app mở; rồi lặp lại khi app đã thoát | Cả hai lần máy trở lại trực tuyến dưới 1 phút | US2, FR-011, FR-013, SC-002 |
 | D9 | Daemon hỏng liên tục | Làm hỏng file cấu hình daemon của app rồi giết daemon | App thử theo bậc thang rồi dừng, hiện lý do kèm log cuối | FR-013 |

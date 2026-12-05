@@ -197,7 +197,7 @@ người làm; gỡ thành viên và dọn. Ước lượng 40–50 task.
 | Sót một phép so sánh chủ trong khoảng 95 chỗ gọi | rò dữ liệu giữa workspace (Điều I) | bài quét mọi cửa tự động; guard cấm `owner_user_id` ở `presentation/` |
 | Migration gán sai người duyệt hay chủ agent trên dữ liệu thật | thư đi nhầm, người dùng mất quyền | chạy trên bản sao dữ liệu máy dev (M17) trước; đợt 1 chỉ thêm, không xoá |
 | Luồng sự kiện mở trước khi bị gỡ vẫn nghe | người đã đi vẫn thấy thay đổi | `membership.revoked` + luồng tự đóng (R9); kịch bản M13 |
-| Đặc tả 004 viết *chỉ chủ máy* đặt agent | lệch luật khi quay lại 004 | sửa FR-006c và T008 của 004 theo FR-025 của đặc tả này trước khi làm 004 |
+| Đặc tả 004 viết *chỉ chủ máy* đặt agent | lệch luật khi quay lại 004 | đã sửa FR-006c và T008 của 004 theo FR-025 ngay trong PR docs này (T059) |
 | Agent cũ lấy `access = workspace` | khác mặc định cho agent mới | cố ý: không ai mất việc đang làm; chủ agent tự thu hẹp được |
 
 ---
