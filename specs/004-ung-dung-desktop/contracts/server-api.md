@@ -28,6 +28,7 @@ Vào:
 - `machine_id` có giá trị nhưng không phải máy của người gọi, hoặc không tồn tại → **404**, như máy không tồn tại
   (Hiến pháp I).
 - `machine_id` null → tạo máy mới, thêm `machine_workspaces` cho mọi workspace người gọi sở hữu.
+- App nhận 404 cho một `machine_id` nó từng giữ (máy đã bị gỡ hẳn) thì gọi lại với `machine_id` null (FR-007a).
 
 Ra **201** (máy mới) hoặc **200** (cấp lại):
 ```json

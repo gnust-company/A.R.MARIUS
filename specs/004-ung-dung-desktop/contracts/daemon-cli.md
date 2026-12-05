@@ -33,6 +33,7 @@ In một đối tượng JSON lên stdout rồi thoát 0, kể cả khi daemon k
   "symlink_capable": true,
   "token_expires_at": "…",
   "token_renew_error": "",
+  "token_rejected": false,
   "workplaces": [ { "id": "…", "workspace_id": "…", "cli_kind": "claude_code", "ready": true, "not_ready_reason": null } ],
   "clis": [ { "kind": "claude_code", "version": "2.1.322", "path": "…", "problem": "" } ]
 }
@@ -43,7 +44,7 @@ cùng một dạng.
 
 ## `state.json` — thêm trường
 
-`running_runs`, `symlink_capable`, `token_expires_at`, `token_renew_error` (data-model). Mỗi phần tử `workplaces`
+`running_runs`, `symlink_capable`, `token_expires_at`, `token_renew_error`, `token_rejected` (data-model). Mỗi phần tử `workplaces`
 thêm `workspace_id`. Trường `workspace_id` ở gốc thôi được ghi.
 
 ## Tin `workplaces.resync`
