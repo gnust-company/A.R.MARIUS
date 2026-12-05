@@ -6,6 +6,12 @@ Mọi cửa dưới đây dùng JWT của người dùng. **Người ngoài work
 agent hay lượt chạy trong đường dẫn (Hiến pháp I, R2). Thành viên thiếu vai nhận **403**:
 `{ "code": "role_required", "params": { "at_least": "coordinator" } }`.
 
+**Luật chọn 404 hay 403** cho một thành viên:
+- Thứ họ **không được thấy** thì trả **404**, như với người ngoài, để không lộ nó tồn tại: thư mà họ không nằm trong
+  nhóm nhận (FR-031), cuộc chat Trưởng dự án khi họ không là người duyệt hay chủ Trưởng dự án (FR-040).
+- Thứ họ **thấy được mà không được làm** thì trả **403** kèm mã: thiếu vai (`role_required`), agent không mở cho họ
+  (`agent_not_runnable`), đổi quyền agent không phải của mình (`role_required`).
+
 ---
 
 ## Mới
@@ -51,7 +57,7 @@ agent hay lượt chạy trong đường dẫn (Hiến pháp I, R2). Thành viê
 |---|---|
 | `GET /v1/workspaces` | mọi workspace người gọi là thành viên; thêm `my_role`, `owner_names` |
 | `PATCH /v1/workspaces/{ws}` | vai tối thiểu coordinator |
-| `DELETE /v1/workspaces/{ws}` | chỉ owner; luật *workspace cuối cùng* tính theo thành viên (R11) |
+| `DELETE /v1/workspaces/{ws}` | chỉ owner; luật *workspace cuối cùng* tính theo thành viên (R11); phát `membership.revoked` tới **mọi** thành viên khác để luồng sự kiện của họ đóng và giao diện đưa họ về danh sách workspace (Edge Cases) |
 | `GET /v1/workspaces/{ws}/mariuses` | thêm `owner_user_id`, `access`, `can_run`, `suspended` cho mỗi agent |
 | `GET /v1/workspaces/{ws}/workplaces` (ô chọn runtime) | chỉ chỗ làm người gọi dùng được (FR-025, FR-027); thêm `machine_owner_name`, `on_someone_elses_machine` |
 | Tạo agent, đặt người chủ nhà | chỗ đặt phải dùng được theo FR-025, không thì lỗi *chỗ đặt không dùng được* đang có |

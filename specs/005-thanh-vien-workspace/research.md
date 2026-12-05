@@ -54,6 +54,9 @@ Không còn mục nào chờ chốt.
   về workspace cần đọc cơ sở dữ liệu theo từng loại; làm trong middleware là giấu logic ấy khỏi người đọc router.
 - *403 cho người ngoài*: lộ sự tồn tại của tài nguyên (Hiến pháp I).
 
+**Bổ sung sau `/speckit-analyze`**: với thành viên, thứ họ không được thấy (thư ngoài nhóm nhận, chat Trưởng dự án không
+dành cho họ) cũng trả 404; thứ họ thấy mà không được làm trả 403 kèm mã. Luật ghi ở đầu contracts/server-api.md.
+
 ---
 
 ## R3 — Lời mời không cần email
