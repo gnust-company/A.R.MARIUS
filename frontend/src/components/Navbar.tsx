@@ -122,6 +122,8 @@ function WorkspaceIdentity({ collapsed }: { collapsed: boolean }) {
 }
 
 export default function Navbar() {
+  // The role held in the workspace open now (spec 005 FR-051).
+  const myRole = useAppStore((s) => s.workspaces.find((w) => w.id === s.activeWorkspaceId)?.myRole);
   const { t } = useTranslation();
   const location = useLocation();
   const { workspaceId } = useParams();
@@ -291,7 +293,9 @@ export default function Navbar() {
               <>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12px] font-semibold">{currentUser?.name || 'Patron'}</span>
-                  <span className="block truncate text-[10px] text-sidebar-nav">{t('nav.patronRole')}</span>
+                  <span className="block truncate text-[10px] text-sidebar-nav">
+                    {myRole ? t(`roles.${myRole}`) : t('nav.patronRole')}
+                  </span>
                 </span>
                 <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
               </>

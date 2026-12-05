@@ -1,16 +1,19 @@
 import { Suspense, useEffect, useState } from 'react';
-import { Outlet, Navigate, useParams } from 'react-router';
+import { Outlet, Navigate, useNavigate, useParams } from 'react-router';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import CommandPalette from './CommandPalette';
 import MobileNav from './MobileNav';
 import Navbar from './Navbar';
 import TopBar from './TopBar';
 import { useAppStore } from '@/store/appStore';
 import { useDocumentTitle } from '@/hooks/use-document-title';
-import { useInboxCount } from '@/hooks/use-inbox-count';
+import { onPatronEvent, useInboxCount } from '@/hooks/use-inbox-count';
 import { useWorkspaceEvents } from '@/hooks/use-workspace-events';
 import { cn } from '@/lib/utils';
 import { useViewport } from '@/hooks/use-viewport';
 import { notifyLoadFailed } from '@/lib/notify';
+import { ApiError } from '@/lib/errors';
 
 export default function Layout() {
   // The URL is the source of truth for which workspace is open. Everything below the
@@ -22,6 +25,9 @@ export default function Layout() {
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const setActiveWorkspace = useAppStore((s) => s.setActiveWorkspace);
   const hydrateWorkspace = useAppStore((s) => s.hydrateWorkspace);
+  const refreshWorkspaces = useAppStore((s) => s.refreshWorkspaces);
+  const navigate = useNavigate();
+  const { t } = useTranslation();
 
   // Sync the active workspace to the URL and load its slice (agents/projects/SKILLS).
   // This is what makes a hard refresh on e.g. /w/<id>/skills keep the skills — boot only
@@ -29,8 +35,45 @@ export default function Layout() {
   useEffect(() => {
     if (!workspaceId) return;
     if (workspaceId !== activeWorkspaceId) setActiveWorkspace(workspaceId);
-    void hydrateWorkspace(workspaceId).catch(notifyLoadFailed);
+    void hydrateWorkspace(workspaceId).catch((e) => {
+      // *Not found* on a workspace this person had a moment ago means they lost it: removed, or
+      // the workspace was deleted. Take them back to their list and say so (spec 005 Edge Cases).
+      if (e instanceof ApiError && e.status === 404) void lostWorkspace(workspaceId);
+      else notifyLoadFailed(e);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lostWorkspace reads the latest store
   }, [workspaceId, activeWorkspaceId, setActiveWorkspace, hydrateWorkspace]);
+
+  // Removed while looking at the workspace: the server says so on the person's own channel, since
+  // the workspace's channel closes on them at the same moment (spec 005 FR-015, R9).
+  //
+  // The event is a reason to re-read, never the verdict (contracts/push-events.md, principle 1):
+  // the channel replays its recent past to a stream that reconnects, so a `membership.revoked`
+  // from before someone was invited back arrives again later. Only the server's list says
+  // whether this person is still in the workspace.
+  async function lostWorkspace(id: string) {
+    const name = useAppStore.getState().workspaces.find((w) => w.id === id)?.name ?? '';
+    try {
+      await refreshWorkspaces();
+    } catch {
+      return; // could not ask — leave the person where they are rather than guess
+    }
+    if (useAppStore.getState().workspaces.some((w) => w.id === id)) return;
+    toast.info(t('members.removedNotice', { name }), { id: `removed-${id}` });
+    navigate('/workspaces', { replace: true });
+  }
+
+  useEffect(
+    () =>
+      onPatronEvent((event) => {
+        if (event.type !== 'membership.revoked') return;
+        const lost = String(event.data.workspace_id ?? '');
+        if (lost && lost === workspaceId) void lostWorkspace(lost);
+        else void refreshWorkspaces().catch(() => {});
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lostWorkspace reads the latest store
+    [workspaceId, refreshWorkspaces],
+  );
 
   // Subscribe to this workspace's control-plane SSE.
   useWorkspaceEvents(workspaceId ?? null);

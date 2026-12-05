@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { can, type WorkspaceAction } from './permissions'
+import { can, mayChangeRole, rolesOffered, type WorkspaceAction } from './permissions'
 
 // Copied by hand from FR-010 of specs/005-thanh-vien-workspace/spec.md, on purpose: a test that
 // imported the table it checks would stay green when a cell was wrong.
@@ -27,5 +27,22 @@ describe('FR-010 on the interface side', () => {
   it('lets nobody do anything before the role has loaded', () => {
     expect(can(undefined, 'work')).toBe(false)
     expect(can(null, 'work')).toBe(false)
+  })
+})
+
+describe('who may move whom', () => {
+  it('lets a coordinator move people between coordinator and member only', () => {
+    expect(rolesOffered('coordinator', 'member')).toEqual(['coordinator', 'member'])
+    expect(mayChangeRole('coordinator', 'owner')).toBe(false)
+    expect(mayChangeRole('coordinator', 'member', 'owner')).toBe(false)
+  })
+
+  it('lets an owner give and take the owner role', () => {
+    expect(rolesOffered('owner', 'member')).toEqual(['owner', 'coordinator', 'member'])
+    expect(mayChangeRole('owner', 'owner', 'member')).toBe(true)
+  })
+
+  it('lets a member move nobody', () => {
+    expect(rolesOffered('member', 'member')).toEqual([])
   })
 })

@@ -20,6 +20,24 @@ import { subscribeInboxEvents } from '@/lib/sse'
 import { lettersOf } from '@/lib/workspaceScope'
 import { useAppStore } from '@/store/appStore'
 
+/** Something said on the person's own channel, for whoever else under `Layout` cares — today the
+ *  membership watch (spec 005): `membership.revoked` arrives here, keyed by person, because a
+ *  person who lost a workspace can no longer be reached on that workspace's channel. */
+export interface PatronEvent {
+  type: string
+  data: Record<string, unknown>
+}
+
+const patronListeners = new Set<(event: PatronEvent) => void>()
+
+/** Listen on the person's channel over the one connection this hook holds. Returns its unsubscribe. */
+export function onPatronEvent(listener: (event: PatronEvent) => void): () => void {
+  patronListeners.add(listener)
+  return () => {
+    patronListeners.delete(listener)
+  }
+}
+
 /** Coalescing window, in ms. Resolving a letter lands its own event next to whatever caused it. */
 const REFRESH_DEBOUNCE_MS = 300
 
@@ -52,7 +70,8 @@ export function useInboxCount(workspaceId: string | null | undefined): void {
 
     void read()
 
-    const unsubscribe = subscribeInboxEvents(() => {
+    const unsubscribe = subscribeInboxEvents((event) => {
+      for (const listener of patronListeners) listener(event)
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => void read(), REFRESH_DEBOUNCE_MS)
     })

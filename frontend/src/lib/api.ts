@@ -445,6 +445,22 @@ export async function listMembers(workspaceId: string): Promise<MemberDTO[]> {
   return get<MemberDTO[]>(`/v1/workspaces/${workspaceId}/members`)
 }
 
+export async function changeMemberRole(
+  workspaceId: string,
+  userId: string,
+  role: WorkspaceRole,
+): Promise<MemberDTO> {
+  return patch<MemberDTO>(`/v1/workspaces/${workspaceId}/members/${userId}`, { role })
+}
+
+export async function removeMember(workspaceId: string, userId: string): Promise<void> {
+  return del(`/v1/workspaces/${workspaceId}/members/${userId}`)
+}
+
+export async function leaveWorkspace(workspaceId: string): Promise<void> {
+  return post(`/v1/workspaces/${workspaceId}/leave`, {})
+}
+
 export type InvitableRole = Exclude<WorkspaceRole, 'owner'>
 
 export interface InvitationDTO {
