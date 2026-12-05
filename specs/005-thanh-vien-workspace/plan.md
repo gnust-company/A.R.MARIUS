@@ -187,7 +187,8 @@ một chỗ thay vì rải trong router.
 7. **Migration đợt 2**, tài liệu, quickstart M1–M17 trên stack thật.
 
 Chia PR theo quy ước (khoảng 5 task có nghĩa mỗi PR): nền; lời mời và vai; Hộp thư; quyền agent và máy; chat và ghi
-người làm; gỡ thành viên và dọn. Ước lượng 40–50 task.
+người làm; gỡ thành viên và dọn. [tasks.md](tasks.md) có 60 task (ước lượng ban đầu 40–50; phần thêm là các task kiểm trên
+stack thật cho từng story).
 
 ---
 

@@ -3,8 +3,8 @@
 **Đặc tả**: [spec.md](spec.md) · **Plan**: [plan.md](plan.md)
 
 Mọi kịch bản chạy trên **service thật**: stack `armarius-preview` dựng từ nhánh đang kiểm, Playwright lái giao diện,
-daemon thật với `claude` (không chạy `gemini`, `codex`). Bốn tài khoản thử tạo trong lúc kiểm và ghi vào file seed của
-dự án, không nhắc mật khẩu trong báo cáo:
+daemon thật với `claude` (không chạy `gemini`, `codex`). Bốn tài khoản thử đăng ký trên stack trong lúc kiểm, email và
+mật khẩu lấy từ `backend/tests/support/people.py` (T001), không nhắc mật khẩu trong báo cáo:
 - **A**: owner;
 - **K**: coordinator;
 - **B**: member, có máy riêng;
