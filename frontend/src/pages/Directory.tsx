@@ -124,7 +124,11 @@ function AgentCard({ agent, people }: { agent: Marius; people: PeopleIndex }) {
         {ownerLabel && (
           <p className="mt-1 truncate font-body text-[12px] text-ink-muted" data-testid="agent-card-owner">
             {t('agentDetail.access.owner', { name: ownerLabel })} · {t(`agentDetail.access.level.${agent.access ?? 'private'}`)}
-            {agent.canRun === false && <span className="text-warning"> · {t('directory.notOpenToYou')}</span>}
+            {agent.suspended ? (
+              <span className="text-warning"> · {t('directory.suspended')}</span>
+            ) : (
+              agent.canRun === false && <span className="text-warning"> · {t('directory.notOpenToYou')}</span>
+            )}
           </p>
         )}
 

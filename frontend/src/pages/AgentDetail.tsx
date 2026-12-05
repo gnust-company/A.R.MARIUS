@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
 import type { AgentStatus, PlacementOption } from '@/store/appStore';
-import { listMariusRuns, listRunEvents, type RunDTO, type RunEventDTO } from '@/lib/api';
+import { listMariusRuns, listRunEvents, type RunDTO, type RunEventDTO, takeOverAgent } from '@/lib/api';
 import Modal from '@/components/Modal';
 import StatusChip from '@/components/StatusChip';
 import AgentAvatar from '@/components/AgentAvatar';
@@ -269,6 +269,23 @@ export default function AgentDetail() {
   const viewerId = useAppStore((s) => s.currentUser?.id);
   const viewerRole = useAppStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.myRole);
   const mayEdit = viewerRole === 'owner' || Boolean(agent?.ownerUserId && agent.ownerUserId === viewerId);
+  // Its owner left: an owner of the workspace may take it over, and it runs again (FR-016).
+  const refreshAgents = useAppStore((s) => s.refreshMariuses);
+  const [takingOver, setTakingOver] = useState(false);
+  const [takeOverError, setTakeOverError] = useState<string | null>(null);
+  const takeOver = async () => {
+    if (!agent || !workspaceId) return;
+    setTakingOver(true);
+    setTakeOverError(null);
+    try {
+      await takeOverAgent(workspaceId, agent.id);
+      await refreshAgents(workspaceId);
+    } catch (e) {
+      setTakeOverError(errorText(e, t));
+    } finally {
+      setTakingOver(false);
+    }
+  };
 
   // The Overview says what this agent holds, and tasks are loaded per project.
   useHydrateWorkspaceTasks();
@@ -558,6 +575,24 @@ export default function AgentDetail() {
               {status === 'offline' ? t('agentDetail.offlineReasonTitle') : t('agentDetail.offlineReason.label')}
             </p>
             <p className="mt-1 pl-6 font-body text-body-sm text-ink-light">{offlineNote}</p>
+            {agent?.suspended && viewerRole === 'owner' && workspaceId && (
+              <div className="mt-2.5 pl-6">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={takingOver}
+                  data-testid="agent-take-over"
+                  onClick={() => void takeOver()}
+                >
+                  {t('agentDetail.takeOver')}
+                </button>
+                {takeOverError && (
+                  <span role="alert" className="ml-3 font-body text-[13px] text-danger">
+                    {takeOverError}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
       </section>

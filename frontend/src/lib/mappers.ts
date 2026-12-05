@@ -248,7 +248,8 @@ export function mariusToVM(dto: MariusDTO): Marius {
     adapterType: dto.adapter_type,
     runtimeOptions: dto.runtime_options ?? {},
     runtime: dto.runtime ?? undefined,
-    offlineReason: dto.offline_reason ?? undefined,
+    // An agent whose owner left is offline for that reason above any other (spec 005 FR-016).
+    offlineReason: dto.suspended ? 'owner_left' : (dto.offline_reason ?? undefined),
     lastSeen: dto.last_seen_at ?? undefined,
     ownerUserId: dto.owner_user_id ?? undefined,
     access: dto.access ?? 'workspace',

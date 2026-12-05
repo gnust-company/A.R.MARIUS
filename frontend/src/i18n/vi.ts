@@ -583,6 +583,7 @@ export const vi = {
     retry: 'Thử lại',
   },
   directory: {
+    suspended: 'Tạm ngừng — chủ đã rời',
     notOpenToYou: 'Chưa mở cho bạn',
     hostBanner: {
       title: 'Workspace chưa có người chủ nhà',
@@ -1208,6 +1209,7 @@ export const vi = {
     errorBoundaryHint: 'Trang này vừa bị lỗi bất thường. Tải lại để thử tiếp.',
   },
   agentDetail: {
+    takeOver: 'Nhận lại agent này',
     tab: {
       overview: 'Tổng quan',
       activity: 'Hoạt động',
@@ -1352,6 +1354,7 @@ export const vi = {
       machine: 'Máy',
     },
     offlineReason: {
+      owner_left: 'Chủ của agent đã rời workspace, nên agent tạm ngừng. Owner nhận lại thì agent chạy tiếp, giữ nguyên chỉ dẫn và skill.',
       label: 'Runtime',
       not_placed: 'Agent chưa được chọn runtime.',
       machine_unreachable: 'Máy giữ runtime này đã ngừng báo nhịp — nhiều khả năng máy đang tắt hoặc mất mạng.',
@@ -1653,6 +1656,7 @@ export const vi = {
     criteria_not_scored: 'Chưa chấm đạt hết bộ tiêu chí công nhận nên chưa ký được — còn: {{unmet}}.',
     rejection_needs_reason: 'Từ chối công nhận thì phải nêu lý do — thợ cần biết sửa gì.',
     already_answered: 'Đã có người khác trong nhóm trả lời thư này rồi.',
+    agent_has_an_owner: 'Agent này vẫn còn chủ, không có gì để nhận lại.',
     leader_chat_not_found: 'Chat với Trưởng dự án chỉ dành cho người duyệt dự án và chủ của Trưởng dự án.',
     agent_not_runnable: 'Agent {{agent}} chưa mở cho bạn. Chủ agent quyết ai được dùng nó.',
     agent_owner_only: 'Chỉ chủ agent mới đổi được ai dùng agent này.',
