@@ -13,6 +13,8 @@
 // Leader replies), offline disabling, and the proposed-task
 // approval queue. The widget shell (floating bubble + large panel) lives in
 // LeaderChatWidget; this component is just the panel contents.
+import { chatErrorText, speakerName } from '@/components/chat/speakers';
+import { useAppStore } from '@/store/appStore';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -34,6 +36,8 @@ import { errorText } from '@/lib/errors';
 interface ChatMessage {
   role: 'patron' | 'leader' | 'system';
   text: string;
+  /** A person's line: who said it, already worded ("You", a name). */
+  author?: string;
   /** True while this leader message is still being streamed (assistant.delta). */
   streaming?: boolean;
 }
@@ -68,6 +72,7 @@ function systemText(
 function toMessages(
   transcript: api.LeaderChatTurn[] | undefined,
   t: TFunction,
+  me?: string,
 ): ChatMessage[] {
   return (transcript ?? []).map((turn) => {
     // Neither the patron nor the Leader said this — the platform did. Folding it into the
@@ -78,6 +83,7 @@ function toMessages(
     return {
       role: turn.role === 'patron' ? ('patron' as const) : ('leader' as const),
       text: turn.text,
+      author: turn.role === 'patron' ? speakerName(turn, me, t) : undefined,
     };
   });
 }
@@ -90,6 +96,7 @@ export default function LeaderChatPanel({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const me = useAppStore((st) => st.currentUser?.id);
 
   const [chat, setChat] = useState<api.LeaderChatDTO | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -122,7 +129,7 @@ export default function LeaderChatPanel({
         const dto = await api.getLeaderChat(projectId);
         if (!alive) return;
         setChat(dto);
-        setMessages(toMessages(dto.transcript, t));
+        setMessages(toMessages(dto.transcript, t, me));
         setState(chatStateOf(dto.state));
         await refreshProposed();
       } catch (e) {
@@ -133,7 +140,7 @@ export default function LeaderChatPanel({
     return () => {
       alive = false;
     };
-  }, [projectId, refreshProposed, t]);
+  }, [projectId, refreshProposed, t, me]);
 
   // Live stream: the Leader's reply arrives as assistant.delta; chat.state marks
   // the turn. Streaming deltas are folded into a trailing partial leader message
@@ -182,7 +189,7 @@ export default function LeaderChatPanel({
             .getLeaderChat(projectId)
             .then((dto) => {
               setChat(dto);
-              setMessages(toMessages(dto.transcript, t)); // canonical — drops any un-finalized partial
+              setMessages(toMessages(dto.transcript, t, me)); // canonical — drops any un-finalized partial
             })
             .catch(() => {});
         }
@@ -194,32 +201,32 @@ export default function LeaderChatPanel({
       }
     });
     return disconnect;
-  }, [projectId, refreshProposed, t]);
+  }, [projectId, refreshProposed, t, me]);
 
   const sendMessage = useCallback(
     async (raw: string) => {
       const message = raw.trim();
       if (!message || projectId == null) return;
       setError(null);
-      setMessages((m) => [...m, { role: 'patron', text: message }]);
+      setMessages((m) => [...m, { role: 'patron', text: message, author: t('inbox.you') }]);
       setState('thinking');
       try {
         const dto = await api.sendLeaderChatMessage(projectId, message);
         setChat(dto);
       } catch (e) {
         // Rejected (offline / turn in flight) → resync from the server, surface the detail.
-        setError(errorText(e, t));
+        setError(chatErrorText(e, t, 'leader'));
         try {
           const dto = await api.getLeaderChat(projectId);
           setChat(dto);
-          setMessages(toMessages(dto.transcript, t));
+          setMessages(toMessages(dto.transcript, t, me));
           setState(chatStateOf(dto.state));
         } catch {
           setState('idle');
         }
       }
     },
-    [projectId, t],
+    [projectId, t, me],
   );
 
   // assistant-ui runtime: our messages are the source of truth; the runtime only
@@ -236,6 +243,7 @@ export default function LeaderChatPanel({
             ? ('system' as const)
             : ('assistant' as const),
       content: m.text,
+      metadata: { custom: { author: m.author ?? '' } },
     }),
     onNew: async (message: AppendMessage) => {
       const text = message.content

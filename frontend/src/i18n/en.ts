@@ -959,6 +959,7 @@ export const en = {
     },
   },
   agentChat: {
+    turnHeldBy: 'The agent is answering {{name}}. You can write once that answer is done.',
     title: 'Talk to {{name}}',
     online: 'Online',
     offline: 'Offline',
@@ -974,6 +975,7 @@ export const en = {
     send: 'Send',
   },
   leaderChat: {
+    turnHeldBy: 'The Leader is answering {{name}}. You can write once that answer is done.',
     title: 'Chat with Leader',
     subtitle: 'Talk to the project Leader about anything — and have it create tasks.',
     backToBoard: 'Board',
@@ -1651,6 +1653,7 @@ export const en = {
     criteria_not_scored: 'Not every acceptance criterion has passed, so this cannot be signed yet — still open: {{unmet}}.',
     rejection_needs_reason: 'A rejection must say why — the worker needs to know what to fix.',
     already_answered: 'Someone else in the group has already answered this.',
+    leader_chat_not_found: 'Chat with the Leader is for the project’s patron and the Leader’s owner.',
     agent_not_runnable: 'Agent {{agent}} is not open to you. Its owner decides who may use it.',
     agent_owner_only: 'Only the agent’s owner changes who may use it.',
     unknown_agent_access: 'There is no access level "{{access}}". Choose only me, the whole workspace, or a few people.',

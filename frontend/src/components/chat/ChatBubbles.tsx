@@ -3,6 +3,7 @@
 // cannot drift into looking like two products.
 import {
   MessagePrimitive,
+  useMessage,
   type TextMessagePartComponent,
 } from '@assistant-ui/react';
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown';
@@ -54,8 +55,16 @@ const MarkdownText: TextMessagePartComponent = () => (
 // Patron (user) bubble — right-aligned, sapphire-soft (the patron's colour in the design). Plain text (patron's own words,
 // no markdown rendering).
 export function PatronBubble() {
+  // Who said it (spec 005 FR-040): several people share these chats, so a person's bubble is
+  // named. Carried on the message's metadata by each panel's converter.
+  const author = useMessage((m) => (m.metadata?.custom as { author?: string } | undefined)?.author ?? '');
   return (
-    <MessageRow className="flex justify-end">
+    <MessageRow className="flex flex-col items-end gap-1">
+      {author && (
+        <span className="font-body text-[11px] text-ink-muted" data-testid="chat-speaker">
+          {author}
+        </span>
+      )}
       <div className="max-w-[85%] rounded-[13px] rounded-tr-[4px] border border-sapphire/30 bg-sapphire-soft px-4 py-2.5 text-ink font-body text-[14px] leading-[1.7] whitespace-pre-wrap break-words">
         <MessagePrimitive.Parts />
       </div>
