@@ -961,6 +961,7 @@ export const vi = {
     },
   },
   agentChat: {
+    turnHeldBy: 'Đang chờ agent trả lời {{name}}. Bạn nhắn được khi câu trả lời xong.',
     title: 'Trò chuyện với {{name}}',
     online: 'Trực tuyến',
     offline: 'Ngoại tuyến',
@@ -976,6 +977,7 @@ export const vi = {
     send: 'Gửi',
   },
   leaderChat: {
+    turnHeldBy: 'Đang chờ Trưởng dự án trả lời {{name}}. Bạn nhắn được khi câu trả lời xong.',
     title: 'Chat với Leader',
     subtitle: 'Trò chuyện với Leader của dự án về mọi thứ — và nhờ nó tạo nhiệm vụ.',
     backToBoard: 'Bảng',
@@ -1651,6 +1653,7 @@ export const vi = {
     criteria_not_scored: 'Chưa chấm đạt hết bộ tiêu chí công nhận nên chưa ký được — còn: {{unmet}}.',
     rejection_needs_reason: 'Từ chối công nhận thì phải nêu lý do — thợ cần biết sửa gì.',
     already_answered: 'Đã có người khác trong nhóm trả lời thư này rồi.',
+    leader_chat_not_found: 'Chat với Trưởng dự án chỉ dành cho người duyệt dự án và chủ của Trưởng dự án.',
     agent_not_runnable: 'Agent {{agent}} chưa mở cho bạn. Chủ agent quyết ai được dùng nó.',
     agent_owner_only: 'Chỉ chủ agent mới đổi được ai dùng agent này.',
     unknown_agent_access: 'Mức quyền "{{access}}" không có. Chọn chỉ mình tôi, cả workspace hoặc vài người.',

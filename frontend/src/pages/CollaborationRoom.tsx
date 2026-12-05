@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type ReactNode } from 'react';
+import { useState, useRef, useEffect, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -31,7 +31,10 @@ import {
   listTaskApprovals,
   signTaskApproval,
   type ApprovalDTO,
+  listMembers,
+  type MemberDTO,
 } from '@/lib/api';
+import { nameOf, peopleIndex } from '@/lib/people';
 import {
   useAppStore,
   type Priority,
@@ -124,6 +127,19 @@ export default function CollaborationRoom() {
   const mariuses = useAppStore((s) => s.mariuses);
   const projects = useAppStore((s) => s.projects);
   const currentUser = useAppStore((s) => s.currentUser);
+  // The people of this workspace, for naming who wrote each comment (spec 005 R10).
+  const [members, setMembers] = useState<MemberDTO[]>([]);
+  const people = useMemo(() => peopleIndex(members), [members]);
+  useEffect(() => {
+    if (!workspaceId) return;
+    let alive = true;
+    listMembers(workspaceId)
+      .then((rows) => alive && setMembers(rows))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [workspaceId]);
   const updateTask = useAppStore((s) => s.updateTask);
   const editTask = useAppStore((s) => s.editTask);
   const addComment = useAppStore((s) => s.addComment);
@@ -745,17 +761,30 @@ export default function CollaborationRoom() {
             ) : (
               comments.map((comment) => {
                 const author = mariuses.find((m) => m.id === comment.authorId);
+                // A person's comment carries their name and role in the workspace (spec 005
+                // FR-051); somebody who has left reads as a former member, never as an id.
+                const person = author ? undefined : members.find((m) => m.user_id === comment.authorId);
+                const personName =
+                  comment.authorId === currentUser?.id
+                    ? t('inbox.you')
+                    : nameOf(people, comment.authorId, t('people.departed'));
                 return (
                   <TaskComment
                     key={comment.id}
                     // An agent's comment arrives without a name of its own; falling straight
                     // back to "Patron" put the patron's name on every agent's words.
                     authorName={
-                      comment.authorName ??
-                      (author ? author.displayName || author.name : t('collaborationRoom.patron'))
+                      author
+                        ? author.displayName || author.name
+                        : comment.authorId === 'user-patron'
+                          ? (comment.authorName ?? t('collaborationRoom.patron'))
+                          : personName
                     }
                     authorId={comment.authorId}
-                    authorRole={author?.role || t('collaborationRoom.patron')}
+                    authorRole={
+                      author?.role ||
+                      (person ? t(`roles.${person.role}`) : t('collaborationRoom.patron'))
+                    }
                     content={comment.content}
                     timestamp={comment.timestamp}
                   />

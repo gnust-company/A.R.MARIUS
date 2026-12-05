@@ -10,6 +10,9 @@
 // agent can be written to at all comes from the page, which keeps it current off the workspace
 // channel: read once on open, a box would stay locked for an agent that came online a minute
 // later, until somebody reloaded the page.
+import type { TFunction } from 'i18next';
+import { chatErrorText, speakerName } from '@/components/chat/speakers';
+import { useAppStore } from '@/store/appStore';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from '@assistant-ui/react';
@@ -25,6 +28,8 @@ export const AGENT_CHAT_INPUT_ID = 'agent-chat-input';
 interface ChatMessage {
   role: 'patron' | 'agent';
   text: string;
+  /** A person's line: who said it, already worded ("You", a name). */
+  author?: string;
   /** True while this reply is still arriving. */
   streaming?: boolean;
 }
@@ -35,10 +40,15 @@ function chatStateOf(raw: unknown): ChatState {
   return (raw as ChatState | null | undefined) ?? 'idle';
 }
 
-function toMessages(transcript: api.AgentChatTurn[] | undefined): ChatMessage[] {
+function toMessages(
+  transcript: api.AgentChatTurn[] | undefined,
+  t: TFunction,
+  me?: string,
+): ChatMessage[] {
   return (transcript ?? []).map((turn) => ({
     role: turn.role === 'patron' ? ('patron' as const) : ('agent' as const),
     text: turn.text,
+    author: turn.role === 'patron' ? speakerName(turn, me, t) : undefined,
   }));
 }
 
@@ -59,6 +69,7 @@ export default function AgentChatPanel({
   offlineNote?: string;
 }) {
   const { t } = useTranslation();
+  const me = useAppStore((st) => st.currentUser?.id);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [state, setState] = useState<ChatState>('idle');
   const [input, setInput] = useState('');
@@ -71,9 +82,9 @@ export default function AgentChatPanel({
 
   const reread = useCallback(async () => {
     const dto = await api.getAgentChat(workspaceId, mariusId);
-    setMessages(toMessages(dto.transcript));
+    setMessages(toMessages(dto.transcript, t, me));
     setState(chatStateOf(dto.state));
-  }, [workspaceId, mariusId]);
+  }, [workspaceId, mariusId, t, me]);
 
   useEffect(() => {
     let alive = true;
@@ -120,12 +131,12 @@ export default function AgentChatPanel({
       const message = raw.trim();
       if (!message) return;
       setError(null);
-      setMessages((m) => [...m, { role: 'patron', text: message }]);
+      setMessages((m) => [...m, { role: 'patron', text: message, author: t('inbox.you') }]);
       setState('thinking');
       try {
         await api.sendAgentChatMessage(workspaceId, mariusId, message);
       } catch (e) {
-        setError(errorText(e, t));
+        setError(chatErrorText(e, t, 'agent'));
         try {
           await reread();
         } catch {
@@ -141,6 +152,7 @@ export default function AgentChatPanel({
     isRunning: state === 'thinking',
     convertMessage: (m: ChatMessage) => ({
       role: m.role === 'patron' ? ('user' as const) : ('assistant' as const),
+      metadata: { custom: { author: m.author ?? '' } },
       content: m.text,
     }),
     onNew: async (message) => {

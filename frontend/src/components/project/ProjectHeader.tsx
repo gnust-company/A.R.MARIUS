@@ -143,6 +143,9 @@ export default function ProjectHeader({
   const leaderSeat = seats.find((s) => s.role === 'leader');
   const leader = leaderSeat?.mariusId ? mariuses.find((m) => m.id === leaderSeat.mariusId) : undefined;
   const leaderName = leader ? leader.displayName || leader.name : null;
+  // The Leader talks with the project's patron and with its own owner (spec 005 FR-040).
+  // Anyone else has no chat here — the server answers them 404 — so no bubble either.
+  const mayTalkToLeader = isPatron || Boolean(leader?.ownerUserId && leader.ownerUserId === currentUserId);
   const seatsTotal = project.seats ? seats.length : project.seatsTotal ?? 0;
   const seatsFilled = project.seats ? seats.filter((s) => s.mariusId).length : project.seatsFilled ?? 0;
 
@@ -167,10 +170,12 @@ export default function ProjectHeader({
         subtitle={project.objective || project.description || undefined}
         actions={
           <>
-            <button type="button" onClick={() => setChatOpen(true)} className="btn btn-secondary">
-              <MessageCircle className="w-4 h-4" />
-              {leaderName ? t('projectView.chatWith', { name: leaderName }) : t('leaderChat.title')}
-            </button>
+            {mayTalkToLeader && (
+              <button type="button" onClick={() => setChatOpen(true)} className="btn btn-secondary">
+                <MessageCircle className="w-4 h-4" />
+                {leaderName ? t('projectView.chatWith', { name: leaderName }) : t('leaderChat.title')}
+              </button>
+            )}
             {actions}
           </>
         }
@@ -306,7 +311,9 @@ export default function ProjectHeader({
       </div>
 
       {/* Floating Leader-chat bubble (project-only, bottom-right) — the header button opens it too. */}
-      <LeaderChatWidget projectId={project.id} open={chatOpen} onOpenChange={setChatOpen} />
+      {mayTalkToLeader && (
+        <LeaderChatWidget projectId={project.id} open={chatOpen} onOpenChange={setChatOpen} />
+      )}
     </div>
   );
 }

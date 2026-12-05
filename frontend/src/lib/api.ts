@@ -1164,13 +1164,18 @@ export interface LeaderChatTurn {
   /** `system` turns only: what fills the cause's placeholders. */
   params?: Record<string, string> | null
   ts?: string | null
+  /** A person's turn: who said it (spec 005 FR-040). Absent on turns written before. */
+  author_user_id?: string | null
+  author_name?: string | null
 }
 
-/** The patron's direct conversation with one agent (FR-007p). */
+/** The direct conversation with one agent (FR-007p), shared by everyone who may run it. */
 export interface AgentChatTurn {
   role: 'patron' | 'agent' | string
   text: string
   ts?: string
+  author_user_id?: string | null
+  author_name?: string | null
 }
 
 export interface AgentChatDTO {
