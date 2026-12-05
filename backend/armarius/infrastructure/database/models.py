@@ -216,6 +216,10 @@ class MariusModel(Base):
     skill_ids: Mapped[list] = mapped_column(JSON, default=list)
     # Per-skill install state (post-invite loop #74): slug → pending|installed|failed.
     owner_user_id: Mapped[str | None] = mapped_column(String(200))
+    # Who may run it (spec 005 FR-021): private / workspace / selected.
+    access: Mapped[str] = mapped_column(String(16), default="private", server_default="workspace")
+    # Its owner left (FR-016); nobody runs it until an owner takes it over.
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Liveness bookkeeping (LLD §10) — driven by LivenessEngine via liveness_fsm.
     liveness: Mapped[str] = mapped_column(String(20), default="offline")
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -226,6 +230,19 @@ class MariusModel(Base):
     turn_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MariusAccessGrantModel(Base):
+    """One person a `selected` agent is open to (spec 005 FR-021)."""
+
+    __tablename__ = "marius_access_grants"
+
+    marius_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("mariuses.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("users.id"), primary_key=True, index=True
+    )
 
 
 class TaskModel(Base):

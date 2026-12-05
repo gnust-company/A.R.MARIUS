@@ -7,11 +7,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 
-from armarius.domain.entities.marius import Marius
+from armarius.domain.entities.marius import AgentAccess, Marius
 from armarius.domain.entities.membership import Action, WorkspaceRole
 from armarius.domain.entities.placement import PlacementOption
 from armarius.infrastructure.daemon.workplaces import LinkedMachine
 from armarius.infrastructure.events.workspace_trace import (
+    announce_access_changed,
     announce_member_changed,
     announce_membership_revoked,
 )
@@ -20,6 +21,7 @@ from armarius.presentation.api.auth import CurrentUser
 from armarius.presentation.container import Container
 from armarius.presentation.deps import ContainerDep
 from armarius.presentation.schemas import (
+    AgentAccessIn,
     AgentChatOut,
     AgentChatSendIn,
     AgentRuntimeOut,
@@ -45,7 +47,7 @@ from armarius.presentation.schemas import (
     WorkplaceChoiceOut,
     WorkspaceOut,
 )
-from armarius.shared.errors import CodedError, Conflict, NotFound
+from armarius.shared.errors import BadRequest, CodedError, Conflict, NotFound
 
 router = APIRouter(prefix="/v1", tags=["workspaces"])
 
@@ -280,7 +282,9 @@ def _option_out(option: PlacementOption) -> PlacementOptionOut:
     )
 
 
-async def _as_shown(container: Container, mariuses: Sequence[Marius]) -> list[MariusOut]:
+async def _as_shown(
+    container: Container, mariuses: Sequence[Marius], viewer: str | None
+) -> list[MariusOut]:
     """Render agents for the screen: why each has nowhere to work (FR-006c), and where it
     works when it does (FR-007o).
 
@@ -293,10 +297,14 @@ async def _as_shown(container: Container, mariuses: Sequence[Marius]) -> list[Ma
     reasons = await container.mariuses.offline_reasons(ids)
     where = await container.daemon_workplaces.where_agents_work(ids)
     busy = await container.mariuses.mid_run(ids)
+    open_to_viewer, granted = await container.mariuses.access_view(viewer, mariuses)
     return [
         MariusOut.model_validate(m).model_copy(
             update={
                 "running": m.id in busy,
+                "can_run": m.id in open_to_viewer,
+                "suspended": m.suspended_at is not None,
+                "granted_user_ids": sorted(granted.get(m.id, set())),
                 "offline_reason": reasons.get(m.id),
                 "runtime": (
                     AgentRuntimeOut(
@@ -402,7 +410,7 @@ async def create_marius(
         # and between them they are the whole of what this event has ever meant.
         {"marius_id": str(marius.id), "status": "created"},
     )
-    rendered = (await _as_shown(container, [marius]))[0]
+    rendered = (await _as_shown(container, [marius], str(user.id)))[0]
     return MariusCreatedOut.model_validate(rendered.model_dump())
 
 
@@ -412,7 +420,7 @@ async def list_directory(
 ) -> list[MariusOut]:
     await _require_owned_workspace(container, user, workspace_id)
     items = await container.mariuses.list_directory(workspace_id)
-    return await _as_shown(container, items)
+    return await _as_shown(container, items, str(user.id))
 
 
 @router.get(
@@ -449,10 +457,12 @@ async def update_marius(
     container: ContainerDep,
     user: CurrentUser,
 ) -> MariusOut:
-    await _require_owned_workspace(container, user, workspace_id)
+    role = await require_member(container, user, workspace_id)
     existing = await container.mariuses.get(marius_id)
     if existing is None or existing.workspace_id != workspace_id:
         raise NotFound("agent_not_found")
+    # Its owner, or a workspace owner (spec 005 FR-022).
+    await container.mariuses.may_edit(marius_id, str(user.id), role)
     skill_ids, skills = await _without_builtins(
         container, workspace_id, body.skill_ids, body.skills
     )
@@ -470,7 +480,39 @@ async def update_marius(
         # works (Điều III).
         placement_options=body.runtime_options,
     )
-    return (await _as_shown(container, [marius]))[0]
+    return (await _as_shown(container, [marius], str(user.id)))[0]
+
+
+@router.patch(
+    "/workspaces/{workspace_id}/mariuses/{marius_id}/access",
+    response_model=MariusOut,
+)
+async def set_agent_access(
+    workspace_id: UUID,
+    marius_id: UUID,
+    body: AgentAccessIn,
+    container: ContainerDep,
+    user: CurrentUser,
+) -> MariusOut:
+    """Who may run this agent (spec 005 FR-021, FR-022). The agent's owner only — a workspace
+    owner gets 403 too. Everybody in the workspace hears `marius.access_changed`, so each
+    person's pickers re-read what they may run."""
+    await require_member(container, user, workspace_id)
+    existing = await container.mariuses.get(marius_id)
+    if existing is None or existing.workspace_id != workspace_id:
+        raise NotFound("agent_not_found")
+    try:
+        access = AgentAccess(body.access)
+    except ValueError as exc:
+        raise BadRequest("unknown_agent_access", access=body.access) from exc
+    marius = await container.mariuses.set_access(
+        marius_id,
+        by_user_id=str(user.id),
+        access=access,
+        user_ids=[str(u) for u in body.user_ids],
+    )
+    await announce_access_changed(container.control_bus, workspace_id, marius_id)
+    return (await _as_shown(container, [marius], str(user.id)))[0]
 
 
 @router.get(
@@ -519,7 +561,7 @@ async def designate_workspace_agent(
         "workspace_agent.designated",
         {"marius_id": str(marius_id)},
     )
-    return (await _as_shown(container, [marius]))[0]
+    return (await _as_shown(container, [marius], str(user.id)))[0]
 
 
 @router.post(
@@ -565,7 +607,7 @@ async def place_host(
         raise Conflict(
             "agent_already_placed", cli_kind=where.cli_kind, machine_name=where.machine_name
         ) from refused
-    return (await _as_shown(container, [marius]))[0]
+    return (await _as_shown(container, [marius], str(user.id)))[0]
 
 
 @router.post(
@@ -587,10 +629,11 @@ async def install_skills(
     agent installs it on its next run and confirms out of band via
     ``POST /agent/skills/{slug}/installed``.
     """
-    await _require_owned_workspace(container, user, workspace_id)
+    role = await require_member(container, user, workspace_id)
     marius = await container.mariuses.get(marius_id)
     if marius is None or marius.workspace_id != workspace_id:
         raise NotFound("agent_not_found")
+    await container.mariuses.may_edit(marius_id, str(user.id), role)
 
     # Merge requested skill_ids into the existing links (de-dup, preserve order). Built-ins
     # come out of both halves: they are on every run already, and an agent's own list holds
@@ -639,10 +682,11 @@ async def delete_marius(
 ) -> None:
     """Remove an agent from the directory. The Workspace Agent can be removed too —
     doing so just vacates its host seat (#50)."""
-    await _require_owned_workspace(container, user, workspace_id)
+    role = await require_member(container, user, workspace_id)
     marius = await container.mariuses.get(marius_id)
     if marius is None or marius.workspace_id != workspace_id:
         raise NotFound("agent_not_found")
+    await container.mariuses.may_edit(marius_id, str(user.id), role)
     await container.mariuses.delete(marius_id)
     await container.control_bus.publish(
         f"ws:{workspace_id}",
@@ -678,6 +722,7 @@ async def get_agent_chat(
     """The patron's direct conversation with this agent (FR-007p). Reading it creates
     nothing: an agent nobody has written to has an empty transcript, not a row."""
     await _owned_agent(container, user, workspace_id, marius_id)
+    await container.agent_chat.require_runnable(marius_id, str(user.id))
     return _chat_out(marius_id, await container.agent_chat.view(marius_id))
 
 
@@ -696,6 +741,7 @@ async def send_agent_chat(
     streams on ``.../chat/stream`` and lands in the transcript when the turn ends. 409 when
     the agent cannot be reached or is still answering."""
     await _owned_agent(container, user, workspace_id, marius_id)
+    await container.agent_chat.require_runnable(marius_id, str(user.id))
     return _chat_out(marius_id, await container.agent_chat.send(marius_id, body.message))
 
 

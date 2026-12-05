@@ -337,6 +337,13 @@ class PlaceHostIn(BaseModel):
         return trimmed
 
 
+class AgentAccessIn(BaseModel):
+    """`PATCH /v1/workspaces/{ws}/mariuses/{id}/access` — who may run this agent."""
+
+    access: str
+    user_ids: list[UUID] = Field(default_factory=list)
+
+
 class UpdateMariusIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     # `role` is gone from here, and its absence is the point (T172, FR-007l). Vai theo dự án
@@ -430,6 +437,14 @@ class MariusOut(_Out):
     skill_ids: list[str] = Field(default_factory=list)
     adapter_type: str
     liveness: str
+    # Who it belongs to and who may run it (spec 005 FR-020 → FR-023). `can_run` is about the
+    # person asking: every picker shows only agents where it is true, while the directory
+    # still lists them all for the owners to manage.
+    owner_user_id: str | None = None
+    access: str = "private"
+    granted_user_ids: list[str] = Field(default_factory=list)
+    can_run: bool = False
+    suspended: bool = False
     # Why this agent has nowhere to work, when it has nowhere to work (FR-006c). A code,
     # never a sentence — two audiences read this in two languages and only the screen knows
     # which one it is talking to (Constitution VI + VII).

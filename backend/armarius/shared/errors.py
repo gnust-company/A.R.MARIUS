@@ -151,6 +151,7 @@ ENGLISH: dict[str, str] = {
     "unknown_project_phase": "Unknown project phase '{phase}'.",
     "unknown_task_status": "Unknown task status '{status}'.",
     "unknown_inbox_status": "Unknown inbox status '{status}'.",
+    "unknown_agent_access": "Unknown access level '{access}': use private, workspace or selected.",
     "project_needs_one_leader_role": (
         "A project needs exactly one leader role, found {found}."
     ),
@@ -263,6 +264,11 @@ ENGLISH: dict[str, str] = {
         "A rejection must say why — the worker needs to know what to fix."
     ),
     "already_answered": "Someone else already answered this.",
+    "agent_owner_only": "Only the agent's owner decides who may use it.",
+    "agent_not_runnable": (
+        "Agent {agent} is not open to the person this would run it for; its owner decides who "
+        "may use it."
+    ),
     "patron_only": "Only the project's patron can change this.",
     # ── the recovery ladder ───────────────────────────────────────────────────
     "not_the_leaders_call": (

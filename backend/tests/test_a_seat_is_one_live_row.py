@@ -103,11 +103,14 @@ async def test_renaming_a_role_does_not_empty_its_seat(uow_factory) -> None:  # 
 
 async def test_the_seat_records_which_patron_put_them_there(uow_factory) -> None:  # noqa: ANN001
     """FR-034 vẫn đứng: đây là thứ quyết ai phải ký cho sản phẩm của agent này."""
+    from tests.support.people import a_member
+
     projects, project, agent = await _world(uow_factory)
+    patron = await a_member(uow_factory, project.workspace_id)
     seat = await projects.grant_seat(
-        project.id, "leader", agent.id, system=True, granted_by_user_id="patron-1"
+        project.id, "leader", agent.id, system=True, granted_by_user_id=patron
     )
-    assert seat.granted_by_user_id == "patron-1"
+    assert seat.granted_by_user_id == patron
     assert seat.role_key == "leader"
 
 

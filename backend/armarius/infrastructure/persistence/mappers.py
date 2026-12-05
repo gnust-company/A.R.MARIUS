@@ -20,7 +20,7 @@ from armarius.domain.entities.leader_chat import (
     ChatState,
     ProjectLeaderConversation,
 )
-from armarius.domain.entities.marius import Liveness, Marius
+from armarius.domain.entities.marius import AgentAccess, Liveness, Marius
 from armarius.domain.entities.onboarding import OnboardingSession, OnboardingStatus
 from armarius.domain.entities.orchestration_sweep import OrchestrationSweep
 from armarius.domain.entities.plan import Plan, PlanItem, PlanStatus
@@ -154,6 +154,8 @@ def marius_to_entity(m: MariusModel) -> Marius:
         adapter_config=dict(m.adapter_config or {}),
         placement_options=dict(m.runtime_options or {}),
         owner_user_id=m.owner_user_id,
+        access=AgentAccess(m.access or "private"),
+        suspended_at=as_utc(m.suspended_at),
         liveness=Liveness(m.liveness),
         # The four the liveness rules do arithmetic on, read back through `as_utc`. The
         # column is declared with a timezone, which PostgreSQL honours and SQLite does not,

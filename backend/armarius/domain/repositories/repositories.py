@@ -800,6 +800,17 @@ class PlacementRepository(ABC):
         """
 
 
+class MariusGrantRepository(ABC):
+    """The people a `selected` agent is open to (spec 005 FR-021)."""
+
+    @abstractmethod
+    async def of(self, marius_ids: Sequence[UUID]) -> dict[UUID, set[str]]:
+        """Per agent, the user ids it was granted to — one query for a whole page."""
+
+    @abstractmethod
+    async def replace(self, marius_id: UUID, user_ids: Sequence[str]) -> None: ...
+
+
 class MembershipRepository(ABC):
     """The people of each workspace and their roles (spec 005 FR-001)."""
 

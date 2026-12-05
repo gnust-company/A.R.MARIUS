@@ -152,3 +152,17 @@ async def announce_patron_changed(
     payload = {"project_id": str(project_id), "patron_user_id": patron_user_id}
     await bus.publish(project_topic(project_id), EVENT_PATRON_CHANGED, payload)
     await bus.publish(f"ws:{workspace_id}", EVENT_PATRON_CHANGED, payload)
+
+
+#: Who may run an agent changed (spec 005 FR-021): its access level or list, its owner, or
+#: whether it is suspended. Every screen re-reads the agent list, so each person's `can_run`
+#: is right again without a reload.
+EVENT_ACCESS_CHANGED = "marius.access_changed"
+
+
+async def announce_access_changed(
+    bus: TopicEventBus | None, workspace_id: UUID, marius_id: UUID
+) -> None:
+    if bus is None:
+        return
+    await bus.publish(f"ws:{workspace_id}", EVENT_ACCESS_CHANGED, {"marius_id": str(marius_id)})

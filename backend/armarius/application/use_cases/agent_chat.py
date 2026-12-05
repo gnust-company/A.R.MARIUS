@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from armarius.application.ports.adapter import AdapterRegistry, ExecContext, MariusAdapter
+from armarius.application.use_cases.access import require_runnable
 from armarius.application.use_cases.liveness import LivenessEngine
 from armarius.application.use_cases.run_reply import SAID, said_in
 from armarius.application.use_cases.types import UowFactory
@@ -94,6 +95,12 @@ class AgentChatService:
         # restart loses this turn's live typing and nothing else — the reply is rebuilt from
         # the record when the run ends.
         self._watching: dict[UUID, UUID] = {}
+
+    # ── who may chat (spec 005 FR-021) ───────────────────────────────────────────
+    async def require_runnable(self, marius_id: UUID, user_id: str | None) -> None:
+        """Chatting to an agent is running it: refused unless it is open to `user_id`."""
+        async with self._uow() as uow:
+            await require_runnable(uow, user_id, marius_id)
 
     # ── reads ────────────────────────────────────────────────────────────────────
     async def view(self, marius_id: UUID) -> AgentChatView:

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from armarius.application.use_cases.types import UowFactory
-from armarius.domain.entities.marius import Marius, NameTaken
+from armarius.domain.entities.marius import AgentAccess, Marius, NameTaken
 from armarius.domain.entities.placement import PLACEMENT_CARRIES_NOTHING
 from armarius.shared.clock import utcnow
 from armarius.shared.errors import BadRequest, NotFound
@@ -62,6 +62,7 @@ class AgentService:
         instructions: str = "",
         system_instructions: str = "",
         owner_user_id: str | None = None,
+        access: AgentAccess = AgentAccess.PRIVATE,
     ) -> Marius:
         """Make an agent that has **nowhere to work yet** — the one exception to FR-007f.
 
@@ -110,6 +111,7 @@ class AgentService:
                     instructions=instructions,
                     system_instructions=system_instructions,
                     owner_user_id=owner_user_id,
+                    access=access,
                     created_at=now,
                     updated_at=now,
                 )

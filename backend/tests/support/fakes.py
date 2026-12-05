@@ -70,6 +70,18 @@ class _Store:
     skills: dict[UUID, Skill] = field(default_factory=dict)
     wakeups: dict[UUID, WakeupRequest] = field(default_factory=dict)
     memberships: dict[tuple[UUID, UUID], Membership] = field(default_factory=dict)
+    marius_grants: dict[UUID, set[str]] = field(default_factory=dict)
+
+
+class _FakeMariusGrantRepo:
+    def __init__(self, store: _Store) -> None:
+        self._s = store
+
+    async def of(self, marius_ids):  # noqa: ANN001, ANN201
+        return {i: set(self._s.marius_grants.get(i, set())) for i in marius_ids}
+
+    async def replace(self, marius_id, user_ids) -> None:  # noqa: ANN001
+        self._s.marius_grants[marius_id] = {str(u) for u in user_ids}
 
 
 class _FakeMembershipRepo:
@@ -829,6 +841,7 @@ class FakeUnitOfWork(UnitOfWork):
         s = self._store
         self.workspaces = _FakeWorkspaceRepo(s)  # type: ignore[assignment]
         self.memberships = _FakeMembershipRepo(s)  # type: ignore[assignment]
+        self.marius_grants = _FakeMariusGrantRepo(s)  # type: ignore[assignment]
         self.onboardings = _FakeOnboardingRepo(s)  # type: ignore[assignment]
         self.projects = _FakeProjectRepo(s)  # type: ignore[assignment]
         self.tasks = _FakeTaskRepo(s)  # type: ignore[assignment]

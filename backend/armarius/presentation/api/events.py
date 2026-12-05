@@ -209,6 +209,7 @@ async def agent_chat_stream(
     marius = await container.mariuses.get(marius_id)
     if marius is None or marius.workspace_id != workspace_id:
         raise NotFound("agent_not_found")
+    await container.agent_chat.require_runnable(marius_id, str(user.id))
     return await _stream(
         container, request, f"agent-chat:{marius_id}", member=(user.id, workspace_id)
     )

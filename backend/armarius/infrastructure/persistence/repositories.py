@@ -886,6 +886,8 @@ class SqlMariusRepository(MariusRepository):
                 runtime_options=dict(marius.placement_options),
                 skill_ids=[str(x) for x in marius.skill_ids],
                 owner_user_id=marius.owner_user_id,
+                access=str(marius.access),
+                suspended_at=marius.suspended_at,
                 liveness=str(marius.liveness),
                 last_seen_at=marius.last_seen_at,
                 probe_attempts=marius.probe_attempts,
@@ -945,6 +947,8 @@ class SqlMariusRepository(MariusRepository):
         m.adapter_config = dict(marius.adapter_config)
         m.runtime_options = dict(marius.placement_options)
         m.owner_user_id = marius.owner_user_id
+        m.access = str(marius.access)
+        m.suspended_at = marius.suspended_at
         m.liveness = str(marius.liveness)
         m.last_seen_at = marius.last_seen_at
         m.probe_attempts = marius.probe_attempts

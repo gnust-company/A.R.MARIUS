@@ -13,9 +13,11 @@ from armarius.domain.entities.invitation import Invitation, InvitationStatus
 from armarius.domain.entities.membership import Membership, WorkspaceRole
 from armarius.domain.repositories.repositories import (
     InvitationRepository,
+    MariusGrantRepository,
     MembershipRepository,
 )
 from armarius.infrastructure.database.models import (
+    MariusAccessGrantModel,
     WorkspaceInvitationModel,
     WorkspaceMemberModel,
 )
@@ -252,3 +254,31 @@ class SqlInvitationRepository(InvitationRepository):
         )
         await self._s.flush()
         return invitation
+
+
+class SqlMariusGrantRepository(MariusGrantRepository):
+    def __init__(self, session: AsyncSession) -> None:
+        self._s = session
+
+    async def of(self, marius_ids: Sequence[UUID]) -> dict[UUID, set[str]]:
+        found: dict[UUID, set[str]] = {i: set() for i in marius_ids}
+        if not marius_ids:
+            return found
+        rows = (
+            await self._s.execute(
+                select(MariusAccessGrantModel).where(
+                    MariusAccessGrantModel.marius_id.in_(list(marius_ids))
+                )
+            )
+        ).scalars()
+        for row in rows:
+            found.setdefault(row.marius_id, set()).add(str(row.user_id))
+        return found
+
+    async def replace(self, marius_id: UUID, user_ids: Sequence[str]) -> None:
+        await self._s.execute(
+            delete(MariusAccessGrantModel).where(MariusAccessGrantModel.marius_id == marius_id)
+        )
+        for user_id in dict.fromkeys(user_ids):
+            self._s.add(MariusAccessGrantModel(marius_id=marius_id, user_id=UUID(str(user_id))))
+        await self._s.flush()

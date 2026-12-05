@@ -12,6 +12,7 @@ from armarius.infrastructure.daemon.queue_view import SqlQueueView
 from armarius.infrastructure.database.engine import get_sessionmaker
 from armarius.infrastructure.persistence.membership_repositories import (
     SqlInvitationRepository,
+    SqlMariusGrantRepository,
     SqlMembershipRepository,
 )
 from armarius.infrastructure.persistence.repositories import (
@@ -82,6 +83,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.orchestration_sweeps = SqlOrchestrationSweepRepository(s)
         self.users = SqlUserRepository(s)
         self.memberships = SqlMembershipRepository(s)
+        self.marius_grants = SqlMariusGrantRepository(s)
         self.invitations = SqlInvitationRepository(s)
         self.skills = SqlSkillRepository(s)
         return self

@@ -77,7 +77,9 @@ async def create_task(
         definition_of_done=body.definition_of_done,
         assigned_marius_id=body.assigned_marius_id,
         plan_item_id=body.plan_item_id,
-        created_by_user_id=body.created_by_user_id,
+        # From the session, never the body (spec 005 FR-050): whose rights name the assignee
+        # is decided by who is signed in, not by what the request says about itself.
+        created_by_user_id=str(user.id),
     )
     return await task_out(container, task)
 
@@ -301,7 +303,8 @@ async def post_comment(
         task_id=task_id,
         body=body.body,
         author_kind=AuthorKind(body.author_kind),
-        author_user_id=body.author_user_id,
+        # From the session (spec 005 FR-050): a mention runs the agent with this person's rights.
+        author_user_id=str(user.id),
         extra_mentions=body.extra_mentions,
     )
     return CommentOut.model_validate(comment)
