@@ -22,7 +22,7 @@ thành viên, và gom ba chuỗi suy luận *ai nhận thư* về một hàm.
 | Thứ đang có | Việc phải làm |
 |---|---|
 | `workspaces.owner_user_id` + 9 phép so sánh, khoảng 95 chỗ gọi, 8 router | Bảng `workspace_members`; một hàm `require_member` trả 404 / 403 `role_required`; bài quét mọi cửa (R1, R2) |
-| Không có lời mời; không gửi được email | Bảng `workspace_invitations`; link chép tay; lời mời theo email hiện trong app (R3) |
+| Không có lời mời; không gửi được email; không xác minh email | Bảng `workspace_invitations`; link chép tay; nhận cần cả link lẫn email trùng; trong app chỉ báo có lời mời (R3) |
 | `inbox_items.recipient_user_id` một người; ba chuỗi suy luận người nhận; `not_the_signing_patron` | Bảng `inbox_recipients`; `recipients_for`; `projects.patron_user_id`; ai trong nhóm cũng ký được (R4, R5) |
 | `mariuses.owner_user_id` có mà không đọc | Chủ + `access` + `marius_access_grants`; `can_run` ở năm đường *chạy* và ở việc agent tự khởi xướng (R6) |
 | `machines.owner_user_id` có mà không đọc | Kiểm ở cổng chỗ đặt: chủ máy hoặc owner (R7) |
@@ -85,13 +85,14 @@ gì riêng.
 | **I. Đa tenant** | Đây là đặc tả chạm Điều I nhiều nhất từ trước tới nay. Một hàm kiểm duy nhất; người ngoài 404; bài quét mọi cửa (SC-002); guard cấm so `owner_user_id` ở `presentation/`; luồng sự kiện cắt khi bị gỡ (R9). Nhóm nhận thư chỉ gồm thành viên | ĐẠT |
 | **II. Cổng Done** | Đổi *ai* ký nhận, không đổi *điều kiện* ký nhận: vẫn phải có hiện vật | ĐẠT |
 | **III. Trung lập adapter** | `can_run` và `recipients_for` không nhánh theo loại CLI. Luật *máy của ai* ở `infrastructure/daemon/placement.py`; tầng nghiệp vụ chỉ thấy *chỗ đặt không dùng được* | ĐẠT |
-| **IV. Đẩy, không hỏi vòng** | `member.changed`, `membership.revoked`, `invitation.received`, `inbox.changed` theo từng người nhận | ĐẠT |
+| **IV. Đẩy, không hỏi vòng** | `member.changed`, `membership.revoked`, `invitation.received`, `inbox.changed` theo từng người nhận; `project.patron_changed` khi đổi người duyệt; `marius.access_changed` khi đổi quyền, đổi chủ, tạm ngừng agent (vá theo `/speckit-analyze`) | ĐẠT |
 | **V. Chỉ dẫn thuộc về agent** | Không đổi chỉ dẫn. Chủ agent là người, không phải vai trong dự án; không dựng ghế vai trò nào | ĐẠT |
 | **VI. Tiếng Việt cho người dùng** | Hai màn mới, mọi nhãn vai (R12), mọi lỗi mới (`role_required`, `last_owner`, `agent_not_runnable`, `invitation_for_other_email`, `already_answered`) dựng câu qua i18n từ mã | ĐẠT |
 | **VII. Tiếng Anh cho agent** | Dòng *"From <name> (project patron):"* và prompt *the people responsible for this project* bằng tiếng Anh; tên người là chữ người nhập, giữ nguyên. Lỗi gọi ngược của agent là mã tiếng Anh | ĐẠT |
 
 **Kiểm lại sau Phase 1**: vẫn đạt cả bảy. Thiết kế có thêm hai chốt cho Điều I:
-- link mời chỉ nhận được bởi đúng email, và lỗi không nói lời mời dành cho ai;
+- nhận lời mời cần cả token trong link lẫn email trùng, vì email không được xác minh; lỗi không nói lời mời dành cho ai,
+  và khi chưa có link thì app không lộ tên workspace;
 - `MachineOut` và thư không có trường nào lộ người ngoài nhóm.
 
 Phần **Định vị sản phẩm** của Hiến pháp (*"nhiều người ở nhiều team"*) nay mới có code đứng sau.

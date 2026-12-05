@@ -26,10 +26,9 @@ agent hay lượt chạy trong đường dẫn (Hiến pháp I, R2). Thành viê
 | `POST /v1/workspaces/{ws}/invitations` `{ email, role }` | coordinator | trả `{ id, email, role, expires_at, link }`; `link` chỉ trả **lúc tạo hay làm mới**, server không giữ token gốc. Đã là thành viên → 409 `already_member`. Quá trần → 429 |
 | `GET /v1/workspaces/{ws}/invitations` | coordinator | lời mời `pending`, không có link |
 | `DELETE /v1/workspaces/{ws}/invitations/{id}` | coordinator | thu hồi |
-| `GET /v1/invitations` | đã đăng nhập | lời mời còn hạn của **email người gọi**: `[{ id, workspace_name, role, invited_by_name, expires_at }]` |
-| `POST /v1/invitations/{id}/accept` | đã đăng nhập | email người gọi phải trùng → 403 `invitation_for_other_email`; hết hạn hay thu hồi → 410 |
-| `GET /v1/invitations/by-token/{token}` | đã đăng nhập | cho trang `/invite/<token>`: trả như phần tử của `GET /v1/invitations` nếu email trùng, 403 nếu không, 410 nếu hết |
-| `POST /v1/invitations/by-token/{token}/accept` | đã đăng nhập | như `accept` theo id |
+| `GET /v1/invitations` | đã đăng nhập | chỉ `{ pending_count, earliest_expires_at }` cho **email người gọi**; không có tên workspace, người mời, hay id (FR-004) |
+| `GET /v1/invitations/by-token/{token}` | đã đăng nhập | cho trang `/invite/<token>`: `{ workspace_name, role, invited_by_name, expires_at }` nếu email trùng; 403 `invitation_for_other_email` nếu không; 410 `invitation_gone` nếu hết hạn hay thu hồi |
+| `POST /v1/invitations/by-token/{token}/accept` | đã đăng nhập | **cửa nhận duy nhất**: cần token **và** email trùng; lỗi như trên. Không có cửa nhận theo id |
 
 ### Agent
 
@@ -71,5 +70,7 @@ agent hay lượt chạy trong đường dẫn (Hiến pháp I, R2). Thành viê
 |---|---|---|
 | `member.changed` | `ws:{id}` | vào, đổi vai, rời, bị gỡ; lời mời tạo, nhận, thu hồi |
 | `membership.revoked` `{ workspace_id }` | `patron:{user_id}` | người ấy rời hay bị gỡ; luồng `ws:`/`project:`/`task:` của họ tự đóng khi nhận |
-| `invitation.received` | `patron:{user_id}` | có lời mời mới cho email của người ấy |
+| `invitation.received` | `patron:{user_id}` | có lời mời mới cho email của người ấy; không mang tên workspace, chỉ báo để giao diện đọc lại số lời mời |
 | `inbox.changed` | `patron:{user_id}` của **từng** người nhận | như hôm nay, nhân theo nhóm nhận |
+| `project.patron_changed` `{ project_id, patron_user_id }` | `project:{id}` và `ws:{id}` | đổi người duyệt (FR-030), kể cả khi tự chuyển lúc gỡ thành viên (FR-033) |
+| `marius.access_changed` `{ marius_id }` | `ws:{id}` | đổi mức truy cập hay danh sách người được cấp; đổi chủ (nhận lại); tạm ngừng hay bỏ tạm ngừng. Giao diện đọc lại danh sách agent nên `can_run` của từng người tự đúng |

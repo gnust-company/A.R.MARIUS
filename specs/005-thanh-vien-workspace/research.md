@@ -64,21 +64,29 @@ Không còn mục nào chờ chốt.
 - Đường link `/<web_base_url>/invite/<token>`. Gốc địa chỉ dựng giống `_where_to_approve` của luồng nối máy (dùng
   `settings.web_base_url`, không có thì lấy từ Host), để đúng cho cả máy LAN lẫn Tailscale.
 - Server chỉ lưu SHA-256 của token, như token máy.
-- **Lời mời theo email hiện trong app**: `GET /v1/invitations` trả mọi lời mời còn hạn của email người đang đăng nhập.
-  Giao diện hiện chúng ở màn danh sách workspace và ngay sau đăng ký.
-- **Nhận lời mời** đòi email của tài khoản trùng email của lời mời, so chữ thường (FR-004). Sai thì 403
-  `invitation_for_other_email`, không nói lời mời dành cho ai.
+- **Nhận lời mời đòi cả token lẫn email** (FR-004, chốt 2026-12-05 sau `/speckit-analyze`): chỉ có cửa nhận theo token;
+  email của tài khoản phải trùng email của lời mời, so chữ thường. Sai email thì 403 `invitation_for_other_email`, không
+  nói lời mời dành cho ai. Không có cửa nhận theo id.
+- **Báo có lời mời trong app, không lộ gì thêm**: `GET /v1/invitations` chỉ trả **số** lời mời còn hạn của email người
+  đang đăng nhập và hạn gần nhất. Giao diện hiện một câu *bạn có lời mời đang chờ, hãy mở link người mời gửi cho bạn*.
 - **Trần**: mỗi người mời 10 lời mời trong 10 phút, mỗi workspace 50 trong 24 giờ, mỗi email 6 trong 24 giờ (số của
   Multica). Đếm thẳng trên bảng lời mời bằng `created_at`, không cần hạ tầng thêm.
 - Mời lại email đang có lời mời còn hạn thì làm mới hạn và token, trả link mới.
 
-**Lý do**: Armarius không có cách gửi email nào (đã tìm `smtp`, `mail`, `sendgrid`: không có). Lời mời gắn email cộng
-link chép tay là cách duy nhất không cần hạ tầng mới, và vẫn giữ được cam kết *chỉ đúng người nhận được*.
+**Lý do**:
+- Armarius không có cách gửi email nào (đã tìm `smtp`, `mail`, `sendgrid`: không có). Lời mời gắn email cộng link chép
+  tay là cách duy nhất không cần hạ tầng mới.
+- Armarius cũng **không xác minh email**: cột `users.is_verified` có nhưng không chỗ nào đặt nó thành đúng. Nếu chỉ kiểm
+  email trùng, người lạ biết email được mời có thể đăng ký trước bằng email ấy và vào workspace. Token trong link là thứ
+  người lạ không có, nên cam kết *chỉ đúng người nhận được* đứng trên token, còn email là chốt thứ hai.
 
 **Đã bỏ**:
 - *Link chia sẻ ai có cũng vào được* (Multica có thêm loại này): ai cầm link là vào, mà link thì dán nhầm chỗ được. Để
   sau nếu cần.
 - *Thêm SMTP ngay*: là việc riêng (Giả định trong đặc tả).
+- *Nhận theo email trùng, không cần link* (bản đầu của research này): lỗ ở trên. Bỏ sau `/speckit-analyze`.
+- *Nhận xong chờ người mời xác nhận*: chặn được người lạ nhưng thêm một bước chờ cho mọi lời mời đúng. Người chủ chọn
+  cần link.
 
 ---
 
@@ -269,8 +277,13 @@ coordinator là *điều phối viên* sẽ làm người đọc lẫn một ng�
 - Phát `member.changed` trên `ws:{id}` khi có người vào, đổi vai, rời hay bị gỡ, và khi lời mời được tạo, nhận hay thu
   hồi. Trang Thành viên và mọi nút theo vai đọc lại khi nhận tin.
 - Người được mời nhận `invitation.received` trên `patron:{user_id}` nếu đã có tài khoản và đang mở app.
+- Phát `project.patron_changed` trên `project:{id}` và `ws:{id}` khi người duyệt đổi, để dòng *Người duyệt* và quyền chat
+  Trưởng dự án của người khác tự đúng.
+- Phát `marius.access_changed` trên `ws:{id}` khi mức truy cập, chủ, hay trạng thái tạm ngừng của agent đổi. Ô chọn agent
+  của mọi người đọc lại danh sách agent, nên `can_run` mới tới ngay.
 
-**Lý do**: Hiến pháp IV. Một người bị hạ vai phải thấy nút quản lý biến mất mà không phải tải lại trang.
+**Lý do**: Hiến pháp IV. Một người bị hạ vai phải thấy nút quản lý biến mất mà không phải tải lại trang. Một agent vừa
+bị đóng lại cũng phải biến khỏi ô chọn của người khác mà không ai phải tải lại trang.
 
 ---
 

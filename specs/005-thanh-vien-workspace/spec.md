@@ -61,9 +61,10 @@ viết thì giữ lại.
 ### Sáu chỗ lệch Multica có chủ ý
 
 1. **Không cần gửi email để mời.** Armarius tự host và hôm nay không có khả năng gửi email nào. Lời mời là một bản ghi
-   gắn với địa chỉ email: người được mời đăng ký hoặc đăng nhập bằng đúng địa chỉ ấy thì thấy lời mời ngay trong
-   app. Kèm một đường link để người mời tự chép gửi. Multica giấu đường link trong email; Armarius không có email để
-   giấu vào.
+   gắn với địa chỉ email, kèm một đường link để người mời tự chép gửi. Muốn nhận phải có **cả hai**: đường link và một
+   tài khoản đúng địa chỉ email ấy. Armarius không xác minh email khi đăng ký, nên chỉ trùng email thì người lạ đăng ký
+   trước bằng email ấy là vào được; đường link là thứ chứng minh người nhận đúng là người được mời. Multica giấu đường
+   link trong email; Armarius không có email để giấu vào.
 2. **Có khái niệm người duyệt (Patron) của dự án.** Multica không có đối tượng *chờ duyệt*: duyệt là giao issue cho
    một người. Armarius có Hộp thư Patron, ký nhận kết quả, duyệt kế hoạch. Đây là trái tim của sản phẩm, nên phải có
    luật ai nhận và ai trả lời (FR-030 tới FR-034).
@@ -101,6 +102,10 @@ viết thì giữ lại.
   `owner` / `coordinator` / `member` (FR-010).
 - Q: Tên tiếng Việt của ba vai? → A: người chủ đồng ý (2026-12-05, PR #302): **Chủ workspace / Người quản lý /
   Thành viên** (research R12).
+- Q: Nhận lời mời chỉ cần email trùng, hay cần cả đường link? → A: người chủ chọn (2026-12-05, sau `/speckit-analyze`):
+  **cần cả đường link lẫn email trùng**. Lý do: Armarius không xác minh email, nên chỉ kiểm email thì người lạ biết email
+  được mời có thể đăng ký trước và vào workspace. Trong app chỉ báo *có lời mời đang chờ*, không lộ tên workspace hay
+  người mời (FR-004).
 - Q: Ai chat được với một agent **không phải** Trưởng dự án? → A: người chủ đồng ý (2026-12-05, PR #302): những người
   chạy được agent ấy (FR-021), dùng chung một khung có ghi tên người nói (FR-040).
 
@@ -108,23 +113,27 @@ viết thì giữ lại.
 
 ### User Story 1 - Mời một người vào workspace và cùng làm việc (Priority: P1)
 
-Chủ workspace mời một đồng nghiệp bằng địa chỉ email, chọn vai *coordinator* hoặc *member*. Người được mời đăng ký (hoặc
-đăng nhập nếu đã có tài khoản) bằng đúng email ấy, thấy lời mời, bấm nhận, và workspace hiện trong danh sách của họ.
+Chủ workspace mời một đồng nghiệp bằng địa chỉ email, chọn vai *coordinator* hoặc *member*, rồi gửi đường link mời cho
+họ. Người được mời mở link, đăng ký (hoặc đăng nhập nếu đã có tài khoản) bằng đúng email ấy, bấm nhận, và workspace hiện
+trong danh sách của họ.
 Từ đó cả hai cùng thấy dự án, đầu việc, agent, máy của workspace.
 
 **Why this priority**: không có bước này thì mọi phần khác không có ai để áp vào. Đây là lời hứa của Hiến pháp.
 
-**Independent Test**: tạo tài khoản A (chủ), mời email của B làm *member*. B đăng ký bằng email ấy, nhận lời mời, mở
-workspace của A và thấy đúng các dự án của A. Tài khoản C không được mời mở đường dẫn workspace ấy thì nhận *không tìm
+**Independent Test**: tạo tài khoản A (chủ), mời email của B làm *member*. B mở link, đăng ký bằng email ấy, nhận lời
+mời, mở workspace của A và thấy đúng các dự án của A. Một tài khoản đăng ký bằng email của B mà không có link thì không
+nhận được và không biết lời mời đến từ workspace nào. Tài khoản C không được mời mở đường dẫn workspace ấy thì nhận *không tìm
 thấy*.
 
 **Acceptance Scenarios**:
 
 1. **Given** A là owner, **When** A mời `b@…` làm member, **Then** lời mời hiện trong danh sách *đang chờ* của
    workspace, có đường link để chép, hết hạn sau 7 ngày.
-2. **Given** lời mời còn hạn, **When** B đăng ký bằng `b@…`, **Then** ngay sau khi đăng ký B thấy lời mời và nhận được
-   bằng một cú bấm. Nhận xong, workspace của A hiện trong danh sách workspace của B với vai *member*.
-3. **Given** B đã có tài khoản, **When** B đăng nhập, **Then** lời mời còn hạn hiện ra như ở kịch bản 2.
+2. **Given** lời mời còn hạn, **When** B mở link và đăng ký bằng `b@…`, **Then** ngay sau khi đăng ký B quay lại trang
+   lời mời và nhận được bằng một cú bấm. Nhận xong, workspace của A hiện trong danh sách workspace của B với vai *member*.
+3. **Given** B đã có tài khoản, **When** B mở link và đăng nhập, **Then** lời mời hiện ra như ở kịch bản 2. **When** B đăng
+   nhập mà chưa mở link, **Then** app báo B có một lời mời đang chờ và dặn mở link người mời gửi, không nói tên workspace
+   hay người mời.
 4. **Given** đường link mời, **When** một người đăng nhập bằng **email khác** mở link ấy, **Then** họ không vào được và
    được báo lời mời dành cho địa chỉ khác.
 5. **Given** C không phải thành viên, **When** C mở bất cứ đường dẫn nào trong workspace của A, **Then** C nhận *không
@@ -279,9 +288,10 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
   chối, kèm mã lý do.
 - **FR-003**: Owner và coordinator PHẢI mời được người bằng **địa chỉ email**, với vai `coordinator` hoặc `member`. Không ai được
   mời thẳng làm `owner`: người ấy vào trước rồi một owner nâng vai.
-- **FR-004**: Lời mời PHẢI dùng được **không cần gửi email** (lệch Multica có chủ ý, xem Bối cảnh): người có đúng địa chỉ
-  ấy đăng ký hoặc đăng nhập thì thấy lời mời ngay trong app; người mời chép được một đường link để tự gửi. Link chỉ
-  nhận được bởi tài khoản có **đúng địa chỉ email** của lời mời.
+- **FR-004**: Lời mời PHẢI dùng được **không cần gửi email** (lệch Multica có chủ ý, xem Bối cảnh): người mời chép được
+  một đường link để tự gửi. Nhận lời mời PHẢI cần **cả** đường link **lẫn** một tài khoản có **đúng địa chỉ email** của
+  lời mời (chốt 2026-12-05), vì Armarius không xác minh email khi đăng ký. Người có đúng địa chỉ ấy đăng nhập thì app
+  PHẢI báo có lời mời đang chờ và dặn mở link, nhưng KHÔNG ĐƯỢC lộ tên workspace hay người mời khi chưa có link.
 - **FR-005**: Lời mời PHẢI hết hạn sau **7 ngày**, thu hồi được, và mời lại thì làm mới lời mời cũ thay vì tạo lời mời
   thứ hai. Lời mời PHẢI có trần số lần tạo (mỗi người mời, mỗi workspace) để không thành công cụ dò email.
 - **FR-006**: Trang **Thành viên** của workspace PHẢI liệt kê thành viên (tên, email, vai, ngày vào) và lời mời đang chờ;
