@@ -99,6 +99,10 @@ class LivenessEngine:
             marius = await uow.mariuses.get(marius_id)
             if marius is None:
                 raise NotFound("agent_not_found")
+            if marius.suspended_at is not None:
+                # Its owner left (spec 005 FR-016): it is offline until an owner takes it over,
+                # whatever reaches us from it in the meantime.
+                return marius
             was = marius.liveness
             apply_state(marius, on_signal(now))
             marius.updated_at = now
@@ -120,6 +124,35 @@ class LivenessEngine:
             await uow.mariuses.update(marius)
             await uow.commit()
             return marius
+
+    # ── an owner left (spec 005 FR-016, research R9) ────────────────────────────
+    async def suspend(self, marius_ids: Sequence[UUID], now: datetime | None = None) -> None:
+        """Take these agents offline now, the way the clock would: the tasks they hold go
+        down the same road as any agent that vanished (`agent_went_offline`), and the
+        workspace hears it. They stay offline until an owner takes them over."""
+        now = now or self._clock()
+        for marius_id in dict.fromkeys(marius_ids):
+            async with self._uow() as uow:
+                marius = await uow.mariuses.get(marius_id)
+                if marius is None:
+                    continue
+                was = marius.liveness
+                marius.liveness = Liveness.OFFLINE
+                marius.offline_since = marius.offline_since or now
+                marius.next_probe_at = None
+                marius.turn_started_at = None
+                marius.updated_at = now
+                await uow.mariuses.update(marius)
+                await uow.commit()
+            if was is not Liveness.OFFLINE:
+                await self._announce_offline(marius_id, now)
+            elif self._fallout is not None:
+                # Already offline by the clock, but its tasks may still be waiting on it to
+                # come back; now it will not, so they go down the ladder too.
+                try:
+                    await self._fallout.agent_went_offline(marius_id, now=now)
+                except Exception:  # pragma: no cover - logged, never raised
+                    logger.exception("offline fallout failed for marius %s", marius_id)
 
     # ── a change of place (FR-006e) ─────────────────────────────────────────────
     async def placement_changed(
@@ -169,6 +202,9 @@ class LivenessEngine:
             marius = await uow.mariuses.get(marius_id)
             if marius is None:
                 raise NotFound("agent_not_found")
+            if marius.suspended_at is not None:
+                # Nothing to measure: a suspended agent is offline by decision, not by clock.
+                return snapshot_of(marius)
             was = marius.liveness
             decision = plan_tick(snapshot_of(marius), now, self._cfg)
             if decision.action != LivenessAction.PROBE:

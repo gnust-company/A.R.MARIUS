@@ -143,6 +143,27 @@ async def _manage_others_places(c: AsyncClient, p: dict[str, Session], me: Sessi
     )
 
 
+async def _take_over_agents(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
+    """Take over an agent whose owner left (FR-016)."""
+    from uuid import UUID
+
+    from armarius.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
+    from armarius.shared.clock import utcnow
+    from tests.support.agents import invite_agent
+
+    maker = p["B"] if me.person.key != "B" else p["K"]
+    agent = await invite_agent(c, str(_ws(p)), maker.headers, name=f"Bo{me.person.key}")
+    async with SqlAlchemyUnitOfWork() as uow:
+        row = await uow.mariuses.get(UUID(agent["id"]))
+        assert row is not None
+        row.suspended_at = utcnow()
+        await uow.mariuses.update(row)
+        await uow.commit()
+    return await c.post(
+        f"/v1/workspaces/{_ws(p)}/mariuses/{agent['id']}/take-over", headers=me.headers
+    )
+
+
 async def _delete_workspace(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
     # The caller needs somewhere else to land, or the refusal would be *last workspace*.
     await c.post("/v1/workspaces", headers=me.headers, json={"name": "Dự phòng"})
@@ -150,7 +171,6 @@ async def _delete_workspace(c: AsyncClient, p: dict[str, Session], me: Session) 
 
 
 _LATER = {
-    Action.TAKE_OVER_AGENTS: "Phase 9 (T052): nhận lại agent",
 }
 
 _DOORS: dict[Action, Door] = {
@@ -164,6 +184,7 @@ _DOORS: dict[Action, Door] = {
     Action.USE_OWN_PLACES: _use_own_places,
     Action.PLACE_ON_OTHERS_PLACES: _place_on_others_places,
     Action.MANAGE_OTHERS_PLACES: _manage_others_places,
+    Action.TAKE_OVER_AGENTS: _take_over_agents,
 }
 
 

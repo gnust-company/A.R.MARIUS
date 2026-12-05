@@ -70,6 +70,7 @@ _NEEDS_NO_GUARD: dict[tuple[str, str], str] = {
     ("PATCH", "/v1/workspaces/{workspace_id}/mariuses/{marius_id}"): "tầng trên dự án",
     ("DELETE", "/v1/workspaces/{workspace_id}/mariuses/{marius_id}"): "tầng trên dự án",
     ("PATCH", "/v1/workspaces/{workspace_id}/mariuses/{marius_id}/access"): "tầng trên dự án",
+    ("POST", "/v1/workspaces/{workspace_id}/mariuses/{marius_id}/take-over"): "tầng trên dự án",
     ("POST", "/v1/workspaces/{workspace_id}/mariuses/{marius_id}/designate"): "tầng trên dự án",
     ("POST", "/v1/workspaces/{workspace_id}/mariuses/{marius_id}/placement"): "tầng trên dự án",
     (

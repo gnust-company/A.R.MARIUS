@@ -23,6 +23,7 @@ from armarius.domain.entities.placement import (
     PlacementOption,
 )
 from armarius.domain.repositories.repositories import PlacementRepository
+from armarius.infrastructure.daemon.cleanup import forget_claims_of_runs
 from armarius.infrastructure.daemon.models import (
     AgentWorkplaceBindingModel,
     MachineModel,
@@ -110,6 +111,10 @@ class SqlPlacementRepository(PlacementRepository):
             return True
         member = await self._s.get(WorkspaceMemberModel, (row.workspace_id, who))
         return member is not None and member.role == "owner"
+
+    async def let_go_of_runs(self, run_ids: Sequence[UUID]) -> None:
+        # A claim gone is what the next heartbeat reads as *stop this run* (`cancel`).
+        await forget_claims_of_runs(self._s, run_ids)
 
     async def attach(
         self, marius_id: UUID, workspace_id: UUID, placement_id: UUID

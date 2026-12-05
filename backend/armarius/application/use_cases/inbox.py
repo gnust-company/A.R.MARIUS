@@ -307,8 +307,25 @@ class InboxService:
             if changed:
                 await uow.commit()
         for item, before in changed:
-            await self._publish(EVENT_ITEM_PLACED, item, also=before)
+            # Those it was taken from hear it leave — unless they have left the workspace
+            # themselves: a departed person's channel carries nothing of the workspace's.
+            still_here = await self._still_members(item.workspace_id, before)
+            await self._publish(EVENT_ITEM_PLACED, item, also=still_here)
         return len(changed)
+
+    async def _still_members(self, workspace_id: UUID | None, user_ids: Sequence[str]) -> list[str]:
+        if workspace_id is None:
+            return []
+        kept: list[str] = []
+        async with self._uow() as uow:
+            for raw in user_ids:
+                try:
+                    who = UUID(raw)
+                except ValueError:
+                    continue
+                if await uow.memberships.get(workspace_id, who) is not None:
+                    kept.append(raw)
+        return kept
 
     async def void_for_project(self, project_id: UUID) -> int:
         """Retire every letter still waiting on this project. Returns how many.
