@@ -12,8 +12,8 @@ dự án, không nhắc mật khẩu trong báo cáo:
 
 | # | Kịch bản | Kết quả phải thấy | Đặc tả |
 |---|---|---|---|
-| M1 | A mời `b@…` (member); B đăng ký bằng email ấy | lời mời hiện ngay sau đăng ký; nhận xong workspace của A có trong danh sách của B; dưới 3 phút; không email nào được gửi | US1, SC-001 |
-| M2 | C mở link của B | báo lời mời dành cho địa chỉ khác, không lộ email | FR-004 |
+| M1 | A mời `b@…` (member), chép link gửi B; B mở link, đăng ký bằng email ấy | B quay lại trang lời mời, nhận bằng một cú bấm; workspace của A có trong danh sách của B; dưới 3 phút; không email nào được gửi | US1, SC-001 |
+| M2 | C mở link của B; rồi một tài khoản mới đăng ký bằng `b@…` mà **không** có link | C được báo lời mời dành cho địa chỉ khác, không lộ email; tài khoản không có link chỉ thấy *có lời mời đang chờ*, không thấy tên workspace, không nhận được | FR-004 |
 | M3 | Thu hồi; để quá hạn (sửa `expires_at` trên server) | link báo không còn dùng được | FR-005 |
 | M4 | Bài quét mọi cửa bằng JWT của C | 100% cửa trả 401 hoặc 404 | SC-002 |
 | M5 | Ma trận FR-010 với A, K, B | đúng mọi ô; nút ẩn đúng vai | US2, SC-003 |

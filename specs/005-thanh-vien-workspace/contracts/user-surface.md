@@ -21,8 +21,8 @@ Mọi chữ qua i18n Việt/Anh, đủ dấu (Hiến pháp VI). Tên vai theo b�
 
 | Màn | Thay đổi |
 |---|---|
-| Danh sách workspace (`Workspaces.tsx`) | thêm mục *Lời mời cho bạn* (từ `GET /v1/invitations`); mỗi workspace hiện vai của bạn; xoá chỉ hiện cho owner; thôi dùng `'u1'` |
-| Sau đăng ký | có lời mời thì hiện trước bước đầu của onboarding, bỏ qua được |
+| Danh sách workspace (`Workspaces.tsx`) | có lời mời đang chờ thì một dòng *Bạn có N lời mời đang chờ. Mở link người mời gửi cho bạn để nhận.* (từ `GET /v1/invitations`, không có tên workspace); mỗi workspace hiện vai của bạn; xoá chỉ hiện cho owner; thôi dùng `'u1'` |
+| Sau đăng ký | đăng ký từ trang `/invite/:token` thì quay về đúng trang ấy; đăng ký thường mà email có lời mời thì hiện cùng dòng báo như trên, onboarding chạy như cũ |
 | Trang tài khoản | nhãn *Patron* cứng → vai của bạn trong workspace đang mở |
 | Trang agent, tab Thiết lập | khối *Ai được dùng agent này*: ba mức, danh sách người khi chọn *vài người*; chỉ chủ agent sửa được, người khác thấy chỉ đọc. Khi agent tạm ngừng vì chủ đã rời: dải báo + nút *Nhận lại* cho owner |
 | Ô chọn agent (giao việc, xếp ghế, Trưởng dự án) | chỉ agent `can_run` |

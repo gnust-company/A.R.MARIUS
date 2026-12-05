@@ -106,6 +106,7 @@ thư họ thấy trước đó (SC-006).
 ## Thực thể nghiệp vụ
 
 - **`Membership`** (domain): `workspace_id`, `user_id`, `role`. Có `can(action)` theo bảng FR-010, một chỗ duy nhất.
-- **`Invitation`** (domain): trạng thái, `is_live(now)`, `accept(user)` kiểm email.
+- **`Invitation`** (domain): trạng thái, `is_live(now)`, `accept(token, user)` kiểm token khớp `token_hash` **và** email
+  trùng (FR-004).
 - **`recipients_for(project, related_agent)`** (application): người duyệt ∪ chủ agent ∪ các owner, bỏ trùng (R4).
 - **`can_run(user_id, marius)`** (application): R6.
