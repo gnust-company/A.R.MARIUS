@@ -508,6 +508,9 @@ class MachineOut(_Out):
     # Why its daemon is not keeping itself current, as a code the screen words (FR-008n,
     # revised 2026-10-28). Null when nothing is wrong.
     update_problem: str | None = None
+    # Who linked it — whose machine and CLI accounts its agents run on (spec 005 FR-025).
+    owner_user_id: str | None = None
+    owner_name: str = ""
     workplaces: list[MachineWorkplaceOut] = Field(default_factory=list)
 
 
@@ -556,6 +559,10 @@ class WorkplaceChoiceOut(_Out):
     # (FR-007k). Empty is ordinary: a workplace that offered nothing simply shows no
     # settings, and its agents run on whatever the tool defaults to.
     options: list[PlacementOptionOut] = Field(default_factory=list)
+    # Whose machine it is when it is not the viewer's (spec 005 FR-026). Only an owner of the
+    # workspace is ever offered one: the agent will run on that person's machine and CLI account.
+    machine_owner_name: str = ""
+    on_someone_elses_machine: bool = False
 
 
 class MariusCreatedOut(MariusOut):

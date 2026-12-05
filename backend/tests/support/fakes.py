@@ -773,7 +773,9 @@ class _FakePlacementRepo:
     def __init__(self, store: _Store) -> None:
         self._s = store
 
-    async def get(self, workspace_id: UUID, placement_id: UUID) -> Placement | None:
+    async def get(
+        self, workspace_id: UUID, placement_id: UUID, *, for_user_id: object = None
+    ) -> Placement | None:
         found = self._s.placements.get(placement_id)
         if found is None or found.workspace_id != workspace_id:
             return None

@@ -17,7 +17,11 @@ from httpx import AsyncClient
 
 
 async def ready_workplace(
-    ws_id: str | UUID, *, cli_kind: str = "claude_code", machine_name: str = "test-box"
+    ws_id: str | UUID,
+    *,
+    cli_kind: str = "claude_code",
+    machine_name: str = "test-box",
+    owner_user_id: str | UUID | None = None,
 ) -> str:
     """A linked machine with one ready workplace on it, written straight to the database.
 
@@ -43,7 +47,9 @@ async def ready_workplace(
         machine = MachineModel(
             id=uuid4(),
             workspace_id=workspace_id,
-            owner_user_id=UUID(str(workspace.owner_user_id)),
+            # Whose machine it is decides who may put agents on it (spec 005 FR-025): the
+            # person named, or else the workspace's owner.
+            owner_user_id=UUID(str(owner_user_id or workspace.owner_user_id)),
             display_name=machine_name,
             token_hash=f"test-{uuid4().hex}",
             symlink_capable=True,
@@ -65,6 +71,11 @@ async def ready_workplace(
         session.add(workplace)
         await uow.commit()
     return str(workplace.id)
+
+
+async def _who(c: AsyncClient, h: dict) -> str | None:
+    me = await c.get("/auth/me", headers=h)
+    return me.json()["id"] if me.status_code == 200 else None
 
 
 async def invite_agent(
@@ -101,7 +112,10 @@ async def invite_agent(
         "name": name,
         "instructions": instructions,
         "description": description,
-        "workplace_id": workplace_id or await ready_workplace(ws_id),
+        # On a machine of the person making the agent: only they and the workspace's owners
+        # may put agents on it (spec 005 FR-025).
+        "workplace_id": workplace_id
+        or await ready_workplace(ws_id, owner_user_id=await _who(c, h)),
         "is_workspace_agent": is_workspace_agent,
     }
     if skills is not None:

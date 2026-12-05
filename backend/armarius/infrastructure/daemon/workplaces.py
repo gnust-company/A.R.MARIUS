@@ -39,7 +39,11 @@ from armarius.infrastructure.daemon.models import (
 )
 from armarius.infrastructure.daemon.placement import options_of
 from armarius.infrastructure.database.engine import get_sessionmaker
-from armarius.infrastructure.database.models import MariusModel
+from armarius.infrastructure.database.models import (
+    MariusModel,
+    UserModel,
+    WorkspaceMemberModel,
+)
 from armarius.shared.clock import as_utc, utcnow
 from armarius.shared.config import settings
 from armarius.shared.errors import BadRequest
@@ -115,6 +119,10 @@ class OfferedWorkplace:
     # What may be set on an agent put here (FR-007k), read from what the CLI answered when
     # the daemon asked it — never from the kind of CLI it is (FR-017).
     options: tuple[PlacementOption, ...] = ()
+    # Whose machine it is, when it is not the viewer's own (spec 005 FR-026): an owner putting
+    # an agent there runs it on that person's machine and their CLI account, and is told so.
+    machine_owner_name: str = ""
+    on_someone_elses_machine: bool = False
 
 
 @dataclass(frozen=True)
@@ -172,6 +180,9 @@ class LinkedMachine:
     max_concurrent: int = 1
     # Why its daemon is not keeping itself current, as a code (FR-008n, revised 2026-10-28).
     update_problem: str | None = None
+    # Who linked it, and so whose machine and CLI accounts its agents run on (spec 005 FR-025).
+    owner_user_id: UUID | None = None
+    owner_name: str = ""
 
 
 class DaemonWorkplaceService:
@@ -396,7 +407,9 @@ class DaemonWorkplaceService:
                 raise
         return Heartbeat(pending_work=pending, cancel=cancel)
 
-    async def list_ready(self, workspace_id: UUID) -> list[OfferedWorkplace]:
+    async def list_ready(
+        self, workspace_id: UUID, *, for_user_id: UUID | str | None = None
+    ) -> list[OfferedWorkplace]:
         """Every workplace in one workspace that can take an agent right now (FR-007f).
 
         Only the ready ones. Offering a workplace whose CLI has been uninstalled would let
@@ -404,12 +417,22 @@ class DaemonWorkplaceService:
         attachment can never be changed (FR-007), the only way out of that would be to
         delete the agent and start again.
 
+        With `for_user_id`, only the ones that person may use (spec 005 FR-025, FR-027): the
+        workplaces on their own machines, and — for an owner of the workspace — everyone's,
+        each marked with whose machine it is.
+
         The machine's name rides along because a person picking between `claude_code` on
         two of their own machines has nothing else to tell them apart (FR-003).
         """
+        who: UUID | None = None
+        if for_user_id is not None:
+            try:
+                who = for_user_id if isinstance(for_user_id, UUID) else UUID(str(for_user_id))
+            except ValueError:
+                return []
         async with self._sessions()() as session:
             found = await session.execute(
-                select(WorkplaceModel, MachineModel.display_name)
+                select(WorkplaceModel, MachineModel.display_name, MachineModel.owner_user_id)
                 .join(MachineModel, MachineModel.id == WorkplaceModel.machine_id)
                 .where(
                     WorkplaceModel.workspace_id == workspace_id,
@@ -417,15 +440,34 @@ class DaemonWorkplaceService:
                 )
                 .order_by(MachineModel.display_name, WorkplaceModel.cli_kind)
             )
-            return [
-                OfferedWorkplace(
-                    id=row.id,
-                    cli_kind=row.cli_kind,
-                    machine_name=machine_name or "",
-                    options=options_of(row),
+            rows = found.all()
+            is_owner = False
+            names: dict[UUID, str] = {}
+            if who is not None:
+                member = await session.get(WorkspaceMemberModel, (workspace_id, who))
+                is_owner = member is not None and member.role == "owner"
+                others = {o for _, _, o in rows if o is not None and o != who}
+                if others:
+                    for user in (
+                        await session.execute(select(UserModel).where(UserModel.id.in_(others)))
+                    ).scalars():
+                        names[user.id] = user.full_name or user.email
+            offered: list[OfferedWorkplace] = []
+            for row, machine_name, owner in rows:
+                elsewhere = who is not None and owner != who
+                if elsewhere and not is_owner:
+                    continue
+                offered.append(
+                    OfferedWorkplace(
+                        id=row.id,
+                        cli_kind=row.cli_kind,
+                        machine_name=machine_name or "",
+                        options=options_of(row),
+                        machine_owner_name=names.get(owner, "") if elsewhere and owner else "",
+                        on_someone_elses_machine=elsewhere,
+                    )
                 )
-                for row, machine_name in found.all()
-            ]
+            return offered
 
     async def where_agents_work(
         self, marius_ids: Sequence[UUID]
@@ -523,11 +565,21 @@ class DaemonWorkplaceService:
         by_machine: dict[UUID, list[WorkplaceModel]] = {}
         for place in places:
             by_machine.setdefault(place.machine_id, []).append(place)
+        owners = {m.owner_user_id for m in machines if m.owner_user_id is not None}
+        names: dict[UUID, str] = {}
+        if owners:
+            async with self._sessions()() as session:
+                for user in (
+                    await session.execute(select(UserModel).where(UserModel.id.in_(owners)))
+                ).scalars():
+                    names[user.id] = user.full_name or user.email
 
         return [
             LinkedMachine(
                 id=machine.id,
                 display_name=machine.display_name or "",
+                owner_user_id=machine.owner_user_id,
+                owner_name=names.get(machine.owner_user_id, "") if machine.owner_user_id else "",
                 platform=machine.platform or "",
                 daemon_version=machine.daemon_version or "",
                 # Through `as_utc` for the same reason the hold deadline is: a timestamp
@@ -601,6 +653,14 @@ class DaemonWorkplaceService:
             if machine.id == machine_id:
                 return machine
         return None  # pragma: no cover - unlinked between the write and the read
+
+    async def owner_of(self, workspace_id: UUID, machine_id: UUID) -> UUID | None | bool:
+        """Who linked this machine; `False` when it is not in this workspace at all."""
+        async with self._sessions()() as session:
+            machine = await session.get(MachineModel, machine_id)
+        if machine is None or machine.workspace_id != workspace_id:
+            return False
+        return machine.owner_user_id
 
     async def remove(self, workspace_id: UUID, machine_id: UUID) -> list[UUID] | None:
         """Take a machine out of its workspace (FR-001d).
