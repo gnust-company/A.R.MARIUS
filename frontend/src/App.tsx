@@ -15,6 +15,8 @@ const pages = {
   Login: () => import('./pages/Login'),
   Workspaces: () => import('./pages/Workspaces'),
   LinkMachine: () => import('./pages/LinkMachine'),
+  AcceptInvitation: () => import('./pages/AcceptInvitation'),
+  Members: () => import('./pages/Members'),
   Onboarding: () => import('./pages/Onboarding'),
   Home: () => import('./pages/Home'),
   Projects: () => import('./pages/Projects'),
@@ -40,6 +42,8 @@ const Observatory = lazy(screenLoader(pages.Observatory))
 const Login = lazy(screenLoader(pages.Login))
 const Workspaces = lazy(screenLoader(pages.Workspaces))
 const LinkMachine = lazy(screenLoader(pages.LinkMachine))
+const AcceptInvitation = lazy(screenLoader(pages.AcceptInvitation))
+const Members = lazy(screenLoader(pages.Members))
 const Onboarding = lazy(screenLoader(pages.Onboarding))
 const Home = lazy(screenLoader(pages.Home))
 const Projects = lazy(screenLoader(pages.Projects))
@@ -157,6 +161,9 @@ export default function App() {
 
       {/* Login / register */}
       <Route path="/login" element={<Login />} />
+      {/* Outside RequireAuth on purpose: signed out, the page itself sends the person to sign in
+          and brings them back with the token still on the address (spec 005 FR-004). */}
+      <Route path="/invite/:token" element={<AcceptInvitation />} />
 
       {/* Everything below requires an authenticated session in real mode */}
       <Route element={<RequireAuth />}>
@@ -201,6 +208,7 @@ export default function App() {
           <Route path="machines" element={<Machines />} />
           <Route path="skills" element={<Skills />} />
           <Route path="skills/:id" element={<SkillEditor />} />
+          <Route path="members" element={<Members />} />
           <Route path="inbox" element={<Inbox />} />
           <Route path="account" element={<Account />} />
           <Route path="tasks/:id" element={<CollaborationRoom />} />

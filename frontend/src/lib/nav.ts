@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, KanbanSquare, Mail, Monitor, Telescope, Users } from 'lucide-react';
+import { BookOpen, CalendarDays, KanbanSquare, Mail, Monitor, Telescope, UserRound, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 /** Store fields a nav row may show a number from. One today; add a name, not a branch. */
@@ -35,6 +35,9 @@ export const NAV_GROUPS: { labelKey: string; items: NavItem[] }[] = [
       { path: '/agents', labelKey: 'nav.directory', icon: Users },
       { path: '/machines', labelKey: 'nav.machines', icon: Monitor },
       { path: '/skills', labelKey: 'nav.skills', icon: BookOpen },
+      // The people of the workspace (spec 005): beside the agents, machines and skills, because
+      // the team is people and agents together.
+      { path: '/members', labelKey: 'nav.members', icon: UserRound },
     ],
   },
 ];

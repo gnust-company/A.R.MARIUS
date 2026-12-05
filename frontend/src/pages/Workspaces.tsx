@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Pencil,
   Trash2,
+  MailOpen,
 } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
 import EntryFrame from '@/components/EntryFrame';
@@ -16,6 +17,9 @@ import Modal from '@/components/Modal';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { cn, wsHref } from '@/lib/utils';
 import { agentsOf } from '@/lib/workspaceScope';
+import { getPendingInvitations } from '@/lib/api';
+import { can } from '@/lib/permissions';
+import { subscribeInboxEvents } from '@/lib/sse';
 import { useTranslation } from 'react-i18next';
 
 /** Up to four letters of the name, in capitals — the workspace's seal on its card. */
@@ -41,6 +45,25 @@ export default function Workspaces() {
   useEffect(() => {
     hydrateWorkspaces();
   }, [hydrateWorkspaces]);
+
+  // How many invitations wait for this address (spec 005 FR-004). Only the count: without the
+  // link nobody learns which workspace it is from, since addresses are not verified here.
+  const [pendingInvites, setPendingInvites] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      getPendingInvitations()
+        .then((r) => alive && setPendingInvites(r.pending_count))
+        .catch(() => {});
+    void read();
+    const unsubscribe = subscribeInboxEvents((event) => {
+      if (event.type === 'invitation.received') void read();
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newWsName, setNewWsName] = useState('');
@@ -70,13 +93,7 @@ export default function Workspaces() {
 
   const handleCreate = async () => {
     if (!newWsName.trim()) return;
-    const ws = {
-      id: `ws_${Date.now()}`,
-      name: newWsName.trim(),
-      ownerId: 'u1',
-      description: newWsDesc.trim() || undefined,
-    };
-    const created = await createWorkspace(ws);
+    const created = await createWorkspace(newWsName.trim());
     setNewWsName('');
     setNewWsDesc('');
     setIsModalOpen(false);
@@ -109,11 +126,26 @@ export default function Workspaces() {
           />
         </div>
 
+        {pendingInvites > 0 && (
+          <div
+            className="mb-5 flex items-start gap-3 rounded-md border border-sapphire-strong/30 bg-sapphire-soft px-4 py-3"
+            role="status"
+          >
+            <MailOpen className="mt-0.5 h-4 w-4 shrink-0 text-sapphire-strong" aria-hidden />
+            <p className="font-body text-body-sm text-ink">
+              {t('invitation.waiting', { count: pendingInvites })}
+            </p>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {workspaces.map((ws) => {
             const wsProjects = projects.filter((p) => p.workspaceId === ws.id);
             const wsAgents = agentsOf(mariuses, ws.id);
             const onlyOne = workspaces.length <= 1;
+            // What this person may do here comes from their role, read from the server (FR-010).
+            const mayRename = can(ws.myRole, 'manage_workspace');
+            const mayDelete = can(ws.myRole, 'delete_workspace');
 
             return (
               <div
@@ -142,6 +174,14 @@ export default function Workspaces() {
                         {ws.description}
                       </p>
                     )}
+                    {ws.myRole && (
+                      <p className="mt-1.5 font-body text-[12px] text-ink-muted">
+                        {t('workspaces.yourRole', { role: t(`roles.${ws.myRole}`) })}
+                        {ws.myRole !== 'owner' && ws.ownerNames.length > 0 && (
+                          <> · {t('workspaces.ownedBy', { names: ws.ownerNames.join(', ') })}</>
+                        )}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -161,6 +201,7 @@ export default function Workspaces() {
                     {/* Rename / delete stay visible: on a touch screen there is no hover to
                         reveal them. Clicks stop here so they don't also open the workspace. */}
                     <div className="flex items-center">
+                      {mayRename && (
                       <button
                         onClick={(e) => { e.stopPropagation(); openEdit(ws); }}
                         className="w-11 h-11 rounded-md flex items-center justify-center text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition-colors"
@@ -169,6 +210,8 @@ export default function Workspaces() {
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
+                      )}
+                      {mayDelete && (
                       <button
                         onClick={(e) => { e.stopPropagation(); setDeletingWs(ws); }}
                         disabled={onlyOne}
@@ -183,6 +226,7 @@ export default function Workspaces() {
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
+                      )}
                     </div>
                     <button className="btn-text px-2">
                       {t('workspaces.enterButton')}

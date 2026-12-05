@@ -3,7 +3,7 @@
 
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { AlertCircle, ArrowRight, Loader2 } from 'lucide-react'
 
 import { login, register } from '@/lib/auth'
@@ -20,8 +20,14 @@ export default function Login() {
   const navigate = useNavigate()
   const setCurrentUser = useAppStore((s) => s.setCurrentUser)
   const hydrateWorkspaces = useAppStore((s) => s.hydrateWorkspaces)
+  const [params] = useSearchParams()
+  // Where to go once signed in, when a page sent the person here first. Only an invitation
+  // link may ask (spec 005): an open `next` would let any link on the internet bounce a
+  // freshly signed-in person to wherever it liked.
+  const next = params.get('next')
+  const returnTo = next && /^\/invite\/[A-Za-z0-9_-]+$/.test(next) ? next : null
 
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [mode, setMode] = useState<'login' | 'register'>(returnTo ? 'register' : 'login')
   const [email, setEmail] = useState('')
   const [fullName, setFullName] = useState('')
   const [password, setPassword] = useState('')
@@ -52,7 +58,10 @@ export default function Login() {
       // Somebody who has not been through the first steps goes to them — whether they just
       // registered or are coming back to a set they left half done (FR-100, FR-104). Everyone
       // else lands where they always did.
-      navigate(user.onboarded === false ? '/onboarding' : '/workspaces')
+      // Somebody arriving from an invitation goes back to it first: taking it up is what they
+      // came for, and the first steps still wait for them afterwards.
+      if (returnTo) navigate(returnTo, { replace: true })
+      else navigate(user.onboarded === false ? '/onboarding' : '/workspaces')
     } catch (err) {
       setError(errorText(err, t))
     }

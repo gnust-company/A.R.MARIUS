@@ -1,3 +1,4 @@
+import type { WorkspaceRole } from '../lib/permissions'
 import { create } from 'zustand'
 
 import { clearTokens } from '@/lib/auth'
@@ -447,7 +448,9 @@ export interface Skill {
 export interface Workspace {
   id: string
   name: string
-  ownerId: string
+  /** The signed-in person's role here (spec 005). Undefined only before the server answered. */
+  myRole?: WorkspaceRole
+  ownerNames: string[]
   description?: string
   /** The designated host Marius (Workspace Agent) — undefined until one is seated (#32). */
   workspaceAgentId?: string
@@ -592,7 +595,7 @@ interface AppStoreState {
   importSkill: (url: string, workspaceId?: string) => Promise<Skill>
   updateSkill: (skillId: string, skill: Partial<Skill>) => void
   deleteSkill: (skillId: string) => Promise<void>
-  createWorkspace: (workspace: Workspace) => Promise<Workspace>
+  createWorkspace: (name: string) => Promise<Workspace>
   updateWorkspace: (workspaceId: string, name: string) => Promise<void>
   deleteWorkspace: (workspaceId: string) => Promise<void>
   updateMarius: (
@@ -962,10 +965,9 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({ skills: get().skills.filter((s) => s.id !== skillId) })
   },
 
-  createWorkspace: async (workspace: Workspace) => {
-    const dto = await api.createWorkspace(workspace.name)
-    const ownerId = get().currentUser?.id ?? ''
-    const vm = workspaceToVM(dto, ownerId)
+  createWorkspace: async (name: string) => {
+    const dto = await api.createWorkspace(name)
+    const vm = workspaceToVM(dto)
     set({ workspaces: [...get().workspaces, vm] })
     return vm
   },
@@ -1195,9 +1197,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   hydrateWorkspaces: async () => {
-    const ownerId = get().currentUser?.id ?? ''
     const dtos = await api.listWorkspaces()
-    const vms = dtos.map((d) => workspaceToVM(d, ownerId))
+    const vms = dtos.map((d) => workspaceToVM(d))
     // Fan out each workspace's projects AND mariuses so the launcher's project/agent counts
     // are correct and stable from first paint (otherwise they read 0 until a workspace is
     // opened, then flip to the real count — the "ảo ảo" inconsistency). Merge, don't replace,
