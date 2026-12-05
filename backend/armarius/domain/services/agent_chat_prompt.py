@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from armarius.domain.services.leader_chat_prompt import ChatTurn
+from armarius.domain.services.leader_chat_prompt import ChatTurn, speaker
 from armarius.domain.services.wake_prompt import NONE_MARKER, append_instructions
 
 # How much of the conversation rides each turn. Enough to hold a thread together; a longer
@@ -37,6 +37,9 @@ class AgentChatContext:
     instructions: str = ""
     system_instructions: str = ""
     history: list[ChatTurn] = field(default_factory=list)
+    # Who wrote the message being answered (spec 005 FR-040): several people may share this
+    # conversation. Empty on a message written before people were named.
+    author: str = ""
 
 
 def build_agent_chat_prompt(ctx: AgentChatContext, *, carrying_on: bool = False) -> str:
@@ -51,11 +54,12 @@ def build_agent_chat_prompt(ctx: AgentChatContext, *, carrying_on: bool = False)
 
     lines.append("## This conversation")
     lines.append(
-        "Your patron is talking to you directly. It is not a task: no project, board or "
-        "deliverable is attached to it, and nothing said here creates work — work reaches you "
-        "through projects. Answer the way you would answer a colleague, in plain text and in "
-        "the language they wrote in. Your reply is shown to them as you write it; do not call "
-        "anything to deliver it."
+        "A person in this workspace is talking to you directly — each message says who wrote "
+        "it, and more than one person may be in this conversation. It is not a task: no "
+        "project, board or deliverable is attached to it, and nothing said here creates work "
+        "— work reaches you through projects. Answer the way you would answer a colleague, in"
+        " plain text and in the language they wrote in. Your reply is shown to them as you "
+        "write it; do not call anything to deliver it."
     )
     lines.append("")
 
@@ -72,12 +76,13 @@ def build_agent_chat_prompt(ctx: AgentChatContext, *, carrying_on: bool = False)
         )
     elif ctx.history:
         for turn in ctx.history:
-            who = {"patron": "Patron", "agent": "You"}.get(turn.role, "System")
-            lines.append(f"- {who}: {turn.text}")
+            lines.append(f"- {speaker(turn)}: {turn.text}")
     else:
         lines.append(f"- {NONE_MARKER} — this is the first message.")
     lines.append("")
 
     lines.append("## Their message")
+    if ctx.author:
+        lines.append(f"From {ctx.author}:")
     lines.append(ctx.message.strip())
     return "\n".join(lines)

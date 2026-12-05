@@ -27,6 +27,7 @@ from armarius.application.ports.adapter import (
     MariusAdapter,
 )
 from armarius.application.ports.unit_of_work import UnitOfWork
+from armarius.application.use_cases.access import speaker_of, turn_author
 from armarius.application.use_cases.liveness import LivenessEngine
 from armarius.application.use_cases.run_reply import SAID, said_in
 from armarius.application.use_cases.seats import (
@@ -142,9 +143,24 @@ class LeaderChatService:
                 await uow.commit()
             return await self._view(uow, conversation, project)
 
+    # ── who may talk (spec 005 FR-040, research R8) ──────────────────────────────
+
+    async def may_talk(self, project_id: UUID, user_id: str | None) -> None:
+        """The project's patron and the owner of its Leader talk to the Leader; to anybody
+        else the conversation is not there (404), not merely closed — it is theirs."""
+        async with self._uow() as uow:
+            project = await uow.projects.get(project_id)
+            if project is None:
+                raise NotFound("project_not_found")
+            leader_id = await self._leader_of(uow, project_id)
+            leader = await uow.mariuses.get(leader_id) if leader_id else None
+            said_by = await speaker_of(uow, user_id, project=project, agent=leader)
+        if said_by is None or not said_by.label:
+            raise NotFound("leader_chat_not_found")
+
     # ── send a message ───────────────────────────────────────────────────────────
     async def send(
-        self, *, project_id: UUID, message: str
+        self, *, project_id: UUID, message: str, user_id: str | None = None
     ) -> LeaderChatView:
         """Append the patron's turn and wake the Leader on the shared project session.
 
@@ -173,10 +189,21 @@ class LeaderChatService:
                 )
                 await uow.leader_chats.add(conversation)
             if conversation.state == ChatState.THINKING:
-                raise LeaderChatError("leader_still_replying")
+                # One person, one turn (spec 005 FR-041): the second is told whose it is.
+                raise LeaderChatError(
+                    "leader_still_replying", turn_held_by=_turn_held_by(conversation.transcript)
+                )
 
             conversation.leader_marius_id = leader_id
-            conversation.append("patron", message, now)
+            said_by = await speaker_of(uow, user_id, project=project, agent=leader)
+            conversation.append(
+                "patron",
+                message,
+                now,
+                author_user_id=said_by.user_id if said_by else None,
+                author_name=said_by.name if said_by else None,
+                author_label=said_by.label if said_by else None,
+            )
             conversation.state = ChatState.THINKING
             conversation.updated_at = now
             await uow.leader_chats.update(conversation)
@@ -372,6 +399,14 @@ class LeaderChatService:
                 return
             workspace = await uow.workspaces.get(leader.workspace_id)
             directory = await self._team(uow, project.id, leader_id=leader.id)
+            # Who this conversation is with (spec 005 FR-040), named for the Leader.
+            responsible: list[str] = []
+            for person in dict.fromkeys(
+                p for p in (project.patron_user_id, leader.owner_user_id) if p
+            ):
+                said_by = await speaker_of(uow, person, project=project, agent=leader)
+                if said_by is not None and said_by.name:
+                    responsible.append(f"{said_by.name} ({said_by.label})")
             # The Leader's own project role, for the prompt header (its duties/description).
             leader_role = await leader_role_of(uow, project.id)
             project_id = project.id
@@ -422,8 +457,13 @@ class LeaderChatService:
                 project_brief=brief,
                 commission=project.context or project.objective or "",
                 directory=directory,
+                responsible=responsible,
                 recent_turns=[
-                    ChatTurn(role=str(t.get("role", "")), text=str(t.get("text", "")))
+                    ChatTurn(
+                        role=str(t.get("role", "")),
+                        text=str(t.get("text", "")),
+                        author=turn_author(t),
+                    )
                     for t in tail
                 ],
                 wake_reason="\n".join(
@@ -875,3 +915,11 @@ def _cause_of(opening_wake: dict | None) -> WakeReason:
         str(opening_wake.get("code") or "leader_chat_message"),
         **(params if isinstance(params, dict) else {}),
     )
+
+
+def _turn_held_by(transcript: list[dict]) -> str:
+    """The name of the person whose message the Leader is answering right now."""
+    for entry in reversed(transcript):
+        if entry.get("role") == "patron":
+            return str(entry.get("author_name") or "")
+    return ""

@@ -609,7 +609,8 @@ class CreateTaskIn(BaseModel):
     assigned_marius_id: UUID | None = None
     # The approved plan item this task belongs to (FR-027). Omitted → out of scope.
     plan_item_id: UUID | None = None
-    created_by_user_id: str | None = None
+    # No `created_by_user_id`: who made it is the signed-in person (spec 005 FR-050). A body
+    # that still sends one is ignored, not refused.
 
 
 class AssignIn(BaseModel):
@@ -752,9 +753,11 @@ class TaskCardCountsOut(_Out):
 
 # ---------------------------------------------------------------------- comment
 class PostCommentIn(BaseModel):
+    """A person's comment. Who wrote it is the signed-in person, and a person's door writes a
+    person's comment (spec 005 FR-050): no field here says otherwise, and a body that still
+    sends `author_kind` or `author_user_id` has them ignored."""
+
     body: str = Field(min_length=1)
-    author_kind: str = "human"
-    author_user_id: str | None = None
     extra_mentions: list[UUID] = Field(default_factory=list)
 
 

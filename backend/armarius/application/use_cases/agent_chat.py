@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from armarius.application.ports.adapter import AdapterRegistry, ExecContext, MariusAdapter
-from armarius.application.use_cases.access import require_runnable
+from armarius.application.use_cases.access import require_runnable, speaker_of, turn_author
 from armarius.application.use_cases.liveness import LivenessEngine
 from armarius.application.use_cases.run_reply import SAID, said_in
 from armarius.application.use_cases.types import UowFactory
@@ -114,7 +114,9 @@ class AgentChatService:
         return _view_of(conversation, agent)
 
     # ── the patron writes ────────────────────────────────────────────────────────
-    async def send(self, marius_id: UUID, message: str) -> AgentChatView:
+    async def send(
+        self, marius_id: UUID, message: str, *, user_id: str | None = None
+    ) -> AgentChatView:
         """Append the patron's message and start the agent's turn.
 
         Raises ``AgentChatError`` (→ 409) when the agent cannot be reached or is still
@@ -137,8 +139,20 @@ class AgentChatService:
                 )
                 await uow.agent_chats.add(conversation)
             if conversation.state == ChatState.THINKING:
-                raise AgentChatError("agent_still_replying")
-            conversation.append("patron", text, now)
+                # One person, one turn (spec 005 FR-041) — and the person refused is told
+                # whose turn it is.
+                raise AgentChatError(
+                    "agent_still_replying", turn_held_by=_turn_held_by(conversation.transcript)
+                )
+            said_by = await speaker_of(uow, user_id, agent=agent)
+            conversation.append(
+                "patron",
+                text,
+                now,
+                author_user_id=said_by.user_id if said_by else None,
+                author_name=said_by.name if said_by else None,
+                author_label=said_by.label if said_by else None,
+            )
             conversation.state = ChatState.THINKING
             conversation.updated_at = now
             await uow.agent_chats.update(conversation)
@@ -195,9 +209,13 @@ class AgentChatService:
             instructions=agent.instructions,
             system_instructions=agent.system_instructions,
             history=[
-                ChatTurn(role=str(t.get("role", "")), text=str(t.get("text", ""))) for t in tail
+                ChatTurn(
+                    role=str(t.get("role", "")), text=str(t.get("text", "")), author=turn_author(t)
+                )
+                for t in tail
             ],
             message=str(latest.get("text", "")),
+            author=turn_author(latest),
         )
         # Both forms, always: which one the agent reads is decided where the session is, and
         # only there is it known whether the session is still there (FR-040c).
@@ -413,3 +431,11 @@ def _view_of(conversation: AgentConversation | None, agent: Marius) -> AgentChat
         state=conversation.state if conversation else ChatState.IDLE,
         agent_online=agent.liveness in _AVAILABLE,
     )
+
+
+def _turn_held_by(transcript: list[dict]) -> str:
+    """The name of the person whose message the agent is answering right now."""
+    for entry in reversed(transcript):
+        if entry.get("role") == "patron":
+            return str(entry.get("author_name") or "")
+    return ""

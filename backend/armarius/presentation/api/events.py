@@ -187,6 +187,7 @@ async def leader_chat_stream(
     if project is None:
         raise NotFound("project_not_found")
     await _require_own_workspace(container, user, project.workspace_id, "project_not_found")
+    await container.leader_chat.may_talk(project_id, str(user.id))
     return await _stream(
         container,
         request,
