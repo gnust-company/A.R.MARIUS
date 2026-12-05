@@ -58,7 +58,7 @@ Theo nguyên tắc chung của dự án: làm y Multica, trừ chỗ đặc tả
 Gỡ một thành viên thì: runtime của họ thôi nhận việc, agent của họ ngừng, lượt chạy họ khởi động bị huỷ, nội dung họ
 viết thì giữ lại.
 
-### Năm chỗ lệch Multica có chủ ý
+### Sáu chỗ lệch Multica có chủ ý
 
 1. **Không cần gửi email để mời.** Armarius tự host và hôm nay không có khả năng gửi email nào. Lời mời là một bản ghi
    gắn với địa chỉ email: người được mời đăng ký hoặc đăng nhập bằng đúng địa chỉ ấy thì thấy lời mời ngay trong
@@ -75,6 +75,9 @@ viết thì giữ lại.
    trên đó.
 5. **Chat với Trưởng dự án là một khung chung của người duyệt dự án và chủ agent Trưởng dự án.** Multica cho mỗi người
    một cuộc chat riêng. Người chủ chốt (2026-12-05): hai người cùng chịu trách nhiệm về dự án thì cùng xem một mạch.
+6. **Vai giữa gọi là `coordinator`, không gọi là `admin`, và hẹp hơn admin của Multica.** Người chủ (2026-12-05): tên
+   `admin` gây nhầm. Coordinator chỉ làm bốn việc: đổi cài đặt workspace; mời, đổi vai, gỡ coordinator và member. Admin
+   của Multica còn sửa mọi agent, đổi tên và gỡ máy người khác; ở Armarius các việc ấy chỉ owner làm.
 
 ## Clarifications
 
@@ -92,12 +95,16 @@ viết thì giữ lại.
   workspace owner mới tạo được agent từ runtime của owner đó, ko tạo agent từ runtime của người khác, chỉ có workspace
   owner mới làm được thôi"*. Runtime **không chia sẻ** cho thành viên khác; chỉ chủ máy và owner của workspace đặt được
   agent lên đó (FR-025, FR-026). Lệch Multica, xem Bối cảnh.
+- Q: Có cần vai giữa owner và member không? → A: **Có**, nhưng người chủ đổi tên và giới hạn: *"bổ sung admin và như bạn nó đó nó chỉ làm những việc này thôi: 'Đổi cài đặt workspace; mời, đổi vai, gỡ admin và
+  member. Không đụng được owner, không xoá được workspace' và đổi tên role cho tôi, owner -> coordinator -> member, ai
+  lại để admin"*. Ba vai là
+  `owner` / `coordinator` / `member` (FR-010).
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Mời một người vào workspace và cùng làm việc (Priority: P1)
 
-Chủ workspace mời một đồng nghiệp bằng địa chỉ email, chọn vai *admin* hoặc *member*. Người được mời đăng ký (hoặc
+Chủ workspace mời một đồng nghiệp bằng địa chỉ email, chọn vai *coordinator* hoặc *member*. Người được mời đăng ký (hoặc
 đăng nhập nếu đã có tài khoản) bằng đúng email ấy, thấy lời mời, bấm nhận, và workspace hiện trong danh sách của họ.
 Từ đó cả hai cùng thấy dự án, đầu việc, agent, máy của workspace.
 
@@ -125,20 +132,21 @@ thấy*.
 
 ### User Story 2 - Vai trò quyết định ai được làm gì (Priority: P1)
 
-Owner, admin và member cùng làm việc hằng ngày như nhau: tạo dự án, giao việc, trả lời Hộp thư. Họ khác nhau ở việc quản
+Owner, coordinator và member cùng làm việc hằng ngày như nhau: tạo dự án, giao việc, trả lời Hộp thư. Họ khác nhau ở việc quản
 lý workspace và quản lý người.
 
 **Why this priority**: mời người vào mà không có vai trò thì hoặc ai cũng xoá được workspace, hoặc không ai làm được gì.
 
-**Independent Test**: với ba tài khoản owner, admin, member trong một workspace, gọi lần lượt mọi thao tác ở bảng
+**Independent Test**: với ba tài khoản owner, coordinator, member trong một workspace, gọi lần lượt mọi thao tác ở bảng
 FR-010 và đối chiếu kết quả từng ô.
 
 **Acceptance Scenarios**:
 
 1. **Given** một member, **When** họ thử đổi tên workspace, mời người, hay xoá workspace, **Then** đều bị từ chối, và
    giao diện không hiện các nút ấy cho họ.
-2. **Given** một admin, **When** họ mời một member hoặc admin, đổi vai giữa hai vai ấy, hay gỡ một member, **Then** đều
-   làm được; đổi bất cứ gì dính tới vai owner thì bị từ chối.
+2. **Given** một coordinator, **When** họ đổi cài đặt workspace, mời một member hoặc coordinator, đổi vai giữa hai vai ấy,
+   hay gỡ một member hoặc coordinator, **Then** đều làm được; đổi bất cứ gì dính tới vai owner, hay xoá workspace, thì bị
+   từ chối. Ngoài mấy việc ấy, coordinator làm được đúng những gì member làm được.
 3. **Given** workspace chỉ còn một owner, **When** owner ấy tự hạ vai, tự rời đi, hoặc bị gỡ, **Then** bị từ chối, kèm
    lý do *workspace phải còn ít nhất một owner*.
 4. **Given** một thành viên bất kỳ, **When** họ tự rời workspace, **Then** họ không còn thấy nó; muốn quay lại cần lời
@@ -175,7 +183,7 @@ ai, là dự án đứng im mà không ai biết.
 ### User Story 4 - Agent có chủ, và chủ quyết ai được dùng nó (Priority: P2)
 
 Người tạo agent là chủ của nó. Chủ chọn ai được giao việc, nhắc tên, chat với agent ấy. Người không được cấp thì không
-thấy agent ấy trong ô chọn và không gọi được nó, kể cả owner hay admin.
+thấy agent ấy trong ô chọn và không gọi được nó, kể cả owner hay coordinator.
 
 **Why this priority**: agent chạy trên máy và bằng tài khoản agent CLI của một người cụ thể. Không có lớp này thì mời
 người vào là trao cho họ máy và tài khoản của mình.
@@ -211,7 +219,7 @@ thấy và chọn được runtime của M. C gọi thẳng API tạo agent trê
 1. **Given** B vừa nối máy M, **When** C mở ô chọn runtime, **Then** runtime của M không có trong đó.
 2. **Given** máy M của B, **When** A (owner) tạo agent, **Then** A chọn được runtime của M; giao diện nói rõ agent ấy sẽ
    chạy bằng máy và tài khoản agent CLI của B.
-3. **Given** một admin, **When** họ tạo agent, **Then** họ chỉ chọn được runtime trên máy của chính họ.
+3. **Given** một coordinator, **When** họ tạo agent, **Then** họ chỉ chọn được runtime trên máy của chính họ.
 
 ---
 
@@ -259,13 +267,13 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
 
 **Thành viên và lời mời**
 
-- **FR-001**: Một workspace PHẢI có được **nhiều thành viên**, mỗi người một vai trong `owner`, `admin`, `member`. Người
+- **FR-001**: Một workspace PHẢI có được **nhiều thành viên**, mỗi người một vai trong `owner`, `coordinator`, `member`. Người
   tạo workspace là `owner` đầu tiên. Một tài khoản PHẢI thuộc được nhiều workspace, và danh sách workspace của họ PHẢI
   gồm mọi workspace họ là thành viên, không chỉ những cái họ tạo.
 - **FR-002**: Mọi cửa và mọi luồng sự kiện cho người PHẢI kiểm **thành viên** thay cho **chủ**. Người không phải thành
   viên PHẢI nhận *không tìm thấy*, như hôm nay (Hiến pháp I). Thao tác cần vai cao hơn vai của người gọi PHẢI bị từ
   chối, kèm mã lý do.
-- **FR-003**: Owner và admin PHẢI mời được người bằng **địa chỉ email**, với vai `admin` hoặc `member`. Không ai được
+- **FR-003**: Owner và coordinator PHẢI mời được người bằng **địa chỉ email**, với vai `coordinator` hoặc `member`. Không ai được
   mời thẳng làm `owner`: người ấy vào trước rồi một owner nâng vai.
 - **FR-004**: Lời mời PHẢI dùng được **không cần gửi email** (lệch Multica có chủ ý, xem Bối cảnh): người có đúng địa chỉ
   ấy đăng ký hoặc đăng nhập thì thấy lời mời ngay trong app; người mời chép được một đường link để tự gửi. Link chỉ
@@ -273,20 +281,26 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
 - **FR-005**: Lời mời PHẢI hết hạn sau **7 ngày**, thu hồi được, và mời lại thì làm mới lời mời cũ thay vì tạo lời mời
   thứ hai. Lời mời PHẢI có trần số lần tạo (mỗi người mời, mỗi workspace) để không thành công cụ dò email.
 - **FR-006**: Trang **Thành viên** của workspace PHẢI liệt kê thành viên (tên, email, vai, ngày vào) và lời mời đang chờ;
-  owner và admin thấy các thao tác mời, đổi vai, gỡ, thu hồi; member chỉ xem.
+  owner và coordinator thấy các thao tác mời, đổi vai, gỡ, thu hồi; member chỉ xem.
 
 **Vai trò**
 
-- **FR-010**: Quyền theo vai PHẢI đúng bảng sau (y Multica):
+- **FR-010**: Quyền theo vai PHẢI đúng bảng sau. **Coordinator chỉ hơn member ở bốn dòng quản lý**, không hơn ở chỗ
+  nào khác (chốt 2026-12-05):
 
-  | Thao tác | owner | admin | member |
+  | Thao tác | owner | coordinator | member |
   |---|:---:|:---:|:---:|
   | Xem workspace, tạo và làm việc với dự án, đầu việc, Hộp thư | ✓ | ✓ | ✓ |
-  | Nối máy, tạo agent | ✓ | ✓ | ✓ |
+  | Nối máy của mình, tạo agent trên máy của mình | ✓ | ✓ | ✓ |
   | Đổi tên và cài đặt workspace | ✓ | ✓ | — |
-  | Mời `admin` hoặc `member`; đổi vai giữa hai vai ấy; gỡ họ | ✓ | ✓ | — |
+  | Mời `coordinator` hoặc `member`; đổi vai giữa hai vai ấy; gỡ họ | ✓ | ✓ | — |
   | Nâng lên, hạ xuống hay gỡ `owner` | ✓ | — | — |
   | Xoá workspace | ✓ | — | — |
+  | Đặt agent lên máy của người khác (FR-025) | ✓ | — | — |
+  | Sửa cấu hình agent của người khác (FR-022) | ✓ | — | — |
+  | Nhận lại agent của người đã bị gỡ (FR-016) | ✓ | — | — |
+  | Đổi tên, gỡ máy của người khác (FR-028) | ✓ | — | — |
+  | Nhận mọi thư chờ duyệt của workspace (FR-031) | ✓ | — | — |
 
 - **FR-011**: Workspace PHẢI luôn còn ít nhất một `owner`. Owner cuối cùng KHÔNG ĐƯỢC tự hạ vai, rời đi, hay bị gỡ.
 - **FR-012**: Thành viên PHẢI tự rời được workspace (trừ owner cuối cùng). Quay lại cần lời mời mới.
@@ -300,7 +314,7 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
     có chỗ làm*, như khi gỡ máy (FR-001d của đặc tả 002);
   - ngừng các agent người ấy làm chủ: không nhận việc mới, không hiện trong ô chọn, lượt chạy đang chạy bị huỷ có lý
     do; đầu việc chúng đang giữ đi theo đường *đầu việc mất người làm* đã có (thang leo của đặc tả 001);
-  - cho owner và admin **nhận lại** các agent ấy (chuyển chủ sang mình), để giữ được chỉ dẫn, skill và lịch sử;
+  - cho owner **nhận lại** các agent ấy (chuyển chủ sang mình), để giữ được chỉ dẫn, skill và lịch sử;
   - huỷ các lượt chạy chính người ấy khởi động;
   - chuyển thư đang chờ của người ấy theo FR-033.
 - **FR-017**: Agent chủ nhà của workspace (Livia) KHÔNG ĐƯỢC ngừng theo FR-016: chủ của nó chuyển sang một owner còn lại
@@ -314,7 +328,7 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
   một agent gồm: giao đầu việc, nhắc tên, chat (trừ Trưởng dự án, xem FR-040), xếp ghế trong dự án, đặt làm Trưởng dự
   án. Mức mặc định khi tạo là **chỉ mình tôi** (y Multica, chốt 2026-12-05). Agent đã có trước đặc tả này lấy mức *cả
   workspace*, để không ai mất việc đang làm sau migration (FR-060).
-- **FR-022**: Chỉ **chủ agent** đổi được mức truy cập. Owner và admin xem và sửa được cấu hình của mọi agent (tên, chỉ
+- **FR-022**: Chỉ **chủ agent** đổi được mức truy cập. Owner xem và sửa được cấu hình của mọi agent (tên, chỉ
   dẫn, skill, model, runtime) nhưng KHÔNG chạy được agent không được cấp cho họ (y Multica).
 - **FR-023**: Mọi ô chọn agent (giao việc, xếp ghế, nhắc tên, chat) PHẢI chỉ liệt kê agent người đang xem được chạy.
   Server PHẢI từ chối cả khi ô chọn bị bỏ qua.
@@ -324,18 +338,18 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
 **Máy: chủ và chia sẻ**
 
 - **FR-025**: Người nối máy là **chủ máy**, và runtime của máy thuộc về người ấy. Chỉ **chủ máy** và các **owner của
-  workspace** tạo được agent, hay đặt agent, lên runtime của máy ấy (chốt 2026-12-05). Admin và member chỉ dùng được
+  workspace** tạo được agent, hay đặt agent, lên runtime của máy ấy (chốt 2026-12-05). Coordinator và member chỉ dùng được
   runtime trên máy của chính mình.
 - **FR-026**: Runtime KHÔNG chia sẻ được cho thành viên khác (lệch Multica có chủ ý, xem Bối cảnh). Khi owner của
   workspace đặt agent lên máy của người khác, giao diện PHẢI nói rõ agent ấy sẽ chạy bằng máy và tài khoản agent CLI của
   chủ máy, và chủ máy PHẢI thấy agent ấy trong danh sách agent đang đặt trên máy mình.
 - **FR-027**: Mọi ô chọn runtime PHẢI chỉ liệt kê runtime người đang xem được dùng theo FR-025; server PHẢI từ chối cả khi
   ô chọn bị bỏ qua, bằng đúng lỗi *chỗ đặt không dùng được* đang có, không lộ máy ấy của ai.
-- **FR-028**: Owner và admin PHẢI đổi được tên và gỡ được máy của người khác trong workspace (để dọn máy của người đã đi).
+- **FR-028**: Owner PHẢI đổi được tên và gỡ được máy của người khác trong workspace (để dọn máy của người đã đi).
 
 **Người duyệt (Patron) và Hộp thư**
 
-- **FR-030**: Mỗi dự án PHẢI có đúng một **người duyệt**: mặc định là người tạo dự án; owner, admin, và chính người
+- **FR-030**: Mỗi dự án PHẢI có đúng một **người duyệt**: mặc định là người tạo dự án; owner và chính người
   duyệt đổi được sang một thành viên khác. Thư chờ quyết định của dự án (ký nhận kết quả, duyệt bối cảnh, duyệt kế
   hoạch, chuyển đợt, đầu việc ngoài phạm vi, leo thang, Trưởng dự án ngoại tuyến) PHẢI tới người duyệt, cùng những người
   ở FR-031. *Ký nhận kết quả* hôm nay chỉ tới **người xếp ghế** cho agent; từ nay theo FR-031.
@@ -382,7 +396,7 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
 
 ### Key Entities *(include if feature involves data)*
 
-- **Thành viên workspace**: một người trong một workspace, với một vai (`owner`/`admin`/`member`), ngày vào, người mời.
+- **Thành viên workspace**: một người trong một workspace, với một vai (`owner`/`coordinator`/`member`), ngày vào, người mời.
   Thay cho cột chủ duy nhất của workspace.
 - **Lời mời**: workspace, địa chỉ email, vai, người mời, hạn, trạng thái (đang chờ / đã nhận / đã thu hồi / hết hạn),
   một mã bí mật cho đường link.
@@ -401,12 +415,12 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
   cần email nào được gửi.
 - **SC-002**: **Không cửa nào** trả dữ liệu của workspace cho người không phải thành viên: bộ kiểm gọi mọi cửa cho người
   bằng tài khoản ngoài workspace và nhận *không tìm thấy* ở 100% cửa.
-- **SC-003**: Với ba tài khoản owner, admin, member, **mọi ô** của bảng FR-010 cho đúng kết quả.
+- **SC-003**: Với ba tài khoản owner, coordinator, member, **mọi ô** của bảng FR-010 cho đúng kết quả.
 - **SC-004**: Gỡ một thành viên đang là người duyệt của dự án có thư chờ: **0 thư mất**, mọi thư tới được người duyệt
   mới trong cùng thao tác gỡ.
 - **SC-005**: Một thành viên **không** giao việc, nhắc tên, hay chat được với agent không mở cho họ, ở mọi đường (giao
   diện, API, qua Trưởng dự án).
-- **SC-008**: Một admin hay member **không** tạo hay đặt được agent lên runtime trên máy của người khác, ở mọi đường; owner
+- **SC-008**: Một coordinator hay member **không** tạo hay đặt được agent lên runtime trên máy của người khác, ở mọi đường; owner
   của workspace thì làm được.
 - **SC-006**: Sau migration, mỗi người dùng hiện có làm lại được đúng việc họ làm hôm qua: kiểm bằng chạy lại các kịch
   bản kiểm của đặc tả 001 và 003 trên dữ liệu đã migration.
@@ -414,7 +428,7 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
 
 ## Assumptions
 
-- **Phạm vi**: ba vai `owner`/`admin`/`member`. **Khách (guest)**, **dự án riêng tư** và **chia sẻ máy cho thành viên** để
+- **Phạm vi**: ba vai `owner`/`coordinator`/`member`. **Khách (guest)**, **dự án riêng tư** và **chia sẻ máy cho thành viên** để
   đặc tả sau (nếu cần).
 - **Không gửi email** trong đặc tả này (FR-004). Thêm SMTP là việc riêng nếu người chủ muốn.
 - **Một tài khoản, một mật khẩu** như hôm nay. Không SSO, không đổi hay đặt lại mật khẩu trong đặc tả này.
