@@ -643,6 +643,10 @@ export interface WorkplaceChoiceDTO {
   machine_name: string
   /** What may be set on an agent put here, as this workplace's tool answered it (FR-007k). */
   options?: PlacementOptionDTO[]
+  /** Whose machine it is when it is not the viewer's — only ever offered to an owner of the
+   *  workspace (spec 005 FR-025, FR-026). */
+  machine_owner_name?: string
+  on_someone_elses_machine?: boolean
 }
 
 /** One setting a person may pick for an agent, and what the tool behind this workplace takes.
@@ -695,6 +699,9 @@ export interface MachineDTO {
   max_concurrent: number
   /** Why its daemon is not keeping itself current, as a code (FR-008n, revised 2026-10-28). */
   update_problem?: string | null
+  /** Who linked it: their machine, their CLI accounts (spec 005 FR-025). */
+  owner_user_id?: string | null
+  owner_name?: string
   workplaces: MachineWorkplaceDTO[]
 }
 

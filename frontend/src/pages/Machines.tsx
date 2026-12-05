@@ -12,6 +12,7 @@
 //
 // Layout follows the Đài quan sát "Máy & runtime" view: a summary strip, then one card per
 // machine (identity · last beat · concurrency stepper) over a runtime table.
+import { useAppStore } from '@/store/appStore';
 import { useEffect, useState, useCallback } from 'react';
 import { Link, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -242,6 +243,11 @@ function Machine({
   const [removeError, setRemoveError] = useState<string | null>(null);
   const { workspaceId } = useParams();
   const online = machine.reachable;
+  // Its owner manages their machine; an owner of the workspace manages any (spec 005 FR-028).
+  const me = useAppStore((s) => s.currentUser?.id);
+  const myRole = useAppStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.myRole);
+  const mine = Boolean(machine.owner_user_id && machine.owner_user_id === me);
+  const mayManage = mine || myRole === 'owner';
 
   function remove() {
     if (!workspaceId) return;
@@ -277,6 +283,11 @@ function Machine({
             <h2 className="mt-[3px] mb-px truncate font-display text-[22px] font-normal leading-tight tracking-[-0.015em] text-ink-strong sm:text-[24px]">
               {machine.display_name || t('machines.unnamed')}
             </h2>
+            {machine.owner_name && (
+              <p className="truncate font-body text-[12px] text-ink" data-testid="machine-owner">
+                {mine ? t('machines.yours') : t('machines.ownedBy', { name: machine.owner_name })}
+              </p>
+            )}
             <p className="truncate font-body text-[12px] text-ink-light">
               <span className="font-mono">{machine.platform || '—'}</span>
               {' · '}
@@ -303,7 +314,13 @@ function Machine({
           </div>
         </div>
 
-        <CeilingStepper machine={machine} onChanged={onChanged} />
+        {mayManage ? (
+          <CeilingStepper machine={machine} onChanged={onChanged} />
+        ) : (
+          <p className="self-center font-body text-[12px] text-ink-light">
+            {t('machines.ceilingReadOnly', { count: machine.max_concurrent })}
+          </p>
+        )}
         </div>
       </header>
 
@@ -352,14 +369,16 @@ function Machine({
 
       {/* Removing a machine is the only way to take its token back, and there is no undo:
           the daemon has to link again. So it asks, and the question names the machine. */}
+      {mayManage && (
       <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line px-[19px] py-3 md:px-6">
         <p className="min-w-0 flex-[1_1_240px] font-body text-[12px] text-ink-muted">{t('machines.ceilingHint')}</p>
-        {!confirming && (
+        {!confirming && mayManage && (
           <button type="button" onClick={() => setConfirming(true)} className="btn btn-ghost btn-sm text-danger hover:enabled:text-danger">
             <Trash2 className="h-4 w-4" aria-hidden /> {t('machines.remove')}
           </button>
         )}
       </footer>
+      )}
 
       {confirming && (
         <div className="mx-[18px] mb-4 flex flex-wrap items-center gap-2 rounded-md border border-danger/30 bg-danger-soft px-4 py-3 md:mx-6">
