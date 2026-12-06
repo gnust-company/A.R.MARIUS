@@ -1,10 +1,11 @@
-// The approval screen for a machine asking to join a workspace (T031, FR-001).
+// The approval screen for a machine asking to be linked (T031, FR-001; spec 004 FR-006).
 //
 // This is the human half of the device flow the daemon runs: someone types
 // `armarius-daemon login` on their own box and says yes here. Deliberately a page of its own
-// rather than something inside a workspace — at the moment the code arrives the machine
-// belongs to no workspace yet, and choosing which one it joins is the decision being made
-// here.
+// rather than something inside a workspace: approving makes the machine **the approver's**,
+// and it then serves every workspace they own. No workspace is chosen here any more; a
+// workspace they were only invited into gets the machine when they add it from that
+// workspace's Machines screen.
 //
 // The daemon opens this page with the code already on the address, so the usual arrival is
 // straight at the confirmation step with nothing typed (FR-001a). Typing is still here, and
@@ -27,7 +28,6 @@ import { approveMachineLink, getMachineLink, type PendingMachineLinkDTO } from '
 import { errorText } from '@/lib/errors'
 import { useAppStore } from '@/store/appStore'
 import EntryFrame, { WithCommands } from '@/components/EntryFrame'
-import Dropdown from '@/components/Dropdown'
 import { cn, wsHref } from '@/lib/utils'
 import { notifyLoadFailed } from '@/lib/notify'
 
@@ -72,8 +72,6 @@ export default function LinkMachine() {
 
   const [code, setCode] = useState('')
   const [pending, setPending] = useState<PendingMachineLinkDTO | null>(null)
-  // What the person picked in the box — empty until they touch it.
-  const [chosenWorkspaceId, setChosenWorkspaceId] = useState('')
   const [approved, setApproved] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -101,22 +99,20 @@ export default function LinkMachine() {
   // Deliberately not `navigate(-1)`. The daemon prints this page's address, so arriving here
   // with no history at all is a normal way to arrive, and going back one step from that
   // leaves the application.
-  // The workspace to approve into: what they picked, else the one they came from, else the
-  // first they own. **Derived, not seeded by an effect.** This cannot be settled inside the
-  // lookup either — on a cold load the list is still arriving while the code is being looked
-  // up, and a machine found before the list lands would leave the approve button disabled with
-  // a workspace visibly selected in the box beside it. An effect that wrote it once solved
-  // that and brought back the fault ESLint names: state written from an effect body is a
-  // second source for one value, and for a frame the two disagree.
-  const workspaceId =
-    chosenWorkspaceId || (pending ? (activeWorkspaceId ?? workspaces[0]?.id ?? '') : '')
+  // The workspaces the machine will serve: every one the approver owns (spec 004 FR-006).
+  // Derived from the list, never stored, so a list still arriving on a cold load simply fills
+  // the sentence in when it lands.
+  const owned = workspaces.filter((ws) => (ws.myRole ?? 'owner') === 'owner')
+  // After approving, the Machines screen of a workspace the machine actually serves.
+  const servedHere =
+    owned.find((ws) => ws.id === activeWorkspaceId)?.id ?? owned[0]?.id ?? ''
 
   const leaveTo = inFirstSteps
     ? '/onboarding'
     : activeWorkspaceId
       ? wsHref(activeWorkspaceId, '/machines')
       : '/workspaces'
-  const doneTo = workspaceId ? wsHref(workspaceId, '/machines') : leaveTo
+  const doneTo = servedHere ? wsHref(servedHere, '/machines') : leaveTo
 
   const restart = useCallback(() => {
     setPending(null)
@@ -124,11 +120,6 @@ export default function LinkMachine() {
     setError(null)
     setCode('')
     setFromLink(false)
-    // The workspace goes too. Before the lookup and the choosing were split apart, every
-    // successful lookup reset it; leaving it behind here means asking about a second machine
-    // and being handed the workspace picked for the first one, already selected, which is a
-    // machine going somewhere nobody chose for it. Caught in review of PR #266.
-    setChosenWorkspaceId('')
   }, [])
 
   const lookUpCode = useCallback(
@@ -167,11 +158,11 @@ export default function LinkMachine() {
 
 
   async function approve() {
-    if (!pending || !workspaceId) return
+    if (!pending) return
     setError(null)
     setBusy(true)
     try {
-      await approveMachineLink(pending.code, workspaceId)
+      await approveMachineLink(pending.code)
       setApproved(true)
       // Approving no longer finishes the first steps (spec 003 FR-106). It used to, and that
       // dropped people into a workspace where every agent was offline: an approved machine has
@@ -306,31 +297,17 @@ export default function LinkMachine() {
                 </p>
               )}
 
-              {workspaces.length === 0 ? (
-                errorLine(t('linkMachine.noWorkspace'))
-              ) : (
-                <div>
-                  <label className={labelCls} htmlFor="link-workspace">
-                    {t('linkMachine.workspaceLabel')}
-                  </label>
-                  <Dropdown
-                    id="link-workspace"
-                    size="sm"
-                    value={workspaceId}
-                    onChange={setChosenWorkspaceId}
-                    // Everyone's first workspace is called *Personal*, so a member of someone
-                    // else's reads two identical lines here. Whose it is tells them apart.
-                    items={workspaces.map((ws) => ({
-                      value: ws.id,
-                      label:
-                        ws.myRole && ws.myRole !== 'owner' && ws.ownerNames?.length
-                          ? `${ws.name} · ${t('workspaces.ownedBy', { names: ws.ownerNames.join(', ') })}`
-                          : ws.name,
-                      text: ws.name,
-                    }))}
-                  />
-                </div>
-              )}
+              <div data-testid="link-serves">
+                <p className={labelCls}>{t('linkMachine.servesHeading')}</p>
+                <p className="font-body text-body-sm text-ink-light">
+                  {owned.length > 0
+                    ? t('linkMachine.servesOwned', { names: owned.map((ws) => ws.name).join(', ') })
+                    : t('linkMachine.servesNone')}
+                </p>
+                <p className="mt-1.5 font-body text-body-sm text-ink-muted">
+                  {t('linkMachine.servesOthers')}
+                </p>
+              </div>
 
               {error && errorLine(error)}
 
@@ -345,7 +322,7 @@ export default function LinkMachine() {
                 <button
                   type="button"
                   onClick={approve}
-                  disabled={busy || !workspaceId}
+                  disabled={busy}
                   className={buttonCls}
                 >
                   {t('linkMachine.approveButton')}
