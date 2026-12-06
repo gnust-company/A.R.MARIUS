@@ -73,19 +73,32 @@ def downgrade() -> None:
             " ORDER BY mw.created_at, mw.workspace_id LIMIT 1)"
         )
     )
-    # A machine serving nobody has no workspace to return to; the old schema has no way to
-    # hold it, and nothing could reach it there anyway.
-    op.execute(sa.text("DELETE FROM machines WHERE workspace_id IS NULL"))
-
-    # Workplaces the machine held outside its kept workspace would collide under the old
-    # (machine, cli) constraint. Their claims and bindings go first: both point at them.
+    # Workplaces outside the machine's kept workspace would collide under the old (machine,
+    # cli) constraint; a machine serving nobody (its approver owned no workspace) keeps none
+    # at all. Their claims and bindings go first: both point at them.
     stray = (
         "SELECT w.id FROM workplaces w JOIN machines m ON m.id = w.machine_id"
-        " WHERE w.workspace_id <> m.workspace_id"
+        " WHERE m.workspace_id IS NULL OR w.workspace_id <> m.workspace_id"
     )
     op.execute(sa.text(f"DELETE FROM run_claims WHERE workplace_id IN ({stray})"))
     op.execute(sa.text(f"DELETE FROM agent_workplace_bindings WHERE workplace_id IN ({stray})"))
     op.execute(sa.text(f"DELETE FROM workplaces WHERE id IN ({stray})"))
+
+    # A machine serving nobody has no workspace to return to; the old schema has no way to
+    # hold it, and nothing could reach it there anyway. Everything still pointing at it goes
+    # first: its spent link code is dropped, as `forget_machine` does. Its own workplaces and
+    # their claims already went above; a claim it still holds on any other workplace (none
+    # should exist) is set free rather than deleted, so that run can still be claimed.
+    homeless = "SELECT id FROM machines WHERE workspace_id IS NULL"
+    op.execute(
+        sa.text(
+            "UPDATE run_claims SET machine_id = NULL, claimed_at = NULL,"
+            " claim_expires_at = NULL, run_token_hash = NULL"
+            f" WHERE machine_id IN ({homeless})"
+        )
+    )
+    op.execute(sa.text(f"DELETE FROM daemon_link_codes WHERE machine_id IN ({homeless})"))
+    op.execute(sa.text(f"DELETE FROM machines WHERE id IN ({homeless})"))
 
     with op.batch_alter_table("machines") as batch:
         batch.alter_column("workspace_id", existing_type=sa.Uuid(), nullable=False)

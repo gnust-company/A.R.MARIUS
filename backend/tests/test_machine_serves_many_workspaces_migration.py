@@ -27,6 +27,8 @@ ALICE = uuid.uuid4()
 WS_ONE, WS_TWO = uuid.uuid4(), uuid.uuid4()
 OLD_BOX, OTHER_BOX = uuid.uuid4(), uuid.uuid4()
 WORKPLACE = uuid.uuid4()
+# Linked by someone who owned no workspace: it serves nobody, yet its link code points at it.
+ORPHAN, ORPHAN_CODE, ORPHAN_PLACE = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 
 
 def _alembic(url: str, verb: str, target: str) -> None:
@@ -153,16 +155,49 @@ def _check_round_trip(async_url: str, sync_url: str) -> None:
                 ),
                 {"m": u(OLD_BOX), "w": u(WS_TWO)},
             )
+            # A machine serving no workspace — what approving a link code yields when the
+            # approver owns none. Its consumed link code still points at it, and a workplace
+            # left behind in a workspace it no longer serves must not stop the way down.
+            cx.execute(
+                text(
+                    "INSERT INTO machines (id, owner_user_id, display_name, token_hash, "
+                    "daemon_version, platform, symlink_capable, max_concurrent, created_at, "
+                    "linked_by) VALUES (:i, :o, 'orphan', :t, '', '', false, 1, "
+                    "'2026-12-06 08:00:00', 'manual')"
+                ),
+                {"i": u(ORPHAN), "o": u(ALICE), "t": uuid.uuid4().hex},
+            )
+            cx.execute(
+                text(
+                    "INSERT INTO daemon_link_codes (id, code, approved_by_user_id, machine_id, "
+                    "reported_platform, reported_daemon_version, reported_hostname, "
+                    "consumed_at, created_at) VALUES (:i, 'ORPH-AN01', :a, :m, '', '', '', "
+                    "'2026-12-06 08:00:00', '2026-12-06 08:00:00')"
+                ),
+                {"i": u(ORPHAN_CODE), "a": u(ALICE), "m": u(ORPHAN)},
+            )
+            cx.execute(
+                text(
+                    "INSERT INTO workplaces (id, workspace_id, machine_id, cli_kind, "
+                    "cli_version, protocol_family, capabilities, ready) VALUES "
+                    "(:i, :w, :m, 'claude_code', '', '', '{}', false)"
+                ),
+                {"i": u(ORPHAN_PLACE), "w": u(WS_ONE), "m": u(ORPHAN)},
+            )
     finally:
         engine.dispose()
 
-    # Down: the column comes back filled from each machine's oldest serving row.
+    # Down: the column comes back filled from each machine's oldest serving row; a machine
+    # serving nobody goes, together with what pointed at it.
     _alembic(async_url, "downgrade", BEFORE)
     back = {
         str(r[0]).replace("-", ""): str(r[1]).replace("-", "")
         for r in _rows(sync_url, "SELECT id, workspace_id FROM machines")
     }
     assert back == {OLD_BOX.hex: WS_ONE.hex, OTHER_BOX.hex: WS_TWO.hex}
+    assert _rows(sync_url, "SELECT id FROM daemon_link_codes WHERE code = 'ORPH-AN01'") == []
+    places = {str(r[0]).replace("-", "") for r in _rows(sync_url, "SELECT id FROM workplaces")}
+    assert places == {WORKPLACE.hex}, places
     engine = create_engine(sync_url)
     try:
         assert "machine_workspaces" not in inspect(engine).get_table_names()
