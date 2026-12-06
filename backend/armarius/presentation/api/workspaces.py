@@ -12,7 +12,9 @@ from armarius.domain.entities.membership import Action, WorkspaceRole
 from armarius.domain.entities.placement import PlacementOption
 from armarius.infrastructure.daemon.workplaces import LinkedMachine
 from armarius.infrastructure.events.workspace_trace import (
+    ControlBusWorkspaceTrace,
     announce_access_changed,
+    announce_machine_linked,
     announce_member_changed,
     announce_membership_revoked,
 )
@@ -168,7 +170,7 @@ async def update_machine(
     A machine in a workspace that is not the caller's reads exactly like one that does not
     exist (Constitution I).
     """
-    await _may_manage_machine(container, user, workspace_id, machine_id)
+    await _may_manage_whole_machine(container, user, workspace_id, machine_id)
     machine = await container.daemon_workplaces.set_ceiling(
         workspace_id, machine_id, body.max_concurrent
     )
@@ -180,8 +182,9 @@ async def update_machine(
 async def _may_manage_machine(
     container: Container, user: object, workspace_id: UUID, machine_id: UUID
 ) -> None:
-    """Its owner manages their machine; an owner of the workspace manages any (spec 005 FR-028).
-    Anyone else in the workspace is refused with the role that would do."""
+    """What touches only *this workspace's* side of a machine: its owner, or an owner of the
+    workspace (spec 005 FR-028, spec 004 FR-006f). Anyone else in the workspace is refused
+    with the role that would do."""
     role = await require_member(container, user, workspace_id)
     owner = await container.daemon_workplaces.owner_of(workspace_id, machine_id)
     if owner is False:
@@ -189,6 +192,22 @@ async def _may_manage_machine(
     if role is WorkspaceRole.OWNER or owner == caller_id(user):
         return
     raise Forbidden("role_required", at_least=str(WorkspaceRole.OWNER))
+
+
+async def _may_manage_whole_machine(
+    container: Container, user: object, workspace_id: UUID, machine_id: UUID
+) -> None:
+    """What reaches past this workspace — removing the machine outright, or its ceiling,
+    which counts across every workspace it serves: its owner only (spec 004 FR-006f).
+
+    Not a role question, so nobody is told a role would do: an owner of this workspace
+    deciding for the other workspaces the machine serves is exactly what this refuses."""
+    await require_member(container, user, workspace_id)
+    owner = await container.daemon_workplaces.owner_of(workspace_id, machine_id)
+    if owner is False:
+        raise NotFound("machine_not_found")
+    if owner != caller_id(user):
+        raise Forbidden("machine_owner_required")
 
 
 def _machine_out(machine: LinkedMachine) -> MachineOut:
@@ -200,6 +219,7 @@ def _machine_out(machine: LinkedMachine) -> MachineOut:
         daemon_version=machine.daemon_version,
         last_heartbeat_at=machine.last_heartbeat_at,
         reachable=machine.reachable,
+        linked_by=machine.linked_by,
         max_concurrent=machine.max_concurrent,
         update_problem=machine.update_problem,
         owner_user_id=str(machine.owner_user_id) if machine.owner_user_id else None,
@@ -229,7 +249,10 @@ async def remove_machine(
     container: ContainerDep,
     user: CurrentUser,
 ) -> Response:
-    """Take a machine out of this workspace, and take its credential with it (FR-001d).
+    """Remove a machine outright, and take its credential with it (FR-001d).
+
+    Out of **every** workspace it serves, so its owner's alone (spec 004 FR-006f); taking it
+    out of just this workspace is `DELETE …/membership`.
 
     *Người chủ hỏi 2026-09-07: "tại sao thêm máy lại không xóa được máy?"* — và there was no
     door at all: linking existed, reading and adjusting existed, removing did not. That is not
@@ -243,13 +266,59 @@ async def remove_machine(
     A machine in a workspace that is not the caller's reads exactly like one that does not
     exist (Constitution I).
     """
-    await _may_manage_machine(container, user, workspace_id, machine_id)
+    await _may_manage_whole_machine(container, user, workspace_id, machine_id)
     unplaced = await container.daemon_workplaces.remove(workspace_id, machine_id)
     if unplaced is None:
         raise NotFound("machine_not_found")
     # Losing a place is a change of place too: without this, an agent that answered a moment
     # ago is believed online for another ninety seconds on a machine that no longer exists
     # (FR-006e).
+    await container.liveness.placement_changed(unplaced)
+    return Response(status_code=204)
+
+
+@router.put("/workspaces/{workspace_id}/machines/{machine_id}/membership")
+async def bring_machine_into_workspace(
+    workspace_id: UUID,
+    machine_id: UUID,
+    container: ContainerDep,
+    user: CurrentUser,
+) -> dict[str, str]:
+    """Its owner brings one of their machines into a workspace they belong to (spec 004 FR-006b).
+
+    Its owner only: the screen warns them first that agents placed here run under their own
+    account. Anyone else — an owner of this workspace included — and a machine that is not
+    the caller's read exactly like one that does not exist (Constitution I).
+    """
+    await require_member(container, user, workspace_id)
+    if not await container.daemon_workplaces.join_workspace(
+        workspace_id, machine_id, caller_id(user)
+    ):
+        raise NotFound("machine_not_found")
+    await announce_machine_linked(ControlBusWorkspaceTrace(container.control_bus), workspace_id)
+    return {"status": "serving"}
+
+
+@router.delete(
+    "/workspaces/{workspace_id}/machines/{machine_id}/membership", status_code=204
+)
+async def take_machine_out_of_workspace(
+    workspace_id: UUID,
+    machine_id: UUID,
+    container: ContainerDep,
+    user: CurrentUser,
+) -> Response:
+    """Take a machine out of this workspace and leave it serving the others (spec 004 FR-006e).
+
+    Its owner may, and so may an owner of this workspace (FR-006f): what goes is this
+    workspace's side only — its workplaces here, and the agents placed on them become
+    unplaced. The machine keeps its token and its other workspaces. Removing it outright is
+    the other door, and its owner's alone.
+    """
+    await _may_manage_machine(container, user, workspace_id, machine_id)
+    unplaced = await container.daemon_workplaces.leave_workspace(workspace_id, machine_id)
+    if unplaced is None:
+        raise NotFound("machine_not_found")
     await container.liveness.placement_changed(unplaced)
     return Response(status_code=204)
 

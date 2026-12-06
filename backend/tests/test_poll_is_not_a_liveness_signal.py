@@ -26,7 +26,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 
 from armarius.infrastructure.daemon.liveness import DaemonLivenessProbe
-from armarius.infrastructure.daemon.models import MachineModel
+from armarius.infrastructure.daemon.models import MachineModel, MachineWorkspaceModel
 from armarius.infrastructure.database.engine import get_sessionmaker
 from armarius.infrastructure.persistence.unit_of_work import make_uow
 from armarius.main import app
@@ -144,7 +144,7 @@ async def _stop_beating(workspace: str, *, silent_for: timedelta) -> None:
     async with get_sessionmaker()() as session:
         await session.execute(
             update(MachineModel)
-            .where(MachineModel.workspace_id == UUID(workspace))
+            .where(MachineModel.id.in_(select(MachineWorkspaceModel.machine_id).where(MachineWorkspaceModel.workspace_id == UUID(workspace))))
             .values(last_heartbeat_at=utcnow() - silent_for)
         )
         await session.commit()
@@ -436,14 +436,14 @@ async def test_a_machine_that_never_beat_is_not_treated_as_fresh() -> None:
         async with get_sessionmaker()() as session:
             await session.execute(
                 update(MachineModel)
-                .where(MachineModel.workspace_id == UUID(workspace))
+                .where(MachineModel.id.in_(select(MachineWorkspaceModel.machine_id).where(MachineWorkspaceModel.workspace_id == UUID(workspace))))
                 .values(last_heartbeat_at=None)
             )
             await session.commit()
             rows = (
                 await session.execute(
                     select(MachineModel.last_heartbeat_at).where(
-                        MachineModel.workspace_id == UUID(workspace)
+                        MachineModel.id.in_(select(MachineWorkspaceModel.machine_id).where(MachineWorkspaceModel.workspace_id == UUID(workspace)))
                     )
                 )
             ).scalars().all()

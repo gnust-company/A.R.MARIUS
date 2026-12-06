@@ -502,6 +502,9 @@ class MachineOut(_Out):
     # Whether it is answering right now, decided by the same rule that decides whether an
     # agent on it is online — one rule, so the two screens can never contradict each other.
     reachable: bool
+    # `manual` or `desktop`: whether the desktop app linked it (spec 004 FR-008). Nothing on
+    # this shape says which other workspaces the machine serves (FR-006d).
+    linked_by: str = "manual"
     # The ceiling FR-008 says the patron sets. On the read model as well as behind the door
     # that changes it, because the screen has to show what it is before offering to change it.
     max_concurrent: int = 1
@@ -571,6 +574,10 @@ class MariusCreatedOut(MariusOut):
 
 
 class MetaOut(BaseModel):
+    # Says this server is Armarius at all: the desktop app asks before saving an address, so
+    # a typo landing on some other service is told apart from an Armarius it cannot reach
+    # (spec 004 research R4).
+    service: str = "armarius"
     version: str
     public_base_url: str
     adapters: list[str]

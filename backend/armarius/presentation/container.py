@@ -133,6 +133,17 @@ def build_container() -> Container:
     event_bus = InMemoryEventBus()
     control_bus = TopicEventBus()
 
+    async def tell_machine_to_resync(machine_id: UUID) -> None:
+        """The set of workspaces this machine serves changed: report your CLIs again.
+
+        Same road as the work nudge (`nudge_machine`) and the same kind of thing — a signal
+        with nothing in it (spec 004 `workplaces.resync`). The daemon answers with
+        `PUT /daemon/workplaces`, which creates or forgets its workplaces in each workspace.
+        """
+        await control_bus.publish(machine_topic(machine_id), "workplaces.resync", {})
+
+    workplaces_service = DaemonWorkplaceService(on_resync=tell_machine_to_resync)
+
     registry = InMemoryAdapterRegistry()
     registry.register(EchoAdapter())
 
@@ -183,7 +194,9 @@ def build_container() -> Container:
     # as it is made (FR-110). One instance rather than two — nothing here holds state, so two
     # could not disagree, but one is one fewer thing to wonder about.
     workspace_agent = WorkspaceAgentService(uow_factory, liveness=liveness_for_chat)
-    workspaces = WorkspaceService(uow_factory, skills, workspace_agent)
+    workspaces = WorkspaceService(
+        uow_factory, skills, workspace_agent, on_providers_added=tell_machine_to_resync
+    )
     members = MemberService(uow_factory, control_bus)
 
     # The reminder ladder reads each project's own tiers (FR-065), but the full project
@@ -446,7 +459,7 @@ def build_container() -> Container:
     members.attach_departure(
         DepartureService(
             uow_factory,
-            places=DaemonWorkplaceService(),
+            places=workplaces_service,
             liveness=liveness,
             wake=wake_engine,
             inbox=inbox,
@@ -515,7 +528,7 @@ def build_container() -> Container:
         ),
         daemon_link_guard=LinkDoorGuard(),
         daemon_housekeeping=DaemonHousekeepingService(),
-        daemon_workplaces=DaemonWorkplaceService(),
+        daemon_workplaces=workplaces_service,
         run_auth=RunTokenAuthenticator(),
         uow_factory=uow_factory,
     )

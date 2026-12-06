@@ -795,6 +795,18 @@ class PlacementRepository(ABC):
         """Put an agent at a placement, once. Refuses an agent that already has one."""
 
     @abstractmethod
+    async def open_for_new_workspace(
+        self, owner_user_id: UUID, workspace_id: UUID
+    ) -> Sequence[UUID]:
+        """Bring everything this person provides places on into a workspace they just made
+        (spec 004 FR-006), in the caller's transaction.
+
+        Answers with opaque ids — one per provider brought in — for the caller to hand, after
+        commit, to whatever tells each provider to report its places again. The business
+        layer never learns what a provider is (Constitution III).
+        """
+
+    @abstractmethod
     async def placed_at(self, marius_ids: Sequence[UUID]) -> Mapping[UUID, Placement]:
         """Where each of these agents was put, as the place stands **right now**.
 

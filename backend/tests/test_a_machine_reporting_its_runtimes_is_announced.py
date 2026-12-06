@@ -66,14 +66,35 @@ async def test_a_machine_stopping_is_announced_too() -> None:
 
 
 async def test_another_workspace_hears_nothing() -> None:
+    """A workspace the machine does not serve — someone else's — hears nothing of it.
+
+    Someone else's, since spec 004: a workspace its owner makes is served by their
+    machines (FR-006), so it is no longer a workspace the machine has nothing to do with.
+    """
     async with _client() as c:
         machine = await link_machine(c, "own-channel@armarius.dev")
-        made = await c.post(
-            "/v1/workspaces", headers=machine.headers, json={"name": "Xưởng im lặng"}
-        )
-        quiet = made.json()["id"]
+        stranger = await link_machine(c, "other-channel@armarius.dev", hostname="khac")
+        quiet = stranger.workspace_id
+        before = len(_reported(quiet))
 
         await link_machine_to(c, machine.headers, machine.workspace_id, hostname="may-hai")
 
-        assert _reported(quiet) == []
+        assert len(_reported(quiet)) == before
         assert len(_reported(machine.workspace_id)) == 2
+
+
+async def test_a_machine_serving_two_workspaces_is_announced_on_both() -> None:
+    """Spec 004 T007: each workspace the machine serves has a picker that may be open."""
+    from tests.support.machines import serve_also
+
+    async with _client() as c:
+        machine = await link_machine(c, "two-channels@armarius.dev")
+        made = await c.post("/v1/workspaces", headers=machine.headers, json={"name": "Kênh hai"})
+        second = made.json()["id"]
+        before = len(_reported(machine.workspace_id))
+        await serve_also(c, machine, second)
+
+        assert len(_reported(machine.workspace_id)) == before + 1
+        heard = _reported(second)
+        assert len(heard) == 1, heard
+        assert heard[0].data == {"workspace_id": second}

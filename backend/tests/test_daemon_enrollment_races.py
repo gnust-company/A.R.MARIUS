@@ -36,10 +36,12 @@ from uuid import uuid4
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from armarius.domain.entities.membership import Membership, WorkspaceRole
 from armarius.domain.entities.user import User
 from armarius.domain.entities.workspace import Workspace
 from armarius.infrastructure.daemon.enrollment import DaemonEnrollmentService
 from armarius.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
+from armarius.shared.clock import utcnow
 from armarius.shared.errors import Conflict, NotFound
 
 
@@ -71,6 +73,16 @@ async def _two_patrons(
             await uow.users.add(user)
             workspace = Workspace(name=name, slug=name, owner_user_id=str(user.id))
             await uow.workspaces.add(workspace)
+            # The creator is its owner in the member table, as `create_workspace` writes it: a
+            # machine approved by this person serves the workspaces they own (spec 004 FR-006).
+            await uow.memberships.add(
+                Membership(
+                    workspace_id=workspace.id,
+                    user_id=user.id,
+                    role=WorkspaceRole.OWNER,
+                    joined_at=utcnow(),
+                )
+            )
             made.append((user, workspace))
         await uow.commit()
     return made[0], made[1]
@@ -87,7 +99,7 @@ async def test_two_approvals_at_once_leave_exactly_one_approver(
     async def approve(user: User, workspace: Workspace) -> Workspace | Exception:
         try:
             await service.approve_link(
-                started.code, workspace_id=workspace.id, approved_by_user_id=user.id
+                started.code, approved_by_user_id=user.id
             )
             return workspace
         except Conflict as refused:
@@ -104,7 +116,8 @@ async def test_two_approvals_at_once_leave_exactly_one_approver(
     # …and the machine goes to the workspace of whoever was told they approved it.
     issued = await service.poll_link(started.code)
     assert issued is not None
-    assert issued.workspace_id == winners[0].id
+    identity = await service.authenticate(issued.token)
+    assert identity is not None and identity.workspace_ids == {winners[0].id}
 
 
 async def test_two_polls_at_once_mint_exactly_one_token(
@@ -115,7 +128,7 @@ async def test_two_polls_at_once_mint_exactly_one_token(
     (patron, workspace), _ = await _two_patrons(sessions)
     started = await service.start_link(platform="linux", daemon_version="0.1.0", hostname="box")
     await service.approve_link(
-        started.code, workspace_id=workspace.id, approved_by_user_id=patron.id
+        started.code, approved_by_user_id=patron.id
     )
 
     async def poll() -> object:
@@ -157,7 +170,7 @@ async def test_only_a_token_this_server_issued_opens_anything(
     (patron, workspace), _ = await _two_patrons(sessions)
     started = await service.start_link(platform="linux", daemon_version="0.1.0", hostname="box")
     await service.approve_link(
-        started.code, workspace_id=workspace.id, approved_by_user_id=patron.id
+        started.code, approved_by_user_id=patron.id
     )
     issued = await service.poll_link(started.code)
     assert issued is not None

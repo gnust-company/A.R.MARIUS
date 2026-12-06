@@ -29,6 +29,7 @@ from armarius.infrastructure.daemon.models import (
     MachineModel,
     WorkplaceModel,
 )
+from armarius.infrastructure.daemon.serving import machines_of, serve_workspace
 from armarius.infrastructure.database.models import WorkspaceMemberModel
 from armarius.shared.clock import utcnow
 from armarius.shared.config import settings
@@ -111,6 +112,18 @@ class SqlPlacementRepository(PlacementRepository):
             return True
         member = await self._s.get(WorkspaceMemberModel, (row.workspace_id, who))
         return member is not None and member.role == "owner"
+
+    async def open_for_new_workspace(
+        self, owner_user_id: UUID, workspace_id: UUID
+    ) -> Sequence[UUID]:
+        # A provider here is a machine: every machine its owner has joins the workspace
+        # they created (spec 004 FR-006), and each is told afterwards to report again.
+        now = self._clock()
+        brought: list[UUID] = []
+        for machine_id in await machines_of(self._s, owner_user_id):
+            if await serve_workspace(self._s, machine_id, workspace_id, now):
+                brought.append(machine_id)
+        return brought
 
     async def let_go_of_runs(self, run_ids: Sequence[UUID]) -> None:
         # A claim gone is what the next heartbeat reads as *stop this run* (`cancel`).

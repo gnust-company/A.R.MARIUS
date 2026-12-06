@@ -257,8 +257,8 @@ async def _hand_the_turn_to_a_machine(ws_id: str):
     assert binding is not None
     machine = MachineIdentity(
         machine_id=await _machine_of(binding.workplace_id),
-        workspace_id=binding.workspace_id,
         owner_user_id=uuid4(),
+        workspace_ids=frozenset({binding.workspace_id}),
         token_expires_at=None,
     )
     claims = app.state.container.daemon_claims

@@ -19,7 +19,8 @@ single answer (FR-006a).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import logging
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
@@ -29,15 +30,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from armarius.domain.entities.placement import PlacementOption
-from armarius.infrastructure.daemon.cleanup import forget_machine
+from armarius.infrastructure.daemon.cleanup import forget_machine, leave_workspace
 from armarius.infrastructure.daemon.enrollment import MachineIdentity
 from armarius.infrastructure.daemon.models import (
     AgentWorkplaceBindingModel,
     MachineModel,
+    MachineWorkspaceModel,
     RunClaimModel,
     WorkplaceModel,
 )
 from armarius.infrastructure.daemon.placement import options_of
+from armarius.infrastructure.daemon.serving import serve_workspace
 from armarius.infrastructure.database.engine import get_sessionmaker
 from armarius.infrastructure.database.models import (
     MariusModel,
@@ -77,8 +80,9 @@ MIN_CEILING = 1
 MAX_CEILING = 64
 
 # How many times a sync is retried when two of them collide on the unique index over
-# (machine_id, cli_kind). One retry is enough by construction: after the loser rolls back, the
-# row the winner inserted is there to be found, so the second pass updates instead of inserting.
+# (machine_id, workspace_id, cli_kind). One retry is enough by construction: after the loser
+# rolls back, the row the winner inserted is there to be found, so the second pass updates
+# instead of inserting.
 _SYNC_ATTEMPTS = 2
 
 
@@ -101,6 +105,8 @@ class SyncedWorkplace:
     """One workplace after the sync, as the machine is told about it."""
 
     id: UUID
+    # Which workspace this one serves: a machine holds one workplace per workspace per CLI.
+    workspace_id: UUID
     cli_kind: str
     ready: bool
     not_ready_reason: str | None
@@ -164,6 +170,17 @@ class MachineWorkplace:
 
 
 @dataclass(frozen=True)
+class OwnedMachine:
+    """One of a person's own machines, as the list of *my machines* reads it."""
+
+    id: UUID
+    display_name: str
+    platform: str
+    linked_by: str
+    reachable: bool
+
+
+@dataclass(frozen=True)
 class LinkedMachine:
     """One machine, everything it can run, and everyone who lives on it."""
 
@@ -183,6 +200,8 @@ class LinkedMachine:
     # Who linked it, and so whose machine and CLI accounts its agents run on (spec 005 FR-025).
     owner_user_id: UUID | None = None
     owner_name: str = ""
+    # How it was linked: `manual` or `desktop` (spec 004 FR-008).
+    linked_by: str = "manual"
 
 
 class DaemonWorkplaceService:
@@ -193,9 +212,23 @@ class DaemonWorkplaceService:
         sessionmaker: async_sessionmaker[AsyncSession] | None = None,
         *,
         clock: Callable[[], datetime] = utcnow,
+        on_resync: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> None:
         self._sessionmaker = sessionmaker
         self._clock = clock
+        # Tells one machine to report its CLIs again, because the set of workspaces it
+        # serves just changed (spec 004 `workplaces.resync`). Optional so a test about rows
+        # need not stand up a bus; `None` tells nobody.
+        self._on_resync = on_resync
+
+    async def _resync(self, machine_id: UUID) -> None:
+        if self._on_resync is None:
+            return
+        try:
+            await self._on_resync(machine_id)
+        except Exception:  # pragma: no cover - the rows are already right; the daemon's
+            # next start or sync catches up with them.
+            logging.getLogger(__name__).exception("could not tell machine %s to resync", machine_id)
 
     def _sessions(self) -> async_sessionmaker[AsyncSession]:
         # Resolved on use rather than in __init__, for the reason given in enrollment.py: the
@@ -246,13 +279,16 @@ class DaemonWorkplaceService:
         now = self._clock()
         async with self._sessions()() as session:
             try:
+                # One workplace per (workspace, CLI): the machine's list is fanned out to
+                # every workspace it serves (spec 004 FR-006a), so the same CLI is offered
+                # in each of them and claims there independently.
                 found = await session.execute(
                     select(WorkplaceModel).where(
                         WorkplaceModel.machine_id == machine.machine_id,
-                        WorkplaceModel.workspace_id == machine.workspace_id,
+                        WorkplaceModel.workspace_id.in_(list(machine.workspace_ids)),
                     )
                 )
-                stored = {row.cli_kind: row for row in found.scalars()}
+                stored = {(row.workspace_id, row.cli_kind): row for row in found.scalars()}
 
                 machine_row = await session.get(MachineModel, machine.machine_id)
                 if machine_row is not None:
@@ -277,12 +313,14 @@ class DaemonWorkplaceService:
                 # lands on every workplace on it.
                 blocked = None if symlink_capable else REASON_LINK_UNSUPPORTED
 
-                for one in reported:
-                    row = stored.pop(one.cli_kind, None)
+                for workspace_id, one in (
+                    (ws, one) for ws in sorted(machine.workspace_ids) for one in reported
+                ):
+                    row = stored.pop((workspace_id, one.cli_kind), None)
                     if row is None:
                         row = WorkplaceModel(
                             id=uuid4(),
-                            workspace_id=machine.workspace_id,
+                            workspace_id=workspace_id,
                             machine_id=machine.machine_id,
                             cli_kind=one.cli_kind,
                             created_at=now,
@@ -324,6 +362,7 @@ class DaemonWorkplaceService:
             synced = [
                 SyncedWorkplace(
                     id=row.id,
+                    workspace_id=row.workspace_id,
                     cli_kind=row.cli_kind,
                     ready=row.ready,
                     not_ready_reason=row.not_ready_reason,
@@ -354,10 +393,7 @@ class DaemonWorkplaceService:
             try:
                 await session.execute(
                     update(MachineModel)
-                    .where(
-                        MachineModel.id == machine.machine_id,
-                        MachineModel.workspace_id == machine.workspace_id,
-                    )
+                    .where(MachineModel.id == machine.machine_id)
                     # Written on every beat, absent included: a daemon that stopped sending a
                     # problem is a daemon that no longer has one (FR-008n, revised 2026-10-28).
                     .values(
@@ -377,7 +413,7 @@ class DaemonWorkplaceService:
                     waiting = await session.execute(
                         select(RunClaimModel.run_id)
                         .where(
-                            RunClaimModel.workspace_id == machine.workspace_id,
+                            RunClaimModel.workspace_id.in_(list(machine.workspace_ids)),
                             RunClaimModel.workplace_id.in_(mine),
                             RunClaimModel.machine_id.is_(None),
                         )
@@ -389,7 +425,7 @@ class DaemonWorkplaceService:
                 if running:
                     held = await session.execute(
                         select(RunClaimModel.run_id).where(
-                            RunClaimModel.workspace_id == machine.workspace_id,
+                            RunClaimModel.workspace_id.in_(list(machine.workspace_ids)),
                             RunClaimModel.machine_id == machine.machine_id,
                             RunClaimModel.run_id.in_(list(running)),
                         )
@@ -518,7 +554,11 @@ class DaemonWorkplaceService:
                 (
                     await session.execute(
                         select(MachineModel)
-                        .where(MachineModel.workspace_id == workspace_id)
+                        .join(
+                            MachineWorkspaceModel,
+                            MachineWorkspaceModel.machine_id == MachineModel.id,
+                        )
+                        .where(MachineWorkspaceModel.workspace_id == workspace_id)
                         .order_by(MachineModel.display_name, MachineModel.id)
                     )
                 ).scalars()
@@ -590,6 +630,7 @@ class DaemonWorkplaceService:
                 last_heartbeat_at=as_utc(machine.last_heartbeat_at),
                 max_concurrent=machine.max_concurrent,
                 update_problem=machine.update_problem,
+                linked_by=machine.linked_by or "manual",
                 reachable=(
                     machine.last_heartbeat_at is not None
                     and as_utc(machine.last_heartbeat_at) > cutoff
@@ -634,14 +675,7 @@ class DaemonWorkplaceService:
                 most=str(MAX_CEILING),
             )
         async with self._sessions()() as session:
-            row = (
-                await session.execute(
-                    select(MachineModel).where(
-                        MachineModel.id == machine_id,
-                        MachineModel.workspace_id == workspace_id,
-                    )
-                )
-            ).scalar_one_or_none()
+            row = await _serving(session, workspace_id, machine_id)
             if row is None:
                 return None
             row.max_concurrent = ceiling
@@ -657,20 +691,29 @@ class DaemonWorkplaceService:
     async def owner_of(self, workspace_id: UUID, machine_id: UUID) -> UUID | None | bool:
         """Who linked this machine; `False` when it is not in this workspace at all."""
         async with self._sessions()() as session:
-            machine = await session.get(MachineModel, machine_id)
-        if machine is None or machine.workspace_id != workspace_id:
+            machine = await _serving(session, workspace_id, machine_id)
+        if machine is None:
             return False
         return machine.owner_user_id
 
     async def withdraw(self, workspace_id: UUID, user_id: UUID) -> list[UUID]:
-        """Take out every machine `user_id` linked to this workspace (spec 005 FR-016) — each
-        the way a person removing it would. Returns the agents left with nowhere to work."""
+        """Take every machine of `user_id` out of this workspace (spec 005 FR-016).
+
+        Out of **this workspace only** (spec 004 FR-006b, SC-008): the machine is its owner's
+        and keeps serving their other workspaces with the same token. Removing it outright
+        here would let leaving one workspace kill the machine everywhere else. Returns the
+        agents left with nowhere to work."""
         async with self._sessions()() as session:
             mine = list(
                 (
                     await session.execute(
-                        select(MachineModel.id).where(
-                            MachineModel.workspace_id == workspace_id,
+                        select(MachineModel.id)
+                        .join(
+                            MachineWorkspaceModel,
+                            MachineWorkspaceModel.machine_id == MachineModel.id,
+                        )
+                        .where(
+                            MachineWorkspaceModel.workspace_id == workspace_id,
                             MachineModel.owner_user_id == user_id,
                         )
                     )
@@ -678,8 +721,85 @@ class DaemonWorkplaceService:
             )
         homeless: list[UUID] = []
         for machine_id in mine:
-            homeless.extend(await self.remove(workspace_id, machine_id) or [])
+            homeless.extend(await self.leave_workspace(workspace_id, machine_id) or [])
         return homeless
+
+    async def mine(self, user_id: UUID) -> list[OwnedMachine]:
+        """Every machine this person owns, wherever it serves (spec 004 `GET /v1/me/machines`).
+
+        Nothing here says which workspaces a machine serves: the screen compares with the list
+        of the workspace it is showing (FR-006d).
+        """
+        cutoff = self._clock() - timedelta(seconds=settings.machine_unreachable_after_seconds)
+        async with self._sessions()() as session:
+            rows = (
+                await session.execute(
+                    select(MachineModel)
+                    .where(MachineModel.owner_user_id == user_id)
+                    .order_by(MachineModel.display_name, MachineModel.id)
+                )
+            ).scalars()
+            return [
+                OwnedMachine(
+                    id=row.id,
+                    display_name=row.display_name or "",
+                    platform=row.platform or "",
+                    linked_by=row.linked_by,
+                    reachable=(
+                        row.last_heartbeat_at is not None
+                        and as_utc(row.last_heartbeat_at) > cutoff
+                    ),
+                )
+                for row in rows
+            ]
+
+    async def join_workspace(self, workspace_id: UUID, machine_id: UUID, owner_id: UUID) -> bool:
+        """Its owner brings a machine into a workspace they belong to (spec 004 FR-006b).
+
+        False when the machine is not theirs — which the door reads as *not there*. Bringing it
+        in twice is the same as once. The machine is told to report again, and the workspace
+        hears that a machine arrived.
+        """
+        async with self._sessions()() as session:
+            machine = await session.get(MachineModel, machine_id)
+            if machine is None or machine.owner_user_id != owner_id:
+                return False
+            added = await serve_workspace(session, machine_id, workspace_id, self._clock())
+            await session.commit()
+        if added:
+            await self._resync(machine_id)
+        return True
+
+    async def leave_workspace(self, workspace_id: UUID, machine_id: UUID) -> list[UUID] | None:
+        """Take a machine out of one workspace and leave it serving the rest (FR-006e).
+
+        Answers with the agents placed on it here, now unplaced — or `None` when the machine
+        does not serve this workspace, which reads exactly like a machine that does not exist
+        (Constitution I). The machine is then told to report its CLIs again, so its own list
+        stops naming the workplaces that are gone.
+        """
+        async with self._sessions()() as session:
+            if await _serving(session, workspace_id, machine_id) is None:
+                return None
+            unplaced = list(
+                (
+                    await session.execute(
+                        select(AgentWorkplaceBindingModel.marius_id)
+                        .join(
+                            WorkplaceModel,
+                            WorkplaceModel.id == AgentWorkplaceBindingModel.workplace_id,
+                        )
+                        .where(
+                            WorkplaceModel.machine_id == machine_id,
+                            WorkplaceModel.workspace_id == workspace_id,
+                        )
+                    )
+                ).scalars()
+            )
+            await leave_workspace(session, machine_id, workspace_id)
+            await session.commit()
+        await self._resync(machine_id)
+        return unplaced
 
     async def remove(self, workspace_id: UUID, machine_id: UUID) -> list[UUID] | None:
         """Take a machine out of its workspace (FR-001d).
@@ -707,14 +827,7 @@ class DaemonWorkplaceService:
         answers exactly like one that does not exist (Constitution I).
         """
         async with self._sessions()() as session:
-            row = (
-                await session.execute(
-                    select(MachineModel.id).where(
-                        MachineModel.id == machine_id,
-                        MachineModel.workspace_id == workspace_id,
-                    )
-                )
-            ).scalar_one_or_none()
+            row = await _serving(session, workspace_id, machine_id)
             if row is None:
                 return None
             # Read before the bindings go: afterwards nothing records who lived here.
@@ -747,8 +860,28 @@ class DaemonWorkplaceService:
             select(WorkplaceModel)
             .where(
                 WorkplaceModel.machine_id == machine.machine_id,
-                WorkplaceModel.workspace_id == machine.workspace_id,
+                WorkplaceModel.workspace_id.in_(list(machine.workspace_ids)),
             )
-            .order_by(WorkplaceModel.cli_kind)
+            .order_by(WorkplaceModel.cli_kind, WorkplaceModel.workspace_id)
         )
         return list(rows.scalars())
+
+
+async def _serving(
+    session: AsyncSession, workspace_id: UUID, machine_id: UUID
+) -> MachineModel | None:
+    """The machine, if it serves this workspace; `None` otherwise.
+
+    The one way a workspace-scoped door finds a machine, so a machine serving somebody
+    else's workspace answers exactly like one that does not exist (Constitution I).
+    """
+    return (
+        await session.execute(
+            select(MachineModel)
+            .join(MachineWorkspaceModel, MachineWorkspaceModel.machine_id == MachineModel.id)
+            .where(
+                MachineModel.id == machine_id,
+                MachineWorkspaceModel.workspace_id == workspace_id,
+            )
+        )
+    ).scalar_one_or_none()

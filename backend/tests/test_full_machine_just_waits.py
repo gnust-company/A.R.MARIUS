@@ -52,6 +52,7 @@ from armarius.infrastructure.daemon.enrollment import MachineIdentity
 from armarius.infrastructure.daemon.models import (
     AgentWorkplaceBindingModel,
     MachineModel,
+    MachineWorkspaceModel,
     RunClaimModel,
     WorkplaceModel,
 )
@@ -127,13 +128,17 @@ async def _a_machine_with_six_jobs(
         session.add(
             MachineModel(
                 id=machine_id,
-                workspace_id=workspace_id,
                 owner_user_id=UUID(str(person.id)),
                 display_name="box",
                 token_hash=f"test-{uuid4().hex}",
                 max_concurrent=CEILING,
                 last_heartbeat_at=now,
                 created_at=now,
+            )
+        )
+        session.add(
+            MachineWorkspaceModel(
+                machine_id=machine_id, workspace_id=workspace_id, created_at=now
             )
         )
         session.add(
@@ -214,8 +219,8 @@ async def _a_machine_with_six_jobs(
     return FullMachine(
         machine=MachineIdentity(
             machine_id=machine_id,
-            workspace_id=workspace_id,
             owner_user_id=UUID(str(person.id)),
+            workspace_ids=frozenset({workspace_id}),
             token_expires_at=None,
         ),
         workplace_id=workplace_id,
@@ -434,3 +439,146 @@ async def test_one_slot_frees_and_only_one_job_goes(sessions) -> None:  # noqa: 
             select(RunClaimModel.run_id).where(RunClaimModel.machine_id.is_(None))
         )
     assert left.scalars().all() == [], "còn việc nằm lại trên kệ dù máy đã có chỗ"
+
+
+# ── trần đếm theo máy, gộp mọi workspace (đặc tả 004, T006) ──────────────────────
+
+
+async def _one_waiting_run_in(
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    machine_id: UUID,
+    workspace_id: UUID,
+) -> tuple[UUID, UUID]:
+    """Thêm vào một workspace: chỗ làm của máy, một agent, một dự án, một việc chờ trên kệ."""
+    workplace_id, marius_id, project_id, task_id, run_id = (uuid4() for _ in range(5))
+    now = utcnow()
+    async with sessions() as session:
+        session.add(
+            MachineWorkspaceModel(machine_id=machine_id, workspace_id=workspace_id, created_at=now)
+        )
+        session.add(
+            WorkplaceModel(
+                id=workplace_id,
+                workspace_id=workspace_id,
+                machine_id=machine_id,
+                cli_kind="claude_code",
+                ready=True,
+                created_at=now,
+            )
+        )
+        session.add(
+            MariusModel(
+                id=marius_id,
+                workspace_id=workspace_id,
+                name="Hai",
+                adapter_type="daemon",
+                created_at=now,
+            )
+        )
+        session.add(
+            ProjectModel(
+                id=project_id,
+                workspace_id=workspace_id,
+                name="Gemini",
+                slug=f"gemini-{project_id.hex[:6]}",
+                key=project_id.hex[:6].upper(),
+                status=ProjectStatus.OPERATING.value,
+                created_at=now,
+            )
+        )
+        await session.flush()
+        session.add(
+            AgentWorkplaceBindingModel(
+                marius_id=marius_id,
+                workspace_id=workspace_id,
+                workplace_id=workplace_id,
+                created_at=now,
+            )
+        )
+        session.add(
+            TaskModel(
+                id=task_id,
+                project_id=project_id,
+                title="Ship the other thing",
+                description="Whatever the patron asked for.",
+                status=TaskStatus.IN_PROGRESS.value,
+                assigned_marius_id=marius_id,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        session.add(
+            RunModel(
+                id=run_id,
+                project_id=project_id,
+                marius_id=marius_id,
+                task_id=task_id,
+                adapter_type="daemon",
+                status=RunStatus.QUEUED.value,
+                created_at=now,
+            )
+        )
+        await session.commit()
+    await DaemonClaimService(sessions).offer(
+        run_id=run_id, workspace_id=workspace_id, workplace_id=workplace_id
+    )
+    return workplace_id, run_id
+
+
+async def test_the_ceiling_is_the_machines_across_every_workspace(sessions) -> None:  # noqa: ANN001
+    """Trần 1, hai workspace, mỗi bên một việc chờ: chỉ một việc đi; nó xong thì việc kia mới đi.
+
+    Đếm theo một workspace thì máy phục vụ ba workspace chạy gấp ba trần người chủ đặt.
+    """
+    world = await _a_machine_with_six_jobs(sessions)
+    async with sessions() as session:
+        await session.execute(
+            update(MachineModel)
+            .where(MachineModel.id == world.machine.machine_id)
+            .values(max_concurrent=1)
+        )
+        # Chỉ giữ một việc chờ ở workspace đầu, cho phép đếm dễ đọc.
+        await session.execute(
+            update(RunModel)
+            .where(RunModel.id.in_(world.holding))
+            .values(status=RunStatus.STOPPED.value)
+        )
+        await session.commit()
+
+    async with SqlAlchemyUnitOfWork(sessions) as uow:
+        other = Workspace(name="WS2", slug="ws2", owner_user_id=str(world.machine.owner_user_id))
+        await uow.workspaces.add(other)
+        await uow.commit()
+    other_id = UUID(str(other.id))
+    other_place, other_run = await _one_waiting_run_in(
+        sessions, machine_id=world.machine.machine_id, workspace_id=other_id
+    )
+    machine = MachineIdentity(
+        machine_id=world.machine.machine_id,
+        owner_user_id=world.machine.owner_user_id,
+        workspace_ids=world.machine.workspace_ids | {other_id},
+        token_expires_at=None,
+    )
+
+    service = DaemonClaimService(sessions)
+    first = await service.claim(
+        machine, workplace_ids=[world.workplace_id, other_place], free_slots=10
+    )
+    assert len(first) == 1, f"trần 1 mà máy lấy {len(first)} việc từ hai workspace"
+    again = await service.claim(
+        machine, workplace_ids=[world.workplace_id, other_place], free_slots=10
+    )
+    assert again == [], "máy đầy vẫn nhận thêm việc từ workspace kia"
+
+    async with sessions() as session:
+        await session.execute(
+            update(RunModel)
+            .where(RunModel.id == first[0].run_id)
+            .values(status=RunStatus.COMPLETED.value, finished_at=utcnow())
+        )
+        await session.commit()
+    then = await service.claim(
+        machine, workplace_ids=[world.workplace_id, other_place], free_slots=10
+    )
+    assert {g.run_id for g in first} | {g.run_id for g in then} == {world.sixth_run, other_run}

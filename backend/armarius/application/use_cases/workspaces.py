@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -67,10 +67,26 @@ class WorkspaceService:
         uow_factory: UowFactory,
         skills: SkillService | None = None,
         workspace_agent: WorkspaceAgentService | None = None,
+        on_providers_added: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> None:
         self._uow = uow_factory
         self._skills = skills or SkillService(uow_factory)
         self._workspace_agent = workspace_agent or WorkspaceAgentService(uow_factory)
+        self._on_providers_added = on_providers_added
+
+    async def _tell_providers(self, providers: Sequence[UUID]) -> None:
+        """Ask each provider brought into a new workspace to report its places again.
+
+        After the commit, so whoever answers finds the rows there. A failure is logged and
+        swallowed for the reason `_settle_host` gives: the workspace already exists.
+        """
+        if self._on_providers_added is None:
+            return
+        for provider in providers:
+            try:
+                await self._on_providers_added(provider)
+            except Exception:  # noqa: BLE001 - the workspace is created either way
+                logger.exception("could not tell provider %s about a new workspace", provider)
 
     async def _settle_host(self, workspace_id: UUID) -> None:
         """Give this workspace its host, and never let that be why creating one failed.
@@ -104,7 +120,13 @@ class WorkspaceService:
             )
             created = await uow.workspaces.add(ws)
             await _first_owner(uow, created)
+            # The creator is its owner, so their own places come with it (spec 004 FR-006).
+            creator = _as_user_id(owner_user_id)
+            providers: Sequence[UUID] = ()
+            if creator is not None:
+                providers = await uow.placements.open_for_new_workspace(creator, created.id)
             await uow.commit()
+        await self._tell_providers(providers)
         # Ship the built-in Skill Shop entries so the workspace is ready. A project is
         # NOT auto-created anywhere — the patron commissions the first project explicitly
         # (the board's empty state guides them); inviting an agent no longer creates one

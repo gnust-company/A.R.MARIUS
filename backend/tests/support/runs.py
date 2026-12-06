@@ -96,8 +96,8 @@ async def open_run(
     granted = await claims.claim(
         MachineIdentity(
             machine_id=workplace.machine_id,
-            workspace_id=binding.workspace_id,
             owner_user_id=uuid4(),
+            workspace_ids=frozenset({binding.workspace_id}),
             token_expires_at=None,
         ),
         workplace_ids=[binding.workplace_id],
@@ -121,8 +121,8 @@ async def close_run(open_run_: OpenRun) -> None:
     await app.state.container.daemon_claims.finish(
         MachineIdentity(
             machine_id=machine_id,
-            workspace_id=workspace_id,
             owner_user_id=uuid4(),
+            workspace_ids=frozenset({workspace_id}),
             token_expires_at=None,
         ),
         open_run_.run_id,

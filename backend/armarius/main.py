@@ -112,6 +112,7 @@ def create_app() -> FastAPI:
     app.include_router(agent.router)
     app.include_router(daemon.router)
     app.include_router(daemon.people_router)
+    app.include_router(daemon.me_router)
 
     # Mount static files for skills, etc.
     static_dir = Path(__file__).parent.parent / "static"

@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from armarius.application.use_cases.workspace_agent import WorkspaceAgentService
+from armarius.domain.entities.membership import Membership, WorkspaceRole
 from armarius.domain.entities.user import User
 from armarius.domain.entities.workspace import Workspace
 from armarius.infrastructure.daemon.enrollment import DaemonEnrollmentService
@@ -29,6 +30,7 @@ from armarius.infrastructure.daemon.workplaces import (
     ReportedWorkplace,
 )
 from armarius.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
+from armarius.shared.clock import utcnow
 from armarius.shared.errors import Conflict
 
 
@@ -54,12 +56,22 @@ async def test_two_windows_choosing_at_once_leave_one_place_and_one_clear_refusa
         await uow.users.add(user)
         workspace = Workspace(name="dua", slug="dua", owner_user_id=str(user.id))
         await uow.workspaces.add(workspace)
+        # The creator is its owner in the member table, as `create_workspace` writes it: a
+        # machine approved by this person serves the workspaces they own (spec 004 FR-006).
+        await uow.memberships.add(
+            Membership(
+                workspace_id=workspace.id,
+                user_id=user.id,
+                role=WorkspaceRole.OWNER,
+                joined_at=utcnow(),
+            )
+        )
         await uow.commit()
 
     enrollment = DaemonEnrollmentService(sessions)
     started = await enrollment.start_link(platform="linux", daemon_version="0.1.0", hostname="box")
     await enrollment.approve_link(
-        started.code, workspace_id=workspace.id, approved_by_user_id=user.id
+        started.code, approved_by_user_id=user.id
     )
     issued = await enrollment.poll_link(started.code)
     assert issued is not None

@@ -39,7 +39,6 @@ from armarius.infrastructure.events.workspace_trace import (
     ControlBusWorkspaceTrace,
     announce_workplaces_reported,
 )
-from armarius.presentation.api.access import require_member
 from armarius.presentation.api.auth import CurrentUser
 from armarius.presentation.api.web_origin import web_origin
 from armarius.presentation.deps import ContainerDep
@@ -49,6 +48,9 @@ router = APIRouter(prefix="/daemon", tags=["daemon"])
 # The person's side of the same handshake. Separate router because it is a different
 # audience with a different credential, not because it is a different feature.
 people_router = APIRouter(prefix="/v1/machines", tags=["daemon"])
+
+#: A person's own machines, wherever they serve (spec 004).
+me_router = APIRouter(prefix="/v1/me", tags=["daemon"])
 
 
 # ── who is calling ────────────────────────────────────────────────────────────
@@ -108,7 +110,6 @@ class LinkPollOut(BaseModel):
 
     status: str
     machine_id: UUID | None = None
-    workspace_id: UUID | None = None
     token: str | None = None
 
 
@@ -123,7 +124,13 @@ class PendingLinkOut(BaseModel):
 
 
 class ApproveLinkIn(BaseModel):
-    workspace_id: UUID
+    """Empty since spec 004: approving is for the person, not for a workspace.
+
+    A `workspace_id` from a screen still cached from before is accepted and ignored, so an
+    upgrade does not break a page that was open during it.
+    """
+
+    workspace_id: UUID | None = None
 
 
 class RenewOut(BaseModel):
@@ -169,6 +176,9 @@ class WorkplacesIn(BaseModel):
 
 class WorkplaceOut(BaseModel):
     id: UUID
+    # A machine serving several workspaces holds one workplace per workspace per CLI
+    # (spec 004 FR-006a); the daemon keys its table by `id` and records this beside it.
+    workspace_id: UUID
     cli_kind: str
     ready: bool
     not_ready_reason: str | None = None
@@ -461,7 +471,6 @@ async def poll_link(
     return LinkPollOut(
         status="approved",
         machine_id=issued.machine_id,
-        workspace_id=issued.workspace_id,
         token=issued.token,
     )
 
@@ -516,13 +525,15 @@ async def sync_workplaces(
     #
     # Announced on the stopping sync too: a picker that is open right now has to lose the
     # runtime that just closed, not offer it until somebody reloads (FR-125).
-    await announce_workplaces_reported(
-        ControlBusWorkspaceTrace(container.control_bus), machine.workspace_id
-    )
+    trace = ControlBusWorkspaceTrace(container.control_bus)
+    # Every workspace the machine serves has a picker that may be showing its runtimes.
+    for workspace_id in sorted(machine.workspace_ids):
+        await announce_workplaces_reported(trace, workspace_id)
     return WorkplacesOut(
         workplaces=[
             WorkplaceOut(
                 id=row.id,
+                workspace_id=row.workspace_id,
                 cli_kind=row.cli_kind,
                 ready=row.ready,
                 not_ready_reason=row.not_ready_reason,
@@ -766,6 +777,44 @@ def _the_code_was_not_live(miss: NotFound) -> bool:
 
 
 
+class SelfLinkIn(BaseModel):
+    machine_id: UUID | None = None
+    display_name: str = Field(default="", max_length=200)
+    platform: str = Field(default="", max_length=20)
+    linked_by: Literal["desktop", "manual"] = "desktop"
+
+
+class SelfLinkOut(BaseModel):
+    machine_id: UUID
+    token: str
+    token_expires_at: str | None = None
+
+
+@people_router.post("/self-link", response_model=SelfLinkOut)
+async def self_link(
+    body: SelfLinkIn, container: ContainerDep, user: CurrentUser, response: Response
+) -> SelfLinkOut:
+    """Link the machine a signed-in desktop app runs on, no code to type (spec 004 FR-006, R6).
+
+    201 for a new machine, 200 for a new token on one of the caller's own. The token is in
+    this answer and nowhere else; the app hands it to the daemon on stdin.
+    """
+    container.daemon_link_guard.before_a_self_link(str(user.id))
+    issued, created = await container.daemon_enrollment.self_link(
+        user_id=user.id,
+        machine_id=body.machine_id,
+        display_name=body.display_name,
+        platform=body.platform,
+        linked_by=body.linked_by,
+    )
+    response.status_code = 201 if created else 200
+    return SelfLinkOut(
+        machine_id=issued.machine_id,
+        token=issued.token,
+        token_expires_at=issued.token_expires_at.isoformat() if issued.token_expires_at else None,
+    )
+
+
 @people_router.get("/link/{code}", response_model=PendingLinkOut)
 async def describe_link(
     code: str, container: ContainerDep, user: CurrentUser
@@ -795,13 +844,15 @@ async def describe_link(
 
 @people_router.post("/link/{code}/approve", response_model=PendingLinkOut)
 async def approve_link(
-    code: str, body: ApproveLinkIn, container: ContainerDep, user: CurrentUser
+    code: str,
+    container: ContainerDep,
+    user: CurrentUser,
+    body: ApproveLinkIn | None = None,  # noqa: ARG001 - accepted and ignored, see the model
 ) -> PendingLinkOut:
-    """Admit a machine to a workspace the caller owns.
+    """Take a waiting machine as the caller's own (spec 004 FR-006).
 
-    The ownership check comes first and answers 404, matching every other workspace door:
-    approving into someone else's workspace and naming a workspace that does not exist are
-    the same event as far as the caller is allowed to learn.
+    It will serve every workspace the caller is an owner of; others are added from the
+    Machines screen of that workspace (FR-006b). The body may be empty.
 
     This is what guessing a code would be *for*: a machine somebody else is waiting on,
     admitted to the guesser's workspace instead. So it shares the miss budget with the
@@ -809,12 +860,9 @@ async def approve_link(
     two budgets would only mean twice the guesses.
     """
     container.daemon_link_guard.before_a_person_asks(str(user.id))
-    # Any member may link a machine of their own (spec 005 FR-010); the machine belongs to
-    # whoever approves it.
-    await require_member(container, user, body.workspace_id)
     try:
         pending = await container.daemon_enrollment.approve_link(
-            code, workspace_id=body.workspace_id, approved_by_user_id=user.id
+            code, approved_by_user_id=user.id
         )
     except NotFound as miss:
         if _the_code_was_not_live(miss):
@@ -827,3 +875,34 @@ async def approve_link(
         daemon_version=pending.daemon_version,
         expires_at=pending.expires_at.isoformat() if pending.expires_at else None,
     )
+
+
+class OwnedMachineOut(BaseModel):
+    id: UUID
+    display_name: str
+    platform: str
+    linked_by: str
+    reachable: bool
+
+
+@me_router.get("/machines", response_model=list[OwnedMachineOut])
+async def my_machines(container: ContainerDep, user: CurrentUser) -> list[OwnedMachineOut]:
+    """Every machine the caller owns (spec 004 FR-006b).
+
+    What the Machines screen offers to bring into the workspace it is showing. Says nothing
+    about which workspaces each one serves: the screen compares with that workspace's own
+    list (FR-006d). Only the caller's own machines, so there is nothing of anyone else's to
+    hide.
+    """
+    machines = await container.daemon_workplaces.mine(user.id)
+    return [
+        OwnedMachineOut(
+            id=m.id,
+            display_name=m.display_name,
+            platform=m.platform,
+            linked_by=m.linked_by,
+            reachable=m.reachable,
+        )
+        for m in machines
+    ]
+

@@ -23,7 +23,7 @@ from httpx import ASGITransport, AsyncClient
 
 from armarius.main import app
 from tests.support.agents import invite_agent
-from tests.support.machines import auth, link_machine
+from tests.support.machines import auth, link_machine, serve_also
 from tests.support.work import a_project, a_task, shelve
 
 pytestmark = pytest.mark.anyio
@@ -159,3 +159,86 @@ async def test_removing_a_machine_that_is_not_there_is_not_there() -> None:
             f"/v1/workspaces/{box.workspace_id}/machines/{uuid4()}", headers=box.headers
         )
         assert missing.status_code == 404, missing.text
+
+
+# ── gỡ khỏi một workspace, không gỡ hẳn (đặc tả 004 FR-006e, T010) ────────────────
+
+
+async def _in_two(c: AsyncClient, email: str):  # noqa: ANN202
+    """Một máy phục vụ workspace riêng của chủ (A) và một workspace thứ hai (B) của chủ."""
+    box = await link_machine(c, email)
+    second = (
+        await c.post("/v1/workspaces", json={"name": "Thứ hai"}, headers=box.headers)
+    ).json()["id"]
+    place = await serve_also(c, box, second)
+    return box, second, place
+
+
+async def test_taken_out_of_one_workspace_the_machine_still_works_in_the_other() -> None:
+    from armarius.infrastructure.events.topic_bus import machine_topic
+
+    async with _client() as c:
+        box, second, place = await _in_two(c, "machine-leave-one@armarius.dev")
+        here = await invite_agent(
+            c, box.workspace_id, box.headers, name="ONha", workplace_id=box.workplace_id
+        )
+        there = await invite_agent(c, second, box.headers, name="ODo", workplace_id=place)
+        run = await shelve(
+            marius_id=here["id"],
+            task_id=await a_task(await a_project(box.workspace_id), assigned_to=here["id"]),
+        )
+        bus = app.state.container.control_bus
+        heard_before = len(
+            [e for e in bus.backlog(machine_topic(box.machine_id)) if e.type == "workplaces.resync"]
+        )
+
+        out = await c.delete(
+            f"/v1/workspaces/{second}/machines/{box.machine_id}/membership", headers=box.headers
+        )
+        assert out.status_code == 204, out.text
+
+        # The other workspace still hands it work, with the same token.
+        taken = await c.post(
+            "/daemon/runs/claim", json={"workplace_ids": [], "max": 1}, headers=auth(box.token)
+        )
+        assert [r["run_id"] for r in taken.json()["runs"]] == [str(run)]
+        # It is gone from the second workspace's list, and still on the first's.
+        gone = await c.get(f"/v1/workspaces/{second}/machines", headers=box.headers)
+        kept = await c.get(f"/v1/workspaces/{box.workspace_id}/machines", headers=box.headers)
+        assert gone.json() == []
+        assert [m["id"] for m in kept.json()] == [str(box.machine_id)]
+        # The agent placed there is unplaced, not deleted.
+        rows = {
+            a["id"]: a
+            for a in (await c.get(f"/v1/workspaces/{second}/mariuses", headers=box.headers)).json()
+        }
+        assert rows[there["id"]]["offline_reason"] == "not_placed", rows[there["id"]]
+        # And the machine was told, once, to report its CLIs again (spec 004 workplaces.resync).
+        heard = [
+            e for e in bus.backlog(machine_topic(box.machine_id)) if e.type == "workplaces.resync"
+        ]
+        assert len(heard) == heard_before + 1
+        assert heard[-1].data == {}
+
+
+async def test_taking_out_twice_or_from_a_workspace_it_never_served_reads_as_not_there() -> None:
+    async with _client() as c:
+        box, second, _ = await _in_two(c, "machine-leave-twice@armarius.dev")
+        url = f"/v1/workspaces/{second}/machines/{box.machine_id}/membership"
+        assert (await c.delete(url, headers=box.headers)).status_code == 204
+        again = await c.delete(url, headers=box.headers)
+        assert again.status_code == 404, again.text
+        assert again.json()["code"] == "machine_not_found"
+
+
+async def test_deleting_a_workspace_does_not_delete_the_machine() -> None:
+    async with _client() as c:
+        box, second, _ = await _in_two(c, "machine-ws-deleted@armarius.dev")
+        deleted = await c.delete(f"/v1/workspaces/{second}", headers=box.headers)
+        assert deleted.status_code == 204, deleted.text
+
+        beat = await c.post("/daemon/heartbeat", json={}, headers=auth(box.token))
+        assert beat.status_code == 200, beat.text
+        kept = await c.get(f"/v1/workspaces/{box.workspace_id}/machines", headers=box.headers)
+        assert [m["id"] for m in kept.json()] == [str(box.machine_id)]
+

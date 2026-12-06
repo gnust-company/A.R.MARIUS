@@ -35,6 +35,7 @@ from armarius.domain.entities.run import RunStatus
 from armarius.domain.entities.task import TaskStatus
 from armarius.infrastructure.daemon.models import (
     MachineModel,
+    MachineWorkspaceModel,
     RunClaimModel,
     WorkplaceModel,
 )
@@ -121,7 +122,7 @@ async def _box(c: AsyncClient, email: str, *, hostname: str = "thinkpad") -> Box
         machine_id = (
             await session.execute(
                 select(MachineModel.id).where(
-                    MachineModel.workspace_id == UUID(workspace_id)
+                    MachineModel.id.in_(select(MachineWorkspaceModel.machine_id).where(MachineWorkspaceModel.workspace_id == UUID(workspace_id)))
                 )
             )
         ).scalar_one()

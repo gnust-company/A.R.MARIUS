@@ -98,8 +98,10 @@ async def test_who_may_set_the_ceiling_and_take_a_machine_out():
         a_removes = await c.delete(url, headers=p["A"].headers)
         c_removes = await c.delete(url, headers=p["C"].headers)
 
-    assert k_sets.status_code == 403 and k_sets.json()["code"] == "role_required"
+    # The ceiling counts across every workspace the machine serves, and removing it outright
+    # reaches them all: its owner's alone (spec 004 FR-006f, revising FR-028 for A).
+    assert k_sets.status_code == 403 and k_sets.json()["code"] == "machine_owner_required"
     assert b_sets.status_code == 200, b_sets.text
     assert k_removes.status_code == 403
-    assert a_removes.status_code == 204
+    assert a_removes.status_code == 403 and a_removes.json()["code"] == "machine_owner_required"
     assert c_removes.status_code == 404

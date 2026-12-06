@@ -33,7 +33,11 @@ async def ready_workplace(
     """
     from uuid import uuid4
 
-    from armarius.infrastructure.daemon.models import MachineModel, WorkplaceModel
+    from armarius.infrastructure.daemon.models import (
+        MachineModel,
+        MachineWorkspaceModel,
+        WorkplaceModel,
+    )
     from armarius.main import app
     from armarius.shared.clock import utcnow
 
@@ -46,7 +50,6 @@ async def ready_workplace(
         assert session is not None
         machine = MachineModel(
             id=uuid4(),
-            workspace_id=workspace_id,
             # Whose machine it is decides who may put agents on it (spec 005 FR-025): the
             # person named, or else the workspace's owner.
             owner_user_id=UUID(str(owner_user_id or workspace.owner_user_id)),
@@ -68,6 +71,9 @@ async def ready_workplace(
             created_at=now,
         )
         session.add(machine)
+        session.add(
+            MachineWorkspaceModel(machine_id=machine.id, workspace_id=workspace_id, created_at=now)
+        )
         session.add(workplace)
         await uow.commit()
     return str(workplace.id)
@@ -241,7 +247,11 @@ async def make_agent(
     from uuid import uuid4
 
     from armarius.domain.entities.marius import AgentAccess, Marius
-    from armarius.infrastructure.daemon.models import MachineModel, WorkplaceModel
+    from armarius.infrastructure.daemon.models import (
+        MachineModel,
+        MachineWorkspaceModel,
+        WorkplaceModel,
+    )
     from armarius.infrastructure.database.models import UserModel
     from armarius.shared.clock import utcnow
     from armarius.shared.errors import NotFound
@@ -276,7 +286,6 @@ async def make_agent(
 
         machine = MachineModel(
             id=uuid4(),
-            workspace_id=workspace_id,
             owner_user_id=owner_id,
             display_name=f"box-for-{name}",
             token_hash=f"test-{uuid4().hex}",
@@ -298,6 +307,9 @@ async def make_agent(
             created_at=now,
         )
         session.add(machine)
+        session.add(
+            MachineWorkspaceModel(machine_id=machine.id, workspace_id=workspace_id, created_at=now)
+        )
         session.add(workplace)
         await session.flush()
 

@@ -32,7 +32,7 @@ from httpx import ASGITransport, AsyncClient
 
 from armarius.main import app
 from tests.support.agents import invite_agent
-from tests.support.machines import auth, link_machine
+from tests.support.machines import auth, link_machine, serve_also, stop_serving
 from tests.support.work import a_project, a_task, shelve
 
 pytestmark = pytest.mark.anyio
@@ -143,6 +143,66 @@ async def test_a_run_next_door_reads_exactly_like_one_that_was_never_created() -
             "lượt chạy có thật của người khác trả lời khác lượt chạy không tồn tại — "
             f"{real.json()} vs {fictional.json()}"
         )
+
+
+# ── 1b. một máy phục vụ nhiều workspace (đặc tả 004, T005) ──────────────────────
+
+
+async def test_a_machine_serving_two_workspaces_takes_work_from_both() -> None:
+    """Máy thuộc người, phục vụ hai workspace của người ấy: việc ở cả hai đều tới tay nó."""
+    async with _client() as c:
+        machine = await link_machine(c, f"two-{uuid4().hex[:8]}@example.com", hostname="duo")
+        made = await c.post("/v1/workspaces", json={"name": "Thứ hai"}, headers=machine.headers)
+        assert made.status_code == 201, made.text
+        second = made.json()["id"]
+        second_place = await serve_also(c, machine, second)
+        raised = await c.patch(
+            f"/v1/workspaces/{machine.workspace_id}/machines/{machine.machine_id}",
+            json={"max_concurrent": 2},
+            headers=machine.headers,
+        )
+        assert raised.status_code == 200, raised.text
+
+        runs = []
+        for ws, place, name in (
+            (machine.workspace_id, machine.workplace_id, "Mot"),
+            (second, second_place, "Hai"),
+        ):
+            agent = await invite_agent(c, ws, machine.headers, name=name, workplace_id=place)
+            task = await a_task(await a_project(ws), assigned_to=agent["id"])
+            runs.append(str(await shelve(marius_id=agent["id"], task_id=task)))
+
+        taken = await c.post(
+            "/daemon/runs/claim", json={"workplace_ids": [], "max": 5}, headers=auth(machine.token)
+        )
+        assert taken.status_code == 200, taken.text
+        assert sorted(r["run_id"] for r in taken.json()["runs"]) == sorted(runs)
+
+
+async def test_a_machine_taken_out_of_a_workspace_loses_its_runs_there() -> None:
+    """Máy bị gỡ khỏi workspace thứ hai: lượt nó đang cầm ở đó đọc y như không tồn tại."""
+    async with _client() as c:
+        machine = await link_machine(c, f"out-{uuid4().hex[:8]}@example.com", hostname="out")
+        second = (
+            await c.post("/v1/workspaces", json={"name": "Sẽ rời"}, headers=machine.headers)
+        ).json()["id"]
+        place = await serve_also(c, machine, second)
+        agent = await invite_agent(c, second, machine.headers, name="Roi", workplace_id=place)
+        task = await a_task(await a_project(second), assigned_to=agent["id"])
+        run_id = await shelve(marius_id=agent["id"], task_id=task)
+
+        taken = await c.post(
+            "/daemon/runs/claim", json={"workplace_ids": [], "max": 1}, headers=auth(machine.token)
+        )
+        assert [r["run_id"] for r in taken.json()["runs"]] == [str(run_id)]
+
+        await stop_serving(machine, second)
+        for path, body in (
+            (f"/daemon/runs/{run_id}/start", {"session": "s-1"}),
+            (f"/daemon/runs/{run_id}/finish", {"status": "completed"}),
+        ):
+            answered = await c.post(path, json=body, headers=auth(machine.token))
+            assert answered.status_code == 404, f"{path}: {answered.status_code} {answered.text}"
 
 
 # ── 2. cửa không mang mã nào: đồ của A không đi ra qua tay B ──────────────────
