@@ -368,6 +368,8 @@ export const en = {
     decidedApproved: 'Approved — the project moved to operating.',
     decidedChanges: 'Your note went back to the Leader.',
     decidedAsked: 'Your question went back to the Leader.',
+    approvedBy: 'Approved by {{name}}',
+    changesRequestedBy: 'Changes asked for by {{name}}',
     statusLabel: {
       draft: 'Draft',
       submitted: 'Awaiting you',

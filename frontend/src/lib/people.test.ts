@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nameOf, peopleIndex } from './people'
+import { nameOf, peopleIndex, whoDid } from './people'
 
 describe('people index', () => {
   const index = peopleIndex([
@@ -15,5 +15,12 @@ describe('people index', () => {
   it('says the person left rather than showing an id', () => {
     expect(nameOf(index, 'gone', 'Người đã rời')).toBe('Người đã rời')
     expect(nameOf(index, null, 'Người đã rời')).toBe('Người đã rời')
+  })
+
+  it('calls the reader "you" and anyone else by name', () => {
+    const labels = { you: 'Bạn', departed: 'Người đã rời' }
+    expect(whoDid(index, 'a', 'a', labels)).toBe('Bạn')
+    expect(whoDid(index, 'a', 'b', labels)).toBe('An Chủ')
+    expect(whoDid(index, 'gone', 'a', labels)).toBe('Người đã rời')
   })
 })

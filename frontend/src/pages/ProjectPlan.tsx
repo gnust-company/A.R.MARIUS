@@ -3,7 +3,7 @@
 // This page exists so the patron can do exactly one thing well: read what the Leader
 // proposes and answer it. Three buttons, no fourth path, and no default — the system
 // never decides here, which is the whole point of the gate.
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Check, PenLine, MessageCircleQuestion, AlertTriangle, CheckCircle2 } from 'lucide-react';
@@ -16,6 +16,8 @@ import {
   decideProjectPlan,
   getProjectContext,
   getProjectPlan,
+  listMembers,
+  type MemberDTO,
   type PlanDTO,
   type PlanDecisionValue,
   type ProjectContextDTO,
@@ -24,6 +26,7 @@ import {
 import { subscribeProjectEvents } from '@/lib/sse';
 import { cn } from '@/lib/utils';
 import { errorText } from '@/lib/errors';
+import { peopleIndex, whoDid } from '@/lib/people';
 
 const PART_LABEL = 'font-body text-[11px] text-ink-muted';
 const SECTION_TITLE = 'font-display text-[20px] font-normal tracking-[-0.01em] text-ink-strong';
@@ -60,11 +63,14 @@ function ContextCard({
   context,
   heading,
   pending,
+  decidedBy,
   children,
 }: {
   context: ProjectContextDTO;
   heading: string;
   pending: boolean;
+  /** Who approved this version, already worded for the reader (FR-051). */
+  decidedBy?: string;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -77,6 +83,11 @@ function ContextCard({
       <h2 className="mt-2 mb-4 font-display text-[24px] font-normal leading-tight tracking-[-0.02em] text-ink-strong">
         {t('projectPlan.contextHeading')}
       </h2>
+      {decidedBy && (
+        <p className="-mt-2 mb-4 font-body text-[13px] text-ink-muted">
+          {t('projectPlan.approvedBy', { name: decidedBy })}
+        </p>
+      )}
       <ContextPart label={t('projectPlan.objective')} value={context.objective} />
       <ContextPart label={t('projectPlan.background')} value={context.background} />
       <ContextPart label={t('projectPlan.constraints')} value={context.constraints} />
@@ -91,6 +102,25 @@ export default function ProjectPlan() {
   const { id: projectId } = useParams();
   const { t } = useTranslation();
   const project = useAppStore((s) => s.projects.find((p) => p.id === projectId));
+  const me = useAppStore((s) => s.currentUser?.id);
+  const workspaceId = project?.workspaceId;
+
+  // Names for who decided what (FR-051): anyone the letter went to may decide, so the state
+  // alone does not say who did.
+  const [members, setMembers] = useState<MemberDTO[]>([]);
+  useEffect(() => {
+    if (!workspaceId) return;
+    let alive = true;
+    listMembers(workspaceId)
+      .then((rows) => alive && setMembers(rows))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [workspaceId]);
+  const people = useMemo(() => peopleIndex(members), [members]);
+  const who = (userId: string | null | undefined) =>
+    userId ? whoDid(people, userId, me, { you: t('inbox.you'), departed: t('people.departed') }) : undefined;
 
   const [context, setContext] = useState<ProjectContextViewDTO | null>(null);
   const [plan, setPlan] = useState<PlanDTO | null>(null);
@@ -222,6 +252,13 @@ export default function ProjectPlan() {
               <h2 className="mt-2 mb-5 font-display text-[28px] font-normal leading-tight tracking-[-0.02em] text-ink-strong">
                 {t('projectPlan.planHeading')}
               </h2>
+              {plan.decided_by_user_id && (plan.status === 'approved' || plan.status === 'changes_requested') && (
+                <p className="-mt-3 mb-5 font-body text-[13px] text-ink-muted">
+                  {t(plan.status === 'approved' ? 'projectPlan.approvedBy' : 'projectPlan.changesRequestedBy', {
+                    name: who(plan.decided_by_user_id),
+                  })}
+                </p>
+              )}
 
               <PlanSection label={t('projectPlan.summary')} value={plan.summary} />
               <PlanSection label={t('projectPlan.risks')} value={plan.risks} />
@@ -324,7 +361,12 @@ export default function ProjectPlan() {
             </ContextCard>
           )}
           {context?.approved && (
-            <ContextCard context={context.approved} heading={t('projectPlan.contextApproved')} pending={false} />
+            <ContextCard
+              context={context.approved}
+              heading={t('projectPlan.contextApproved')}
+              pending={false}
+              decidedBy={who(context.approved.approved_by_user_id)}
+            />
           )}
           {!context?.approved && !context?.pending && (
             <section className="surface p-6">
