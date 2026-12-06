@@ -570,13 +570,10 @@ export async function getMachineLink(code: string): Promise<PendingMachineLinkDT
 
 /** Let the machine in. This is the only door a machine ever enters a workspace through —
  *  there is no path by which one admits itself. */
-export async function approveMachineLink(
-  code: string,
-  workspaceId: string,
-): Promise<PendingMachineLinkDTO> {
-  return post<PendingMachineLinkDTO>(`/v1/machines/link/${encodeURIComponent(code)}/approve`, {
-    workspace_id: workspaceId,
-  })
+/** Approve a waiting machine **for the signed-in person** (spec 004 FR-006). No workspace is
+ *  named: the machine serves every workspace they own; others they add it to themselves. */
+export async function approveMachineLink(code: string): Promise<PendingMachineLinkDTO> {
+  return post<PendingMachineLinkDTO>(`/v1/machines/link/${encodeURIComponent(code)}/approve`, {})
 }
 
 // ── Projects ───────────────────────────────────────────────────────────────────────────
