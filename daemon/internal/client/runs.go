@@ -233,8 +233,11 @@ var ErrRefusedForGood = errors.New("the server refused this batch and will refus
 // The default for a 4xx is *settled*: the client sent something the server read and would not
 // have. Listed here are the exceptions, each because retrying it can genuinely end differently:
 //
-//   - 401 and 403 — this machine's token. It is renewed on a schedule while the daemon runs, so
-//     the same batch under a fresh credential is a different request (FR-062).
+//   - 401 and 403 — a verdict on this machine's credential, not on these bytes. The token can
+//     be put right without the batch changing — the daemon renews it before it runs out
+//     (FR-021 of spec 004), and a person can link the machine again — so the batch is held
+//     rather than thrown away. Renewal keeps the same secret and only moves its expiry, so it
+//     is not by itself what turns a 401 here into a success.
 //   - 408, 425 and 429 — the server saying *not now* in as many words. 429 in particular is an
 //     instruction to come back, and treating it as a refusal would throw away events precisely
 //     when the server is asking for patience.

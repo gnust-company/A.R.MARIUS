@@ -24,14 +24,14 @@ import (
 //
 // So every answer here comes from three local sources, and none of them is the network:
 //
-//   - the config file `login` wrote — which server and workspace this machine belongs to;
+//   - the config file `login` wrote — which server this machine is linked to, and as what;
 //   - a state file `start` writes and keeps fresh — the process holding this machine open, and
 //     what the server last said about its workplaces;
 //   - a live sweep of this machine's PATH — which agent CLIs are here *now*, which is what
 //     turns "gemini is registered" plus "gemini is gone" into a visible contradiction.
 
 // stateFile is the name `start` leaves beside the config file. It holds no secret — the token
-// stays in the config file — but it is written 0600 anyway, because it names the workspace and
+// stays in the config file — but it is written 0600 anyway, because it names the server and
 // machine this box belongs to and there is no reason for other accounts to read that.
 const stateFile = "state.json"
 
@@ -45,18 +45,38 @@ const (
 type RunState struct {
 	PID       int       `json:"pid"`
 	StartedAt time.Time `json:"started_at"`
-	// Server, MachineID and WorkspaceID are the link this daemon runs on, as it read them at start
-	// (FR-001e). `login` can replace the config file under a running daemon, which carries on with
-	// the link it started on; without these, `status` paired the new link from the file with the
-	// old daemon's beats and reported a machine that had never once beaten as healthy. None of
-	// them is a secret — the token stays in the config file only.
-	Server      string `json:"server,omitempty"`
-	MachineID   string `json:"machine_id,omitempty"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
+	// Server and MachineID are the link this daemon runs on, as it read them at start (FR-001e).
+	// `login` can replace the config file under a running daemon, which carries on with the link
+	// it started on; without these, `status` paired the new link from the file with the old
+	// daemon's beats and reported a machine that had never once beaten as healthy. Neither is a
+	// secret — the token stays in the config file only.
+	//
+	// There is no workspace here any more: a machine serves every workspace its owner brought it
+	// into, and each workplace below says which one it is in (spec 004, data-model §2). A file
+	// an older daemon wrote with `workspace_id` at its root still reads; the field is ignored.
+	Server    string `json:"server,omitempty"`
+	MachineID string `json:"machine_id,omitempty"`
+	// Version is the release of the daemon that wrote this file.
+	Version string `json:"version,omitempty"`
 	// Workplaces is the server's own last answer, kept verbatim. `status` must be able to say
 	// what the server thinks while the server is unreachable, which is exactly the case where
 	// asking it would fail.
 	Workplaces []RegisteredWorkplace `json:"workplaces"`
+	// RunningRuns is how many runs this daemon holds right now, refreshed every beat. The
+	// desktop app asks before quitting while it is not zero (FR-012 of spec 004).
+	RunningRuns int `json:"running_runs"`
+	// SymlinkCapable is what the link probe at start established. False on Windows without
+	// Developer Mode, and the app says how to fix it (FR-016 of spec 004).
+	SymlinkCapable bool `json:"symlink_capable"`
+	// TokenExpiresAt is when this machine's token runs out as far as it knows; absent while it
+	// does not (FR-021 of spec 004).
+	TokenExpiresAt *time.Time `json:"token_expires_at,omitempty"`
+	// TokenRenewError is why the last renewal failed, and empty once one works.
+	TokenRenewError string `json:"token_renew_error"`
+	// TokenRejected is true once the server answered 401 to a beat or a renewal, and false again
+	// after the next beat that gets through. The desktop app reads it as *signed out* and asks
+	// its person to sign in again (FR-007a of spec 004).
+	TokenRejected bool `json:"token_rejected"`
 	// LastBeatOKAt and LastBeatError are refreshed every beat. Without them a daemon whose
 	// token expired looks identical to a healthy one: the process is up, the workplaces read
 	// ready, and nothing at all is reaching the server.
@@ -74,6 +94,27 @@ type RunState struct {
 
 // Leaving reports whether the daemon that wrote this state is on its way out.
 func (s RunState) Leaving() bool { return !s.LeavingAt.IsZero() }
+
+// RecordRenewal writes what one renewal check came to (FR-021 of spec 004).
+//
+// A failure is kept as its reason and leaves the expiry already known in place: the old token
+// is still the one in use, and still good until then. A 401 also marks the token rejected; only
+// a beat that gets through clears that, because only the beat is made often enough to say so
+// promptly.
+func (s *RunState) RecordRenewal(renewal Renewal, err error) {
+	if !renewal.ExpiresAt.IsZero() {
+		expires := renewal.ExpiresAt
+		s.TokenExpiresAt = &expires
+	}
+	if err != nil {
+		s.TokenRenewError = err.Error()
+		if errors.Is(err, ErrTokenRejected) {
+			s.TokenRejected = true
+		}
+		return
+	}
+	s.TokenRenewError = ""
+}
 
 // ProcessAlive reports whether a process id is still running on this machine.
 //
@@ -103,18 +144,16 @@ func StatePath(configPath string) string {
 }
 
 // SaveState writes the state file, replacing whatever was there.
+//
+// Replaced by rename rather than written in place: the desktop app watches this file and reads
+// it every time it changes (research R7 of spec 004), and a reader landing between a truncate
+// and a write would see half a file.
 func SaveState(path string, state RunState) error {
 	encoded, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding %s: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, encoded, 0o600); err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	return nil
+	return writeFileAtomic(path, encoded)
 }
 
 // RemoveState clears the state file on the way out.
@@ -149,20 +188,40 @@ type FoundCLI struct {
 	// Unusable is a code when the binary is here and will not run, and empty otherwise.
 	Unusable string `json:"unusable,omitempty"`
 	Detail   string `json:"detail,omitempty"`
+	// Problem is the same code under the name contracts/daemon-cli.md of spec 004 gives it,
+	// and always present: empty is a CLI that runs.
+	Problem string `json:"problem"`
 }
 
 // Status is the whole answer, in the shape `-json` prints it.
+//
+// It carries the fields of contracts/daemon-cli.md of spec 004 (`running`, `pid`, `version`,
+// `running_runs`, `symlink_capable`, `token_*`) as well as the older names (`daemon_running`,
+// `daemon_pid`) that scripts/install.sh already reads, so neither reader breaks.
 type Status struct {
-	ConfigPath  string `json:"config_path"`
-	Linked      bool   `json:"linked"`
-	Server      string `json:"server,omitempty"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	MachineID   string `json:"machine_id,omitempty"`
+	ConfigPath string `json:"config_path"`
+	Linked     bool   `json:"linked"`
+	Server     string `json:"server,omitempty"`
+	MachineID  string `json:"machine_id,omitempty"`
+
+	// Running and PID are DaemonRunning and DaemonPID under the contract's names.
+	Running bool `json:"running"`
+	PID     int  `json:"pid,omitempty"`
+	// Version is the release of the running daemon, as it wrote it into the state file.
+	Version string `json:"version,omitempty"`
 
 	DaemonRunning bool `json:"daemon_running"`
 	// LogPath is where the daemon's log is, when there is one to read (FR-008m).
 	LogPath   string `json:"log_path,omitempty"`
 	DaemonPID int    `json:"daemon_pid,omitempty"`
+
+	RunningRuns    int  `json:"running_runs"`
+	SymlinkCapable bool `json:"symlink_capable"`
+	// TokenExpiresAt is from the state file when a daemon wrote one, and from the config file
+	// otherwise: the expiry outlives the daemon.
+	TokenExpiresAt  *time.Time `json:"token_expires_at,omitempty"`
+	TokenRenewError string     `json:"token_renew_error"`
+	TokenRejected   bool       `json:"token_rejected"`
 	// The two timestamps are pointers so that "never" is an absent field rather than the year
 	// one. `omitzero` would say the same thing in fewer characters, but it arrived in Go 1.24
 	// and this module builds from 1.23 — a tag the toolchain does not know is ignored in
@@ -181,10 +240,9 @@ type Status struct {
 	// Relinked is a running daemon on a different link from the one the config file now holds:
 	// `login` replaced it after the daemon started (FR-001e). The beat lines above are about the
 	// link it runs on, which is the Running* one, not the one printed at the top.
-	Relinked           bool   `json:"relinked"`
-	RunningServer      string `json:"running_server,omitempty"`
-	RunningMachineID   string `json:"running_machine_id,omitempty"`
-	RunningWorkspaceID string `json:"running_workspace_id,omitempty"`
+	Relinked         bool   `json:"relinked"`
+	RunningServer    string `json:"running_server,omitempty"`
+	RunningMachineID string `json:"running_machine_id,omitempty"`
 
 	CLIs       []FoundCLI            `json:"clis"`
 	Workplaces []RegisteredWorkplace `json:"workplaces"`
@@ -215,8 +273,8 @@ func Report(ctx context.Context, opts StatusOptions) (Status, error) {
 	if creds, err := LoadCredentials(opts.ConfigPath); err == nil {
 		status.Linked = true
 		status.Server = creds.Server
-		status.WorkspaceID = creds.WorkspaceID
 		status.MachineID = creds.MachineID
+		status.TokenExpiresAt = whenSet(creds.TokenExpiresAt)
 	}
 
 	state, present, err := LoadState(StatePath(opts.ConfigPath))
@@ -234,6 +292,16 @@ func Report(ctx context.Context, opts StatusOptions) (Status, error) {
 		status.StoppedUncleanly = !status.DaemonRunning
 		status.DaemonLeaving = state.Leaving()
 		status.LeavingAt = whenSet(state.LeavingAt)
+		status.Running = status.DaemonRunning
+		status.PID = state.PID
+		status.Version = state.Version
+		status.RunningRuns = state.RunningRuns
+		status.SymlinkCapable = state.SymlinkCapable
+		status.TokenRenewError = state.TokenRenewError
+		status.TokenRejected = state.TokenRejected
+		if state.TokenExpiresAt != nil {
+			status.TokenExpiresAt = whenSet(*state.TokenExpiresAt)
+		}
 		// Only a daemon that said which link it runs on can be told apart from the file. One that
 		// did not — `v0.2.0` and earlier — is taken at its word rather than guessed about.
 		if status.DaemonRunning && status.Linked && state.MachineID != "" &&
@@ -241,7 +309,6 @@ func Report(ctx context.Context, opts StatusOptions) (Status, error) {
 			status.Relinked = true
 			status.RunningServer = state.Server
 			status.RunningMachineID = state.MachineID
-			status.RunningWorkspaceID = state.WorkspaceID
 		}
 	}
 	if status.Workplaces == nil {
@@ -267,6 +334,7 @@ func Report(ctx context.Context, opts StatusOptions) (Status, error) {
 			Path:     broken.Path,
 			Unusable: broken.Reason,
 			Detail:   detail,
+			Problem:  broken.Reason,
 		})
 	}
 	if _, err := os.Stat(LogPath(opts.ConfigPath)); err == nil {
@@ -288,8 +356,9 @@ func (s Status) WriteText(w io.Writer, now time.Time) {
 		say(w, "Machine:    not linked — run `armarius-daemon login -server <url>` first\n")
 		say(w, "Config:     %s\n", s.ConfigPath)
 	} else {
+		// No workspace line: a machine serves every workspace its owner brought it into, and the
+		// workplaces below are listed under each one (spec 004).
 		say(w, "Machine:    %s\n", s.MachineID)
-		say(w, "Workspace:  %s\n", s.WorkspaceID)
 		say(w, "Server:     %s\n", s.Server)
 	}
 
@@ -312,8 +381,7 @@ func (s Status) WriteText(w io.Writer, now time.Time) {
 		say(w, "Daemon:     not running\n")
 	}
 	if s.Relinked {
-		say(w, "            on another link: machine %s in workspace %s (%s).\n",
-			s.RunningMachineID, s.RunningWorkspaceID, s.RunningServer)
+		say(w, "            on another link: machine %s (%s).\n", s.RunningMachineID, s.RunningServer)
 		say(w, "            The link above takes effect once it restarts: `armarius-daemon stop`, then `armarius-daemon start`.\n")
 	}
 	if s.LogPath != "" {
@@ -330,6 +398,15 @@ func (s Status) WriteText(w io.Writer, now time.Time) {
 		say(w, "Last beat:  failing%s — %s\n", beatOf, s.LastBeatError)
 	case s.LastBeatOKAt != nil:
 		say(w, "Last beat:  %s ago%s\n", now.Sub(*s.LastBeatOKAt).Round(time.Second), beatOf)
+	}
+	switch {
+	case s.TokenRejected:
+		say(w, "Token:      refused by the server — link this machine again with `armarius-daemon login`\n")
+	case s.TokenRenewError != "":
+		say(w, "Token:      renewal failing — %s (the current token is kept; expires %s)\n",
+			s.TokenRenewError, stamp(s.TokenExpiresAt))
+	case s.TokenExpiresAt != nil:
+		say(w, "Token:      expires %s\n", stamp(s.TokenExpiresAt))
 	}
 
 	say(w, "\nAgent CLIs on this machine now:\n")
@@ -351,15 +428,33 @@ func (s Status) WriteText(w io.Writer, now time.Time) {
 		say(w, "  (none registered — no daemon has run here yet)\n")
 		return
 	}
-	registered := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
+	// One heading per workspace, in the order the server listed them, each workplace under the
+	// workspace it is in.
+	var order []string
+	byWorkspace := map[string][]RegisteredWorkplace{}
 	for _, workplace := range s.Workplaces {
-		state := "ready"
-		if !workplace.Ready {
-			state = "not ready (" + workplace.NotReadyReason + ")"
+		if _, seen := byWorkspace[workplace.WorkspaceID]; !seen {
+			order = append(order, workplace.WorkspaceID)
 		}
-		say(registered, "  %s\t%s\t%s\n", workplace.CLIKind, state, workplace.MachineName)
+		byWorkspace[workplace.WorkspaceID] = append(byWorkspace[workplace.WorkspaceID], workplace)
 	}
-	_ = registered.Flush()
+	for _, workspace := range order {
+		if workspace == "" {
+			// A server older than spec 004 does not say.
+			say(w, "  Workspace not given by the server:\n")
+		} else {
+			say(w, "  Workspace %s:\n", workspace)
+		}
+		registered := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
+		for _, workplace := range byWorkspace[workspace] {
+			state := "ready"
+			if !workplace.Ready {
+				state = "not ready (" + workplace.NotReadyReason + ")"
+			}
+			say(registered, "    %s\t%s\t%s\n", workplace.CLIKind, state, workplace.MachineName)
+		}
+		_ = registered.Flush()
+	}
 }
 
 // whenSet turns a timestamp nobody has written yet into an absent one.

@@ -274,6 +274,109 @@ func TestARefusedRoadBacksOff(t *testing.T) {
 	}
 }
 
+// ── workplaces.resync (spec 004, T019) ────────────────────────────────────────
+
+func waitForResync(t *testing.T, resyncs <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-resyncs:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no resync arrived down the push road")
+	}
+}
+
+func noResync(t *testing.T, resyncs <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-resyncs:
+		t.Fatal("a resync was asked for when nothing called for one")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// The machine was added to or taken out of a workspace: the server says so, and the machine
+// sends its list of workplaces again so the server can place them (FR-006b of spec 004).
+func TestAResyncEventAsksForTheWorkplacesAgainAndIsNotANudge(t *testing.T) {
+	server := serverThatStreams(t, http.StatusOK)
+	nudges := make(chan struct{}, 4)
+	resyncs := make(chan struct{}, 4)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() {
+		_ = streamingSession(server).WatchEvents(ctx, WatchOptions{Nudge: nudges, Resync: resyncs})
+	}()
+	waitForResync(t, resyncs) // the road opening is itself a reason, see below
+	noResync(t, resyncs)
+
+	server.lines <- "event: workplaces.resync\ndata: {}\n\n"
+	waitForResync(t, resyncs)
+	select {
+	case <-nudges:
+		t.Error("a resync was taken for work to ask about")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	// And a nudge is still only a nudge.
+	server.lines <- "event: pending_work\n\n"
+	waitForNudge(t, nudges)
+	noResync(t, resyncs)
+}
+
+// The name is the whole message: the server sends `event: workplaces.resync` with `data: {}`,
+// and a payload that merely mentions the word is not a resync.
+func TestOnlyTheEventNameMakesAResync(t *testing.T) {
+	server := serverThatStreams(t, http.StatusOK)
+	resyncs := make(chan struct{}, 4)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() {
+		_ = streamingSession(server).WatchEvents(ctx, WatchOptions{Nudge: make(chan struct{}, 4), Resync: resyncs})
+	}()
+	waitForResync(t, resyncs) // the road opening
+
+	server.lines <- "data: {\"type\":\"workplaces.resync\"}\n\n"
+	noResync(t, resyncs)
+	server.lines <- "event: workplaces.resync\ndata: {}\n\n"
+	waitForResync(t, resyncs)
+}
+
+// The road keeps no backlog: a resync sent while it was down is gone. So every time it opens,
+// the machine sends its list again rather than trust that nothing was missed.
+func TestEveryTimeTheRoadOpensTheWorkplacesAreSentAgain(t *testing.T) {
+	server := serverThatStreams(t, http.StatusOK)
+	resyncs := make(chan struct{}, 4)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() {
+		_ = streamingSession(server).WatchEvents(ctx, WatchOptions{
+			Nudge:  make(chan struct{}, 4),
+			Resync: resyncs,
+			Tick:   func(time.Duration) <-chan time.Time { return time.After(time.Millisecond) },
+		})
+	}()
+	waitForResync(t, resyncs)
+
+	close(server.lines) // the server hangs up; the road is opened again
+	waitForResync(t, resyncs)
+}
+
+// A road that never opened has told the machine nothing, and a refusal is not a reason to send
+// the list: the same token would be refused there too.
+func TestARefusedRoadAsksForNoResync(t *testing.T) {
+	server := serverThatStreams(t, http.StatusUnauthorized)
+	resyncs := make(chan struct{}, 4)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() {
+		_ = streamingSession(server).WatchEvents(ctx, WatchOptions{
+			Nudge:  make(chan struct{}, 4),
+			Resync: resyncs,
+			Tick:   func(time.Duration) <-chan time.Time { return time.After(time.Millisecond) },
+		})
+	}()
+	noResync(t, resyncs)
+}
+
 func TestWatchingStopsWhenTheContextEnds(t *testing.T) {
 	server := serverThatStreams(t, http.StatusOK)
 	ctx, stop := context.WithCancel(context.Background())

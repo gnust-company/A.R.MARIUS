@@ -6,7 +6,8 @@
 //
 // Four subcommands cover the whole life of a machine:
 //
-//	login   link this machine to a workspace, once, by approving it in the browser
+//	login   link this machine to your account, once, by approving it in the browser (or, for
+//	        the desktop app, with a token already issued for it, read from stdin)
 //	start   stay up in the background: announce the CLIs found here, ask for work, run it,
 //	        report back — or, with -foreground, do the same in this terminal
 //	stop    ask the daemon on this machine to stop, and wait for it to have stopped
@@ -28,7 +29,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	gosys "runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -72,7 +75,7 @@ type command struct {
 var commands = []command{
 	{
 		name:    "login",
-		summary: "link this machine to a workspace by approving it in the browser",
+		summary: "link this machine to your account",
 		run:     runLogin,
 	},
 	{
@@ -170,18 +173,60 @@ func emit(w io.Writer, format string, args ...any) {
 	_, _ = fmt.Fprintf(w, format, args...)
 }
 
-func runLogin(ctx context.Context, args []string, out io.Writer) error {
+// loginArgs is what `login` was told on its command line.
+type loginArgs struct {
+	server, config, machine *string
+	noBrowser, yes          *bool
+	tokenStdin              *bool
+}
+
+// newLoginFlags declares the flags of `login`. Its own function so a test can hold the list up
+// against the one rule that matters about it: nothing that takes a value carries the token.
+func newLoginFlags(out io.Writer) (*flag.FlagSet, loginArgs) {
 	fs := newFlagSet("login", out)
-	server := fs.String("server", "", "base URL of the Armarius server this machine belongs to")
-	config := fs.String("config", defaultConfigPath(), "where to write this machine's token")
-	noBrowser := fs.Bool("no-browser", false, "print the approval address instead of opening it")
-	yes := fs.Bool("yes", false, "on a machine that is already linked, replace that link without asking (for scripts)")
+	return fs, loginArgs{
+		server:    fs.String("server", "", "base URL of the Armarius server this machine belongs to"),
+		config:    fs.String("config", defaultConfigPath(), "where to write this machine's token"),
+		noBrowser: fs.Bool("no-browser", false, "print the approval address instead of opening it"),
+		yes:       fs.Bool("yes", false, "on a machine that is already linked, replace that link without asking (for scripts)"),
+		// A switch, never a value: a token on the command line is readable by every account on
+		// the machine for as long as the process lives (`ps`, /proc/<pid>/cmdline).
+		tokenStdin: fs.Bool("token-stdin", false,
+			"read a machine token already issued for this machine from stdin and save it, without a browser "+
+				"or a question (used by the desktop app; needs -machine)"),
+		machine: fs.String("machine", "", "with -token-stdin: the id of the machine the token was issued for"),
+	}
+}
+
+// tokenStdinFlag is the switch a token must never be handed to as a value.
+const tokenStdinFlag = "token-stdin"
+
+// maxTokenOnStdin bounds what is read from stdin. A machine token is a few dozen characters;
+// anything near this is not one, and reading on would only let a runaway pipe fill memory.
+const maxTokenOnStdin = 64 << 10
+
+func runLogin(ctx context.Context, args []string, out io.Writer) error {
+	// Refused before parsing: the flag package's own complaint about a bad switch value quotes
+	// the value back, and here the value is a token somebody put where it must not go.
+	for _, arg := range args {
+		name, value, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if strings.HasPrefix(arg, "-") && name == tokenStdinFlag && hasValue {
+			if _, err := strconv.ParseBool(value); err != nil {
+				return errors.New("login: -token-stdin takes no value; pipe the token in on stdin")
+			}
+		}
+	}
+	fs, given := newLoginFlags(out)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *server == "" {
+	if *given.server == "" {
 		return errors.New("login: -server is required")
 	}
+	if *given.tokenStdin {
+		return loginFromStdin(given, fs.Args(), out)
+	}
+	server, config, noBrowser, yes := given.server, given.config, given.noBrowser, given.yes
 	// Asked only where somebody can answer. Without a terminal there is nobody, and a login that
 	// would replace this machine's link is refused instead of done in silence (FR-001e).
 	var confirm func(question string) (bool, error)
@@ -209,6 +254,46 @@ func runLogin(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	return err
+}
+
+// loginFromStdin saves a token the server already issued for this machine — by
+// `POST /v1/machines/self-link`, which the desktop app calls with its person's session
+// (contracts/daemon-cli.md of spec 004).
+//
+// No browser, no question, and no *already linked* check (FR-001e is for a person at a
+// terminal): the caller is replacing the link on purpose, and nobody is there to ask. The token
+// comes in on stdin and only there, so it never sits in a process list.
+func loginFromStdin(given loginArgs, leftover []string, out io.Writer) error {
+	if len(leftover) > 0 {
+		// Not quoted back: a word left on the command line here is most likely the token.
+		return fmt.Errorf("login: -token-stdin takes the token on stdin only, and %d other argument(s) were given", len(leftover))
+	}
+	if *given.machine == "" {
+		return errors.New("login: -token-stdin needs -machine, the id the token was issued for")
+	}
+	raw, err := io.ReadAll(io.LimitReader(stdin, maxTokenOnStdin+1))
+	if err != nil {
+		return fmt.Errorf("login: reading the token from stdin: %w", err)
+	}
+	if len(raw) > maxTokenOnStdin {
+		return errors.New("login: what came in on stdin is far too long to be a machine token")
+	}
+	token := strings.TrimSpace(string(raw))
+	if token == "" {
+		return errors.New("login: no token on stdin")
+	}
+	if strings.ContainsAny(token, " \t\r\n") {
+		return errors.New("login: what came in on stdin is not one token")
+	}
+	if err := client.SaveCredentials(*given.config, client.Credentials{
+		Server:    strings.TrimRight(*given.server, "/"),
+		Token:     token,
+		MachineID: *given.machine,
+	}); err != nil {
+		return fmt.Errorf("login: %w", err)
+	}
+	emit(out, "Linked as machine %s. This machine's token is in %s.\n", *given.machine, *given.config)
+	return nil
 }
 
 // askYesNo puts a question to the person at the terminal. Anything but a yes is a no — an empty
@@ -366,22 +451,33 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 	// without asking the server — which is the whole point of it (FR-005a). The state file is
 	// written now and refreshed on every beat, so a daemon whose token expired stops looking
 	// identical to a healthy one.
-	state := client.RunState{
+	book := &stateBook{path: statePath, state: client.RunState{
 		PID:       os.Getpid(),
 		StartedAt: time.Now(),
 		// The link this process runs on. `login` can replace the config file underneath it, and
 		// `status` has to be able to tell the two apart (FR-001e).
-		Server:      creds.Server,
-		MachineID:   creds.MachineID,
-		WorkspaceID: creds.WorkspaceID,
-		Workplaces:  registered.Workplaces,
+		Server:         creds.Server,
+		MachineID:      creds.MachineID,
+		Version:        version,
+		Workplaces:     registered.Workplaces,
+		SymlinkCapable: links.SymlinkCapable(),
+	}}
+	if !creds.TokenExpiresAt.IsZero() {
+		expires := creds.TokenExpiresAt
+		book.state.TokenExpiresAt = &expires
 	}
-	if err := client.SaveState(statePath, state); err != nil {
+	if err := book.update(func(*client.RunState) {}); err != nil {
 		return err
 	}
 	// Removed on the way out, so a file still present with no process behind it means one
 	// specific thing: the daemon was killed rather than stopped.
-	defer client.RemoveState(statePath)
+	//
+	// The book is closed first, so nothing still finishing on another goroutine writes the file
+	// back after it is gone.
+	defer func() {
+		book.close()
+		client.RemoveState(statePath)
+	}()
 
 	// What this machine can actually run, keyed the way work arrives: by workplace id. A
 	// workplace the server knows about but this daemon cannot drive is left out, and the ask
@@ -486,15 +582,88 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 	// and a second one would only make that ask happen twice (FR-055a).
 	nudges := make(chan struct{}, 1)
 
+	// What the CLIs here last answered about their sign-ins, so a list sent again for any other
+	// reason carries the latest answers rather than the ones from start-up.
+	var heardNow atomic.Pointer[map[string]bool]
+	heardNow.Store(&signedIn)
+	// One report at a time: the sign-in loop and a resync can both send the list, and two
+	// answers landing out of order would leave the older list in force.
+	var reporting sync.Mutex
+	reportWorkplaces := func(ctx context.Context, heard map[string]bool) error {
+		reporting.Lock()
+		defer reporting.Unlock()
+		again, err := session.SyncWorkplaces(ctx, client.WorkplacesRequest{
+			Workplaces:     withSignIns(reported, heard),
+			SymlinkCapable: links.SymlinkCapable(),
+		})
+		if err != nil {
+			return err
+		}
+		heardNow.Store(&heard)
+		before := *workplacesNow.Load()
+		for _, line := range readinessNews(before, again.Workplaces) {
+			emit(out, "%s\n", line)
+		}
+		open := workplacesOnThisMachine(again.Workplaces, swept.Found, answers)
+		placesNow.Store(&open)
+		workplacesNow.Store(&again.Workplaces)
+		// Written now rather than at the next beat: the list is what changed, and the desktop app
+		// shows it from this file.
+		saveState(book, out, func(s *client.RunState) { s.Workplaces = again.Workplaces })
+		// A workplace that just opened — or a workspace this machine was just brought into — may
+		// have work queued behind it.
+		select {
+		case nudges <- struct{}{}:
+		default:
+		}
+		return nil
+	}
+
+	// The server says *send your list again* when this machine was added to or taken out of a
+	// workspace (FR-006b of spec 004), and the push road says it on its own every time it opens.
+	// One buffered slot, like the nudges: one waiting is enough.
+	resyncs := make(chan struct{}, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-resyncs:
+			}
+			if err := reportWorkplaces(ctx, *heardNow.Load()); err != nil && ctx.Err() == nil {
+				emit(out, "sending this machine's workplaces again: %v\n", err)
+			}
+		}
+	}()
+
 	go func() {
 		err := session.WatchEvents(ctx, client.WatchOptions{
 			Nudge:  nudges,
+			Resync: resyncs,
 			Report: func(err error) { emit(out, "push road: %v\n", err) },
 		})
 		if err != nil && ctx.Err() == nil {
 			emit(out, "push road closed: %v\n", err)
 		}
 	}()
+
+	// The machine token is renewed before it runs out, at start and every six hours (FR-021 of
+	// spec 004). Before this nothing on the machine ever renewed it, and every machine fell off
+	// the network ninety days after it was linked.
+	go runEvery(ctx, tokenRenewInterval, func(ctx context.Context) {
+		renewal, err := client.RenewTokenIfDue(ctx, client.RenewOptions{ConfigPath: *configPath})
+		if ctx.Err() != nil {
+			return
+		}
+		saveState(book, out, func(s *client.RunState) { s.RecordRenewal(renewal, err) })
+		switch {
+		case err != nil:
+			emit(out, "renewing this machine's token: %v (the current token is kept; trying again in %s)\n",
+				err, tokenRenewInterval)
+		case renewal.Renewed:
+			emit(out, "Renewed this machine's token; it now expires %s.\n", renewal.ExpiresAt.Format(time.RFC3339))
+		}
+	})
 
 	go func() {
 		_ = supervisor.RunClaimLoop(ctx, supervisor.ClaimOptions{
@@ -530,6 +699,10 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 				// Start rather than `go Do`: the run is on the books before this returns, which
 				// is what lets the gate above answer *idle* truthfully (FR-008n).
 				work.Start(runCtx, grant)
+				// Said at once rather than at the next beat: the desktop app asks before
+				// quitting while a run is going (FR-012 of spec 004). A run that ends is taken
+				// off at the next beat, which errs on the side of asking.
+				saveState(book, out, func(s *client.RunState) { s.RunningRuns = held.Count() })
 			},
 			Report: func(err error) { emit(out, "asking for work: %v\n", err) },
 		})
@@ -541,29 +714,8 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 			Ask:      func(ctx context.Context) map[string]bool { return askSignIns(ctx, swept.Found) },
 			Reported: signedIn,
 			Again:    askSignInAgain,
-			Tell: func(ctx context.Context, heard map[string]bool) error {
-				again, err := session.SyncWorkplaces(ctx, client.WorkplacesRequest{
-					Workplaces:     withSignIns(reported, heard),
-					SymlinkCapable: links.SymlinkCapable(),
-				})
-				if err != nil {
-					return err
-				}
-				before := *workplacesNow.Load()
-				for _, line := range readinessNews(before, again.Workplaces) {
-					emit(out, "%s\n", line)
-				}
-				open := workplacesOnThisMachine(again.Workplaces, swept.Found, answers)
-				placesNow.Store(&open)
-				workplacesNow.Store(&again.Workplaces)
-				// A workplace that just opened may have work queued behind it.
-				select {
-				case nudges <- struct{}{}:
-				default:
-				}
-				return nil
-			},
-			Report: func(err error) { emit(out, "reporting sign-ins: %v\n", err) },
+			Tell:     reportWorkplaces,
+			Report:   func(err error) { emit(out, "reporting sign-ins: %v\n", err) },
 		})
 	}()
 
@@ -654,19 +806,23 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 				UpdateProblem: problem,
 				DaemonVersion: version,
 			})
-			if err != nil {
-				state.LastBeatError = err.Error()
-			} else {
-				state.LastBeatOKAt = time.Now()
-				state.LastBeatError = ""
-			}
-			state.Workplaces = *workplacesNow.Load()
-			// A state file that cannot be written is not worth ending a healthy daemon over:
-			// the machine is doing its job, and the only thing lost is this machine's own
-			// account of it.
-			if saveErr := client.SaveState(statePath, state); saveErr != nil {
-				emit(out, "could not record this machine's state: %v\n", saveErr)
-			}
+			saveState(book, out, func(state *client.RunState) {
+				if err != nil {
+					state.LastBeatError = err.Error()
+					// The server refused the token itself. Set here and by a refused renewal,
+					// cleared only below: the app reads it as *sign in again* (FR-007a of
+					// spec 004).
+					if errors.Is(err, client.ErrTokenRejected) {
+						state.TokenRejected = true
+					}
+				} else {
+					state.LastBeatOKAt = time.Now()
+					state.LastBeatError = ""
+					state.TokenRejected = false
+				}
+				state.Workplaces = *workplacesNow.Load()
+				state.RunningRuns = held.Count()
+			})
 			if err != nil {
 				return supervisor.Reply{}, err
 			}
@@ -681,8 +837,7 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 	// From here on the daemon is leaving. Written down first, and before anything is waited
 	// for, because the daemon that replaces this one reads exactly this to tell a process
 	// finishing its last runs from one that means to keep running (FR-034).
-	state.LeavingAt = time.Now()
-	if saveErr := client.SaveState(statePath, state); saveErr != nil {
+	if saveErr := book.update(func(state *client.RunState) { state.LeavingAt = time.Now() }); saveErr != nil {
 		emit(out, "could not record that this machine is stopping: %v\n", saveErr)
 	}
 
@@ -719,6 +874,64 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 		return restarting{program: program}
 	}
 	return err
+}
+
+// tokenRenewInterval is how often the daemon checks whether its token is due for renewal
+// (contracts/daemon-cli.md of spec 004). Renewal only happens in the last fourteen days, so a
+// check every six hours gets dozens of tries in before the token runs out.
+const tokenRenewInterval = 6 * time.Hour
+
+// stateBook is the one copy of this daemon's state, and the one way to change it.
+//
+// The beat, the renewal, a resync and a newly granted run each change part of it from a
+// goroutine of their own. Each change is made to the shared copy under the lock and the whole
+// of it written out, so no writer puts back an older copy over another's change.
+type stateBook struct {
+	mu     sync.Mutex
+	path   string
+	state  client.RunState
+	closed bool
+}
+
+// update applies one change and writes the file. After close it does nothing.
+func (b *stateBook) update(change func(*client.RunState)) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil
+	}
+	change(&b.state)
+	return client.SaveState(b.path, b.state)
+}
+
+// close stops all further writes; the file is about to be removed.
+func (b *stateBook) close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+}
+
+// saveState is update for the writers that keep running whatever happens to the file. A state
+// file that cannot be written is not worth ending a healthy daemon over: the machine is doing
+// its job, and the only thing lost is this machine's own account of it.
+func saveState(book *stateBook, out io.Writer, change func(*client.RunState)) {
+	if err := book.update(change); err != nil {
+		emit(out, "could not record this machine's state: %v\n", err)
+	}
+}
+
+// runEvery does something now and then once every interval, until the context ends.
+func runEvery(ctx context.Context, every time.Duration, do func(context.Context)) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		do(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // failureCredentialRejected is the server's code for a run the provider refused to sign in. The

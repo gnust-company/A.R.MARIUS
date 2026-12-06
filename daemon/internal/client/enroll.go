@@ -24,11 +24,18 @@ import (
 // They share a file with the operator's tuning knobs (internal/config), which is why they are
 // written by merging into whatever that file already holds rather than by overwriting it. Both
 // halves ignore fields they do not recognise, so neither has to know about the other.
+//
+// There is no workspace among them. A machine belongs to the person who linked it and serves
+// every workspace they bring it into (spec 004, data-model §2), so a `workspace_id` an older
+// version wrote into the file is ignored on read and dropped on the next write.
 type Credentials struct {
-	Server      string `json:"server"`
-	Token       string `json:"token"`
-	MachineID   string `json:"machine_id"`
-	WorkspaceID string `json:"workspace_id"`
+	Server    string `json:"server"`
+	Token     string `json:"token"`
+	MachineID string `json:"machine_id"`
+	// TokenExpiresAt is when the server said the token runs out, as it last said it. Zero
+	// means this machine has not been told yet — `login` is not — which is itself a reason to
+	// ask (RenewTokenIfDue).
+	TokenExpiresAt time.Time `json:"token_expires_at"`
 }
 
 // LoginOptions is everything Login needs from the outside world.
@@ -96,10 +103,9 @@ type linkStartResponse struct {
 // linkPollResponse mirrors the answer to POST /daemon/link/poll. The status field, not the HTTP
 // code, is what the loop below branches on: they agree, and one of them is easier to read.
 type linkPollResponse struct {
-	Status      string `json:"status"`
-	MachineID   string `json:"machine_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Token       string `json:"token"`
+	Status    string `json:"status"`
+	MachineID string `json:"machine_id"`
+	Token     string `json:"token"`
 	// The parts of a refusal, when the answer is one. A 429 carries how long this machine
 	// should wait before asking again; the server words the reason for whoever reads it and
 	// puts the number here separately, so this side reads the number rather than the sentence.
@@ -239,9 +245,8 @@ func confirmRelink(opts LoginOptions, prior Credentials, running RunState, isRun
 	}
 	say(opts.Out, "This machine is already linked:\n")
 	say(opts.Out, "  Server:     %s\n", prior.Server)
-	say(opts.Out, "  Workspace:  %s\n", prior.WorkspaceID)
 	say(opts.Out, "  Machine:    %s\n", machine)
-	say(opts.Out, "Logging in again replaces that link in %s. The machine stays in that workspace until "+
+	say(opts.Out, "Logging in again replaces that link in %s. The machine stays in its workspaces until "+
 		"someone removes it on the Machines screen, and the agents placed on it go offline once a "+
 		"daemon runs on the new link.\n", opts.ConfigPath)
 	if isRunning {
@@ -253,9 +258,9 @@ func confirmRelink(opts LoginOptions, prior Credentials, running RunState, isRun
 		return nil
 	}
 	if opts.Confirm == nil {
-		return fmt.Errorf("this machine is already linked to workspace %s on %s and there is nobody here to "+
+		return fmt.Errorf("this machine is already linked as machine %s on %s and there is nobody here to "+
 			"confirm replacing that link, so nothing was changed; run login in a terminal to be asked, or "+
-			"pass -yes to replace it without asking", prior.WorkspaceID, prior.Server)
+			"pass -yes to replace it without asking", prior.MachineID, prior.Server)
 	}
 	agreed, err := opts.Confirm("Replace the current link?")
 	if err != nil {
@@ -346,10 +351,9 @@ func awaitApproval(
 			return Credentials{}, ErrLinkExpired
 		case polled.Status == "approved" && polled.Token != "":
 			return Credentials{
-				Server:      strings.TrimRight(opts.Server, "/"),
-				Token:       polled.Token,
-				MachineID:   polled.MachineID,
-				WorkspaceID: polled.WorkspaceID,
+				Server:    strings.TrimRight(opts.Server, "/"),
+				Token:     polled.Token,
+				MachineID: polled.MachineID,
 			}, nil
 		}
 		say(opts.Out, ".")
@@ -415,7 +419,24 @@ func (o LoginOptions) post(ctx context.Context, path string, body, into any) (in
 // readable by other accounts on a shared box (FR-014c). An existing file's permissions are
 // tightened rather than trusted, because a file left world-readable by an earlier version, or
 // by an operator's editor, is exactly the case this guards against.
+//
+// Exactly three fields are written. The expiry remembered for an older token is dropped with it
+// — the new one's is not known until the server is asked — and so is a workspace an older
+// version wrote, because a machine no longer belongs to one.
 func SaveCredentials(path string, creds Credentials) error {
+	return updateConfig(path, func(merged map[string]any) {
+		merged["server"] = creds.Server
+		merged["token"] = creds.Token
+		merged["machine_id"] = creds.MachineID
+		delete(merged, "workspace_id")
+		delete(merged, "token_expires_at")
+	})
+}
+
+// updateConfig rewrites the machine's config file through `change`, keeping every field it does
+// not touch. The file is shared with the operator's tuning knobs (internal/config) and, in the
+// desktop app, with the app's own settings, so nothing here may assume it owns the whole file.
+func updateConfig(path string, change func(map[string]any)) error {
 	merged := map[string]any{}
 	existing, err := os.ReadFile(path) //nolint:gosec // the operator's own config file
 	switch {
@@ -429,27 +450,159 @@ func SaveCredentials(path string, creds Credentials) error {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
 
-	merged["server"] = creds.Server
-	merged["token"] = creds.Token
-	merged["machine_id"] = creds.MachineID
-	merged["workspace_id"] = creds.WorkspaceID
+	change(merged)
 
 	encoded, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding %s: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
+	return writeFileAtomic(path, encoded)
+}
+
+// writeFileAtomic replaces a file this program owns in one step: written beside it under a
+// temporary name, then renamed over it. A reader — `start` loading its token, the desktop app
+// watching state.json — sees the old file or the new one and never half of either, and a power
+// cut in the middle leaves the old one whole. That matters most for the token: a renewal that
+// tore the only copy of it would take the machine off the network for good.
+//
+// The file ends up 0600 and its directory 0700, whatever was there before (FR-014c): the
+// rename brings the temporary file's mode with it.
+func writeFileAtomic(path string, content []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("creating %s: %w", dir, err)
 	}
-	if err := os.WriteFile(path, encoded, 0o600); err != nil {
+	temp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
-	// WriteFile only applies its mode when it creates the file; a pre-existing one keeps
-	// whatever it had, which is the case this line exists for.
-	if err := os.Chmod(path, 0o600); err != nil {
+	tempPath := temp.Name()
+	// Removed on every way out except the one that renamed it into place.
+	defer func() { _ = os.Remove(tempPath) }()
+
+	if err := temp.Chmod(0o600); err != nil {
+		_ = temp.Close()
 		return fmt.Errorf("restricting %s to its owner: %w", path, err)
 	}
+	if _, err := temp.Write(content); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if err := temp.Sync(); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if err := temp.Close(); err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if err := os.Rename(tempPath, path); err != nil {
+		return fmt.Errorf("replacing %s: %w", path, err)
+	}
 	return nil
+}
+
+// ── keeping the machine token alive (FR-021 of spec 004) ──────────────────────────────────────
+
+// RenewWithin is how close to its expiry a token has to be before this machine asks for it to
+// be renewed. It is the window the server renews in: asking earlier is answered *not yet*.
+const RenewWithin = 14 * 24 * time.Hour
+
+// RenewOptions is what a renewal needs from the outside world.
+type RenewOptions struct {
+	// ConfigPath is the file holding the token. Read on every check rather than once, so a
+	// renewal always concerns the token the next `start` would run on.
+	ConfigPath string
+	HTTPClient *http.Client
+	// Now defaults to time.Now.
+	Now func() time.Time
+}
+
+// Renewal is what one check came to.
+type Renewal struct {
+	// Asked is whether the server was asked at all. A token with more than RenewWithin left,
+	// by what this machine last heard, is not asked about.
+	Asked bool
+	// Renewed is the server's answer: true when it moved the expiry. *Not yet* is false, and
+	// is not an error.
+	Renewed bool
+	// ExpiresAt is when the token runs out as far as this machine knows after the check. Zero
+	// when that is still not known.
+	ExpiresAt time.Time
+}
+
+// renewResponse mirrors the answer to POST /daemon/token/renew (spec 002, daemon-api.md;
+// `RenewOut` on the server). There is no token in it: renewal keeps the same secret and only
+// moves its expiry, so the token a running daemon holds stays good across a renewal and nothing
+// has to be swapped under it. What is written back is the new expiry.
+type renewResponse struct {
+	Renewed   bool   `json:"renewed"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// RenewTokenIfDue renews this machine's token when it is due (FR-021 of spec 004).
+//
+// Due means fewer than RenewWithin left, or no expiry known yet: a token whose expiry this
+// machine has never been told is asked about, and the answer — renewed or *not yet* — is how it
+// learns one. What the server answered is written back into the config file, atomically and
+// beside the token, so the next check and the next `start` know it too.
+//
+// A failure changes nothing on disk: the old token is the only working copy, and it stays good
+// until the expiry already recorded. A 401 comes back as ErrTokenRejected.
+func RenewTokenIfDue(ctx context.Context, opts RenewOptions) (Renewal, error) {
+	if opts.HTTPClient == nil {
+		opts.HTTPClient = &http.Client{Timeout: 30 * time.Second}
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	creds, err := LoadCredentials(opts.ConfigPath)
+	if err != nil {
+		return Renewal{}, err
+	}
+	known := Renewal{ExpiresAt: creds.TokenExpiresAt}
+	if !creds.TokenExpiresAt.IsZero() && creds.TokenExpiresAt.Sub(opts.Now()) > RenewWithin {
+		return known, nil
+	}
+
+	known.Asked = true
+	var answer renewResponse
+	status, err := sendJSON(
+		ctx, opts.HTTPClient, http.MethodPost,
+		endpoint(creds.Server, "/daemon/token/renew"), creds.Token, map[string]any{}, &answer,
+	)
+	if err != nil {
+		return known, rejectedOr(status, fmt.Errorf("renewing this machine's token: %w", err))
+	}
+	expires, err := parseServerTime(answer.ExpiresAt)
+	if err != nil {
+		return known, fmt.Errorf("renewing this machine's token: the server gave an expiry this machine cannot read: %w", err)
+	}
+
+	renewal := Renewal{Asked: true, Renewed: answer.Renewed, ExpiresAt: expires}
+	if renewal.ExpiresAt.IsZero() {
+		renewal.ExpiresAt = creds.TokenExpiresAt
+	}
+	if renewal.ExpiresAt.Equal(creds.TokenExpiresAt) {
+		// Nothing new to remember: the file stays exactly as it is.
+		return renewal, nil
+	}
+	err = updateConfig(opts.ConfigPath, func(merged map[string]any) {
+		merged["token_expires_at"] = renewal.ExpiresAt.UTC().Format(time.RFC3339Nano)
+	})
+	if err != nil {
+		return known, fmt.Errorf("recording this machine's renewed token: %w", err)
+	}
+	return renewal, nil
+}
+
+// parseServerTime reads a timestamp as the server writes it — Python's isoformat, which carries
+// an offset. An empty one is not an error: it is the server not saying.
+func parseServerTime(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339Nano, raw)
 }
 
 // withDefaults fills in the edges a caller did not care to supply.

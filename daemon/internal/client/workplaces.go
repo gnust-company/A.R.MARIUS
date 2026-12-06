@@ -67,8 +67,14 @@ func (s Session) Deregister(ctx context.Context) error {
 }
 
 // RegisteredWorkplace is one workplace as the server now holds it.
+//
+// One machine serves every workspace its owner brought it into, and the server answers with a
+// workplace per CLI per workspace (spec 004). Each carries the workspace it is in; everything
+// this daemon does with them is keyed by ID, so two with the same CLI kind are no trouble.
 type RegisteredWorkplace struct {
-	ID             string `json:"id"`
+	ID string `json:"id"`
+	// WorkspaceID is empty from a server older than spec 004, which does not send it.
+	WorkspaceID    string `json:"workspace_id"`
 	CLIKind        string `json:"cli_kind"`
 	Ready          bool   `json:"ready"`
 	NotReadyReason string `json:"not_ready_reason"`
@@ -118,16 +124,19 @@ func (s Session) SyncWorkplaces(
 }
 
 // Beat says this machine is still here, and brings back what to do next (FR-004).
+//
+// A 401 comes back as ErrTokenRejected: the beat is the call made most often, so it is where a
+// token that stopped working is noticed first.
 func (s Session) Beat(ctx context.Context, req BeatRequest) (BeatResponse, error) {
 	if req.Running == nil {
 		req.Running = []string{}
 	}
 	var out BeatResponse
-	_, err := sendJSON(
+	status, err := sendJSON(
 		ctx, s.client(), http.MethodPost,
 		endpoint(s.Server, "/daemon/heartbeat"), s.Token, req, &out,
 	)
-	return out, err
+	return out, rejectedOr(status, err)
 }
 
 func (s Session) client() *http.Client {

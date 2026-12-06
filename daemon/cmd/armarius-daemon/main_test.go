@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -130,9 +132,19 @@ func TestNoSubcommandStillReportsItselfUnbuilt(t *testing.T) {
 	}
 }
 
+// noAgentCLIsHere empties PATH and the login shell for one test. `status` sweeps the machine
+// for agent CLIs and asks each one found for its version; on a developer's machine that would
+// start whatever real CLIs are installed, some of which must not be run at all here.
+func noAgentCLIsHere(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("SHELL", "")
+}
+
 // `status` answers rather than fails. A machine nobody has linked is a state to report, not an
 // error: reporting it is the entire job (FR-005a).
 func TestStatusAnswersOnAMachineThatWasNeverLinked(t *testing.T) {
+	noAgentCLIsHere(t)
 	out, _, err := dispatch(t, "status", "-config", filepath.Join(t.TempDir(), "daemon.json"))
 	if err != nil {
 		t.Fatalf("status failed instead of answering: %v", err)
@@ -148,6 +160,7 @@ func TestStatusAnswersOnAMachineThatWasNeverLinked(t *testing.T) {
 // The machine-readable half of FR-005a. It has to parse, and it has to carry the same answers
 // the person-readable half gives.
 func TestStatusAlsoAnswersInAFormAMachineCanRead(t *testing.T) {
+	noAgentCLIsHere(t)
 	out, _, err := dispatch(t, "status", "-json", "-config", filepath.Join(t.TempDir(), "daemon.json"))
 	if err != nil {
 		t.Fatalf("status -json failed: %v", err)
@@ -158,6 +171,188 @@ func TestStatusAlsoAnswersInAFormAMachineCanRead(t *testing.T) {
 	}
 	if answered["linked"] != false || answered["daemon_running"] != false {
 		t.Errorf("the JSON disagrees with the text: %v", answered)
+	}
+	// The name contracts/daemon-cli.md of spec 004 gives it, present and false rather than
+	// missing: no daemon is an answer (T017).
+	if running, there := answered["running"]; !there || running != false {
+		t.Errorf(`status -json with no daemon has "running" = %v (present %v), want false`, running, there)
+	}
+}
+
+// ── `login -token-stdin` (spec 004, T016) ─────────────────────────────────────
+
+// tokenOnStdin is the desktop app piping a machine token into the command.
+func tokenOnStdin(t *testing.T, typed string) {
+	t.Helper()
+	asPerson(t, false, typed)
+}
+
+func TestLoginTakesTheTokenFromStdinAndWritesTheThreeFields(t *testing.T) {
+	tokenOnStdin(t, "armd_from_app\n")
+	path := filepath.Join(t.TempDir(), "daemon", "daemon.json")
+	// The desktop app writes its own settings first; they must survive.
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"auto_update": false, "auto_reload": true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr, err := dispatch(t, "login", "-token-stdin",
+		"-server", "https://armarius.example/", "-machine", "m-app", "-config", path)
+	if err != nil {
+		t.Fatalf("login -token-stdin failed: %v (stderr %q)", err, stderr)
+	}
+	if strings.Contains(stdout+stderr, "armd_from_app") {
+		t.Error("the token was printed")
+	}
+
+	creds, err := client.LoadCredentials(path)
+	if err != nil {
+		t.Fatalf("what login wrote does not load: %v", err)
+	}
+	if creds.Token != "armd_from_app" || creds.MachineID != "m-app" || creds.Server != "https://armarius.example" {
+		t.Errorf("wrote machine %q on %q (token right: %v)", creds.MachineID, creds.Server, creds.Token == "armd_from_app")
+	}
+	raw, _ := os.ReadFile(path)
+	var written map[string]any
+	if err := json.Unmarshal(raw, &written); err != nil {
+		t.Fatal(err)
+	}
+	if written["auto_update"] != false || written["auto_reload"] != true {
+		t.Errorf("the app's own settings were lost: %v", written)
+	}
+	if _, named := written["workspace_id"]; named {
+		t.Error("login still writes a workspace; a machine no longer belongs to one")
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Errorf("the token file is at mode %o, want 600", mode)
+		}
+	}
+}
+
+// No browser, no question, and no *already linked* check: the app is replacing its own link on
+// purpose, and there is nobody at a terminal to ask (contracts/daemon-cli.md).
+func TestLoginFromStdinAsksNothingAndOpensNothing(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the fake desktop is an xdg-open, which is the Linux and BSD branch")
+	}
+	log := fakeDesktop(t)
+	// A terminal that would answer *no* if it were asked: being asked at all is the failure.
+	asPerson(t, true, "armd_second\n")
+	path := filepath.Join(t.TempDir(), "daemon.json")
+	if err := client.SaveCredentials(path, client.Credentials{
+		Server: "https://armarius.example", Token: "armd_first", MachineID: "m-app",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, _, err := dispatch(t, "login", "-token-stdin",
+		"-server", "https://armarius.example", "-machine", "m-app", "-config", path)
+	if err != nil {
+		t.Fatalf("login -token-stdin on a linked machine failed: %v", err)
+	}
+	if strings.Contains(stdout, "[y/N]") {
+		t.Errorf("login -token-stdin asked a question:\n%s", stdout)
+	}
+	if opened := openedURLs(t, log); len(opened) != 0 {
+		t.Errorf("login -token-stdin opened %v", opened)
+	}
+	creds, err := client.LoadCredentials(path)
+	if err != nil || creds.Token != "armd_second" {
+		t.Error("the token from stdin did not replace the old one")
+	}
+}
+
+func TestAnEmptyTokenOnStdinIsRefusedAndWritesNothing(t *testing.T) {
+	for name, typed := range map[string]string{"nothing": "", "only blanks": "  \n\t\n"} {
+		t.Run(name, func(t *testing.T) {
+			tokenOnStdin(t, typed)
+			path := filepath.Join(t.TempDir(), "daemon.json")
+
+			_, _, err := dispatch(t, "login", "-token-stdin",
+				"-server", "https://armarius.example", "-machine", "m-app", "-config", path)
+			if err == nil {
+				t.Fatal("an empty token was accepted")
+			}
+			if !strings.Contains(err.Error(), "stdin") {
+				t.Errorf("the reason does not say where the token was missing from: %v", err)
+			}
+			if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+				t.Error("a refused login still wrote a config file")
+			}
+		})
+	}
+}
+
+func TestLoginFromStdinNeedsTheServerAndTheMachine(t *testing.T) {
+	for name, args := range map[string][]string{
+		"no server":  {"login", "-token-stdin", "-machine", "m-app"},
+		"no machine": {"login", "-token-stdin", "-server", "https://armarius.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tokenOnStdin(t, "armd_from_app")
+			path := filepath.Join(t.TempDir(), "daemon.json")
+			_, _, err := dispatch(t, append([]string{"login", "-config", path}, args[1:]...)...)
+			if err == nil {
+				t.Fatal("login -token-stdin went ahead without saying which link it is")
+			}
+			if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+				t.Error("a refused login still wrote a config file")
+			}
+		})
+	}
+}
+
+// The token reaches this program on stdin and nowhere else, so it never sits in a process list
+// (`ps`, /proc/<pid>/cmdline, Task Manager) where every account on the machine can read it.
+func TestTheTokenCanNeverBeGivenAsAnArgument(t *testing.T) {
+	// No flag of `login` that takes a value is about the token. The one token flag is a switch.
+	fs, _ := newLoginFlags(io.Discard)
+	fs.VisitAll(func(f *flag.Flag) {
+		if !strings.Contains(strings.ToLower(f.Name), "token") {
+			return
+		}
+		switchFlag, isSwitch := f.Value.(interface{ IsBoolFlag() bool })
+		if !isSwitch || !switchFlag.IsBoolFlag() {
+			t.Errorf("login has a -%s flag that takes a value", f.Name)
+		}
+	})
+
+	for name, args := range map[string][]string{
+		"-token":           {"login", "-token", "armd_in_argv", "-server", "https://armarius.example", "-machine", "m"},
+		"-token-stdin=…":   {"login", "-token-stdin=armd_in_argv", "-server", "https://armarius.example", "-machine", "m"},
+		"positional token": {"login", "-token-stdin", "-server", "https://armarius.example", "-machine", "m", "armd_in_argv"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tokenOnStdin(t, "")
+			path := filepath.Join(t.TempDir(), "daemon.json")
+			// -config first: flags after a positional word are not parsed, and this test must
+			// never fall back to the real ~/.armarius.
+			stdout, stderr, err := dispatch(t, append([]string{"login", "-config", path}, args[1:]...)...)
+			if err == nil {
+				t.Fatal("a token given on the command line was accepted")
+			}
+			if raw, readErr := os.ReadFile(path); readErr == nil && strings.Contains(string(raw), "armd_in_argv") {
+				t.Error("a token from the command line was written")
+			}
+			if strings.Contains(stdout+stderr+err.Error(), "armd_in_argv") {
+				t.Error("the refusal repeated the token back")
+			}
+		})
+	}
+}
+
+func TestLoginSaysItLinksThisMachineToYourAccount(t *testing.T) {
+	for _, c := range commands {
+		if c.name == "login" && c.summary != "link this machine to your account" {
+			t.Errorf("login is described as %q", c.summary)
+		}
 	}
 }
 
@@ -520,7 +715,7 @@ func linkedConfig(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "daemon.json")
 	if err := client.SaveCredentials(path, client.Credentials{
-		Server: "https://old.example", Token: "armd_old", MachineID: "m-old", WorkspaceID: "ws-old",
+		Server: "https://old.example", Token: "armd_old", MachineID: "m-old",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -569,7 +764,7 @@ func TestAnsweringNoIsAnAnswerNotAFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("người ta trả lời không, mà lệnh báo hỏng: %v", err)
 	}
-	if !strings.Contains(stdout, "ws-old") || !strings.Contains(stdout, "Nothing was changed") {
+	if !strings.Contains(stdout, "m-old") || !strings.Contains(stdout, "Nothing was changed") {
 		t.Errorf("không báo kết nối nào được giữ:\n%s", stdout)
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {

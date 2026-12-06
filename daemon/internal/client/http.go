@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -61,6 +62,21 @@ func sendJSON(
 		return resp.StatusCode, fmt.Errorf("%s answered %s", url, resp.Status)
 	}
 	return resp.StatusCode, nil
+}
+
+// ErrTokenRejected is the server answering 401 to this machine's own token: expired, revoked,
+// or the machine removed outright. Nothing this daemon can do on its own fixes it — somebody has
+// to link the machine again — so it is told apart from every other failure, and state.json says
+// so for the desktop app to ask its person to sign in again (FR-007a of spec 004).
+var ErrTokenRejected = errors.New("the server refused this machine's token")
+
+// rejectedOr marks a failed call as ErrTokenRejected when the server answered 401, and returns
+// it unchanged otherwise.
+func rejectedOr(status int, err error) error {
+	if err != nil && status == http.StatusUnauthorized {
+		return fmt.Errorf("%w: %w", ErrTokenRejected, err)
+	}
+	return err
 }
 
 // endpoint joins a server base URL, however the operator typed it, to one API path.

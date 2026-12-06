@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -151,8 +152,41 @@ func TestARefusedCallIsAnErrorRatherThanAnEmptyAnswer(t *testing.T) {
 	server, _ := serverThatAnswers(t, `{"code":"invalid_machine_token"}`, 401)
 	session := Session{Server: server.URL, Token: "armd_stale"}
 
-	if _, err := session.Beat(context.Background(), BeatRequest{}); err == nil {
+	_, err := session.Beat(context.Background(), BeatRequest{})
+	if err == nil {
 		t.Fatal("a 401 was read as a successful beat")
+	}
+	// The one refusal the desktop app acts on: it means *sign in again* (FR-007a of spec 004).
+	if !errors.Is(err, ErrTokenRejected) {
+		t.Errorf("a 401 on the beat came back as %v, want ErrTokenRejected", err)
+	}
+}
+
+// Anything else that goes wrong with a beat is not the token being refused.
+func TestABeatThatFailsForAnotherReasonIsNotATokenRejection(t *testing.T) {
+	server, _ := serverThatAnswers(t, `{}`, 503)
+	session := Session{Server: server.URL, Token: "armd_secret"}
+
+	_, err := session.Beat(context.Background(), BeatRequest{})
+	if err == nil || errors.Is(err, ErrTokenRejected) {
+		t.Errorf("a 503 came back as %v", err)
+	}
+}
+
+// Spec 004: the server answers with every workplace in every workspace the machine serves, each
+// saying which workspace it is in.
+func TestEachRegisteredWorkplaceSaysWhichWorkspaceItIsIn(t *testing.T) {
+	server, _ := serverThatAnswers(t, `{"workplaces":[
+		{"id":"wp-1","workspace_id":"ws-a","cli_kind":"claude_code","ready":true,"not_ready_reason":null,"machine_name":"box"},
+		{"id":"wp-2","workspace_id":"ws-b","cli_kind":"claude_code","ready":true,"not_ready_reason":null,"machine_name":"box"}]}`, 200)
+	session := Session{Server: server.URL, Token: "armd_secret"}
+
+	got, err := session.SyncWorkplaces(context.Background(), WorkplacesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Workplaces) != 2 || got.Workplaces[0].WorkspaceID != "ws-a" || got.Workplaces[1].WorkspaceID != "ws-b" {
+		t.Errorf("workplaces = %+v", got.Workplaces)
 	}
 }
 
