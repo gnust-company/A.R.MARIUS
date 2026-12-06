@@ -2,10 +2,11 @@ import { useAppStore } from '@/store/appStore';
 import { useNavigate } from 'react-router';
 import { motion } from 'framer-motion';
 import type { ReactNode } from 'react';
-import { BookOpen, Check, Globe, LogOut, User } from 'lucide-react';
+import { BookOpen, Check, Globe, LogOut, MonitorSmartphone, Settings2, User } from 'lucide-react';
 import PageTitle from '@/components/PageTitle';
 import { Sigil } from '@/components/Brand';
 import { cn } from '@/lib/utils';
+import { desktopAppVersion, hasDesktop, openDesktopSettings } from '@/lib/desktop';
 import { useTranslation } from 'react-i18next';
 
 /** One settings block: an eyebrow-sized icon line, a Lora heading, then whatever it holds. */
@@ -44,6 +45,9 @@ export default function Account() {
   };
 
   const currentLang = i18n.language || 'en';
+  // Only inside the desktop app (spec 004 T028); a normal browser never sees this section.
+  const inDesktop = hasDesktop();
+  const appVersion = desktopAppVersion();
 
   // A two-way choice, drawn as the design's segmented control: the chosen side is sapphire-soft.
   const langButton = (active: boolean) =>
@@ -110,6 +114,21 @@ export default function Account() {
             </button>
           </div>
         </Section>
+
+        {inDesktop && (
+          <Section icon={MonitorSmartphone} title={t('account.desktopSection')} description={t('account.desktopDesc')}>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <button type="button" onClick={openDesktopSettings} className="btn btn-secondary">
+                <Settings2 className="h-4 w-4" aria-hidden /> {t('account.openDesktopSettings')}
+              </button>
+              {appVersion && (
+                <span className="font-mono text-mono-sm text-ink-muted">
+                  {t('account.desktopVersion', { version: appVersion })}
+                </span>
+              )}
+            </div>
+          </Section>
+        )}
 
         <Section icon={LogOut} title={t('account.session')} description={t('account.sessionDesc')}>
           <button type="button" onClick={handleSignOut} className="btn btn-secondary">

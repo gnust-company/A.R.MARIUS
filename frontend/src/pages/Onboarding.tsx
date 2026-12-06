@@ -29,6 +29,7 @@ import {
   Laptop,
   Loader2,
   RotateCw,
+  Settings2,
   TerminalSquare,
   User as UserIcon,
 } from 'lucide-react'
@@ -38,10 +39,12 @@ import { MACHINE_LINKED, WORKPLACES_REPORTED, subscribeWorkspaceEvents } from '@
 import { ApiError, errorText } from '@/lib/errors'
 import { DOCS } from '@/lib/docs'
 import { connectProgress } from '@/lib/firstSteps'
+import { desktopConnectProgress, hasDesktop, openDesktopSettings } from '@/lib/desktop'
 import { userToVM } from '@/lib/mappers'
 import { currentRuntimeChoice } from '@/lib/runtimeChoice'
 import { copyToClipboard, cn, wsHref } from '@/lib/utils'
 import { useRuntimeOffer } from '@/hooks/use-runtime-offer'
+import { useDesktopDaemonState } from '@/hooks/use-desktop-daemon-state'
 import { useAppStore } from '@/store/appStore'
 import EntryFrame from '@/components/EntryFrame'
 import RuntimePicker from '@/components/agent/RuntimePicker'
@@ -142,6 +145,25 @@ function Part({
         {children}
       </div>
     </section>
+  )
+}
+
+/** A part that is under way: a spinner and what it is waiting for. */
+function Waiting({ tone, children }: { tone: 'gold' | 'sapphire'; children: ReactNode }) {
+  return (
+    <p
+      className={cn(
+        'flex items-center gap-2.5 rounded-md border border-dashed px-3 py-2.5 font-body text-body-sm text-ink',
+        tone === 'gold' ? 'border-gold/50 bg-gold-soft/60' : 'border-sapphire/50 bg-sapphire-soft/60',
+      )}
+      role="status"
+    >
+      <Loader2
+        className={cn('h-4 w-4 shrink-0 animate-spin', tone === 'gold' ? 'text-gold' : 'text-sapphire-strong')}
+        aria-hidden
+      />
+      {children}
+    </p>
   )
 }
 
@@ -250,6 +272,12 @@ export default function Onboarding() {
   // The step moves on by itself once a machine has reported its runtimes (FR-121) — derived,
   // not set, so arriving here with a machine that already did lands on the next step at once.
   const shownStep = step === CONNECT && progress.running ? FIRST_AGENT : step
+  // Inside the desktop app the app links this computer and runs its daemon itself, so the step
+  // shows how far it has got instead of commands to type (spec 004 FR-005a). Moving on is still
+  // the server's `progress.running` above: the same `machine.workplaces_reported` push.
+  const inDesktop = hasDesktop()
+  const daemonState = useDesktopDaemonState(inDesktop && shownStep === CONNECT)
+  const desktopProgress = desktopConnectProgress(daemonState, progress.running)
 
   // ── The first agent ───────────────────────────────────────────────────────────────────
   const host = mariuses.find((m) => m.id === workspace?.workspaceAgentId)
@@ -547,51 +575,103 @@ export default function Onboarding() {
               {heading(
                 <Laptop className="w-5 h-5" aria-hidden />,
                 t('firstSteps.connectTitle'),
-                t('firstSteps.connectLead'),
+                inDesktop ? t('firstSteps.connectLeadDesktop') : t('firstSteps.connectLead'),
               )}
 
-              {/* Installing has no mark of its own: the system cannot see it, and a linked
-                  machine is proof enough that it happened (FR-120). */}
-              <Part n={1} title={t('firstSteps.partInstall')} done={progress.linked} current={!progress.linked}>
-                <p className="font-body text-body-md text-ink-light">{t('firstSteps.installStep')}</p>
-                <Command text={INSTALL} />
-              </Part>
+              {inDesktop ? (
+                <>
+                  {desktopProgress.trouble && (
+                    <div
+                      className="flex items-start gap-2.5 rounded-md border border-warning/35 bg-warning-soft px-3 py-2.5 font-body text-body-sm text-ink"
+                      role="alert"
+                    >
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+                      <span>{t(`firstSteps.desktopTrouble.${desktopProgress.trouble}`)}</span>
+                    </div>
+                  )}
 
-              <Part n={2} title={t('firstSteps.partLink')} done={progress.linked} current={!progress.linked}>
-                <p className="font-body text-body-md text-ink-light">{t('firstSteps.loginStep')}</p>
-                {/* The address this page is being read at, exactly as it is. It used to rewrite
-                    the port to `:8080`, which is true of one developer's compose file and of
-                    nowhere else: a deployment on a real address serves the API from the same
-                    origin as the SPA (nginx proxies `/daemon` beside it), and `:8080` there is
-                    usually not published at all. Whatever address a person reached this page
-                    at is reachable — they are looking at it (FR-001c). */}
-                <Command text={`armarius-daemon login -server ${window.location.origin}`} />
-                <p className="font-body text-body-sm text-ink-muted">{t('firstSteps.loginStepHint')}</p>
-                {!progress.linked && (
-                  <p
-                    className="flex items-center gap-2.5 rounded-md border border-dashed border-gold/50 bg-gold-soft/60 px-3 py-2.5 font-body text-body-sm text-ink"
-                    role="status"
+                  <Part
+                    n={1}
+                    title={t('firstSteps.desktopPartLink')}
+                    done={desktopProgress.linked}
+                    current={!desktopProgress.linked}
                   >
-                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-gold" aria-hidden />
-                    {t('firstSteps.waitingLink')}
-                  </p>
-                )}
-              </Part>
+                    <p className="font-body text-body-md text-ink-light">{t('firstSteps.desktopLinkStep')}</p>
+                    {!desktopProgress.linked && !desktopProgress.trouble && (
+                      <Waiting tone="gold">{t('firstSteps.desktopWaitingLink')}</Waiting>
+                    )}
+                  </Part>
 
-              <Part n={3} title={t('firstSteps.partStart')} done={progress.running} current={progress.linked && !progress.running}>
-                <p className="font-body text-body-md text-ink-light">{t('firstSteps.startStep')}</p>
-                <Command text="armarius-daemon start" />
-                <p className="font-body text-body-sm text-ink-muted">{t('firstSteps.startStepHint')}</p>
-                {progress.linked && !progress.running && (
-                  <p
-                    className="flex items-center gap-2.5 rounded-md border border-dashed border-sapphire/50 bg-sapphire-soft/60 px-3 py-2.5 font-body text-body-sm text-ink"
-                    role="status"
+                  <Part
+                    n={2}
+                    title={t('firstSteps.desktopPartRunning')}
+                    done={desktopProgress.running}
+                    current={desktopProgress.linked && !desktopProgress.running}
                   >
-                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sapphire-strong" aria-hidden />
-                    {t('firstSteps.waitingStart')}
-                  </p>
-                )}
-              </Part>
+                    <p className="font-body text-body-md text-ink-light">{t('firstSteps.desktopRunningStep')}</p>
+                    {desktopProgress.linked && !desktopProgress.running && !desktopProgress.trouble && (
+                      <Waiting tone="sapphire">{t('firstSteps.desktopWaitingRunning')}</Waiting>
+                    )}
+                  </Part>
+
+                  <Part
+                    n={3}
+                    title={t('firstSteps.desktopPartReported')}
+                    done={desktopProgress.reported}
+                    current={desktopProgress.running && !desktopProgress.reported}
+                  >
+                    <p className="font-body text-body-md text-ink-light">{t('firstSteps.desktopReportedStep')}</p>
+                    {desktopProgress.running && !desktopProgress.reported && (
+                      <Waiting tone="sapphire">{t('firstSteps.desktopWaitingReported')}</Waiting>
+                    )}
+                  </Part>
+                </>
+              ) : (
+                <>
+                  {/* Installing has no mark of its own: the system cannot see it, and a linked
+                      machine is proof enough that it happened (FR-120). */}
+                  <Part n={1} title={t('firstSteps.partInstall')} done={progress.linked} current={!progress.linked}>
+                    <p className="font-body text-body-md text-ink-light">{t('firstSteps.installStep')}</p>
+                    <Command text={INSTALL} />
+                  </Part>
+
+                  <Part n={2} title={t('firstSteps.partLink')} done={progress.linked} current={!progress.linked}>
+                    <p className="font-body text-body-md text-ink-light">{t('firstSteps.loginStep')}</p>
+                    {/* The address this page is being read at, exactly as it is. It used to rewrite
+                        the port to `:8080`, which is true of one developer's compose file and of
+                        nowhere else: a deployment on a real address serves the API from the same
+                        origin as the SPA (nginx proxies `/daemon` beside it), and `:8080` there is
+                        usually not published at all. Whatever address a person reached this page
+                        at is reachable — they are looking at it (FR-001c). */}
+                    <Command text={`armarius-daemon login -server ${window.location.origin}`} />
+                    <p className="font-body text-body-sm text-ink-muted">{t('firstSteps.loginStepHint')}</p>
+                    {!progress.linked && (
+                      <p
+                        className="flex items-center gap-2.5 rounded-md border border-dashed border-gold/50 bg-gold-soft/60 px-3 py-2.5 font-body text-body-sm text-ink"
+                        role="status"
+                      >
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-gold" aria-hidden />
+                        {t('firstSteps.waitingLink')}
+                      </p>
+                    )}
+                  </Part>
+
+                  <Part n={3} title={t('firstSteps.partStart')} done={progress.running} current={progress.linked && !progress.running}>
+                    <p className="font-body text-body-md text-ink-light">{t('firstSteps.startStep')}</p>
+                    <Command text="armarius-daemon start" />
+                    <p className="font-body text-body-sm text-ink-muted">{t('firstSteps.startStepHint')}</p>
+                    {progress.linked && !progress.running && (
+                      <p
+                        className="flex items-center gap-2.5 rounded-md border border-dashed border-sapphire/50 bg-sapphire-soft/60 px-3 py-2.5 font-body text-body-sm text-ink"
+                        role="status"
+                      >
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sapphire-strong" aria-hidden />
+                        {t('firstSteps.waitingStart')}
+                      </p>
+                    )}
+                  </Part>
+                </>
+              )}
 
               {errorLine}
 
@@ -607,10 +687,19 @@ export default function Onboarding() {
                     <RotateCw className="w-4 h-4" aria-hidden />
                     {t('firstSteps.checkAgain')}
                   </button>
-                  <a href={DOCS.machines} target="_blank" rel="noreferrer" className={linkCls}>
-                    {t('firstSteps.readGuide')}
-                    <ArrowUpRight className="w-4 h-4" aria-hidden />
-                  </a>
+                  {/* In the app, the guide is about typing commands; the app's own settings are
+                      where its daemon's status and log are. */}
+                  {inDesktop ? (
+                    <button type="button" onClick={openDesktopSettings} className={linkCls}>
+                      <Settings2 className="w-4 h-4" aria-hidden />
+                      {t('firstSteps.openDesktopSettings')}
+                    </button>
+                  ) : (
+                    <a href={DOCS.machines} target="_blank" rel="noreferrer" className={linkCls}>
+                      {t('firstSteps.readGuide')}
+                      <ArrowUpRight className="w-4 h-4" aria-hidden />
+                    </a>
+                  )}
                 </div>
               </div>
             </div>
