@@ -501,13 +501,15 @@ class DaemonClaimService:
         free = (
             select(RunClaimModel.run_id)
             .join(RunModel, RunModel.id == RunClaimModel.run_id)
-            .join(MariusModel, MariusModel.id == RunModel.marius_id)
+            .outerjoin(MariusModel, MariusModel.id == RunModel.marius_id)
             .outerjoin(ProjectModel, ProjectModel.id == RunModel.project_id)
             .where(
                 RunClaimModel.machine_id.is_(None),
                 # An agent whose owner left is not handed work (spec 005 FR-016): it waits,
-                # suspended, until an owner takes it over.
-                MariusModel.suspended_at.is_(None),
+                # suspended, until an owner takes it over. An outer join, so the only runs
+                # this leaves on the shelf are those of a suspended agent: a run whose agent
+                # row cannot be found was offered before this filter existed and still is.
+                or_(MariusModel.id.is_(None), MariusModel.suspended_at.is_(None)),
                 RunClaimModel.workspace_id == machine.workspace_id,
                 RunClaimModel.workplace_id.in_(list(mine)),
                 RunModel.status == RunStatus.QUEUED.value,
