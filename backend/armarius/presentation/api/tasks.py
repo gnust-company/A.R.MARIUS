@@ -390,6 +390,7 @@ async def wake_task(
     task_id: UUID, body: WakeIn, container: ContainerDep, user: CurrentUser
 ) -> RunStartedOut:
     await own_task(container, user, task_id)
+    await container.tasks.require_runnable(body.marius_id, str(user.id))
     run_id = await container.wake_engine.enqueue(
         marius_id=body.marius_id,
         task_id=task_id,

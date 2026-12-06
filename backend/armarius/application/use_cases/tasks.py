@@ -467,6 +467,13 @@ class TaskService:
         async with self._uow() as uow:
             return await uow.tasks.list_by_project(project_id, statuses=statuses)
 
+    async def require_runnable(self, marius_id: UUID, user_id: str | None) -> None:
+        """Waking an agent on a task runs it, on its owner's machine and account, as surely
+        as assigning it does: refused unless the agent is open to `user_id` (spec 005 FR-021,
+        FR-023)."""
+        async with self._uow() as uow:
+            await require_runnable(uow, user_id, marius_id)
+
     async def assign(
         self,
         task_id: UUID,
