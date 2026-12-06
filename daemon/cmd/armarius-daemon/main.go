@@ -96,6 +96,8 @@ var commands = []command{
 }
 
 func main() {
+	keepInheritedFilesToItself()
+
 	// A signal cancels the context instead of killing the process outright. `start` will be
 	// holding both child CLI processes and a claim on work the server handed out, and each of
 	// those has to be given back rather than abandoned.
