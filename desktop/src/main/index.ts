@@ -3,17 +3,45 @@
 import { hostname, userInfo } from 'node:os'
 import { join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, Menu, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
-import { LOCAL, WEB, type ConnectResult, type DaemonState, type LocalContext } from '../shared/bridge'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  session,
+  shell,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+} from 'electron'
+import {
+  LOCAL,
+  WEB,
+  type AppOption,
+  type ConnectResult,
+  type DaemonDetails,
+  type DaemonState,
+  type LocalContext,
+} from '../shared/bridge'
 import { isLocalSender, isWebSender, type Sender } from './bridge-guard'
-import { applyDesktopHome, newConfig, normalizeServerUrl, readConfig, writeConfig, type DesktopConfig } from './config'
+import {
+  applyDesktopHome,
+  desktopHomeOverride,
+  newConfig,
+  normalizeServerUrl,
+  readConfig,
+  writeConfig,
+  type DesktopConfig,
+} from './config'
 import { daemonCommands } from './daemon/commands'
+import { DaemonControl } from './daemon/control'
 import { daemonEnv } from './daemon/env'
 import { ensureDaemonConfig, installDaemon } from './daemon/install'
-import { linkOnSignIn, LinkQueue, selfLink } from './daemon/link'
+import { linkOnSignIn, LinkQueue, selfLink, signOutOfMachine } from './daemon/link'
+import { hasSystemdUser, osService, serviceName, type OsService } from './daemon/os-service'
 import { daemonPaths, type DaemonPaths } from './daemon/paths'
-import { DaemonStateWatcher } from './daemon/state'
-import { ensureStarted } from './daemon/supervise'
+import { DaemonStateWatcher, isDaemonAlive, readRawState } from './daemon/state'
+import { logTail } from './daemon/supervise'
 import { resolveLocale, setLocale, t } from './i18n'
 import { decideNavigation } from './navigation'
 import { probeServer } from './server-probe'
@@ -59,6 +87,10 @@ function main(): void {
   let replacingMainWindow = false
   let paths: DaemonPaths
   let watcher: DaemonStateWatcher
+  let control: DaemonControl
+  let service: OsService | null = null
+  /** Set once the person has answered how to quit (or there was nothing to ask). */
+  let quitDecided = false
   const links = new LinkQueue()
   const pagesDir = join(__dirname, '..', 'pages')
   const pagesUrl = pathToFileURL(pagesDir + sep).href
@@ -109,6 +141,15 @@ function main(): void {
       // -3 is a navigation the page itself cancelled, not a failure.
       if (!isMainFrame || code === -3) return
       if (decideNavigation(url, serverOrigin()) === 'allow') showUnreachable('unreachable')
+    })
+    win.on('close', (event) => {
+      if (quitDecided || replacingMainWindow) return
+      event.preventDefault()
+      void decideQuit(win).then((quit) => {
+        if (!quit) return
+        quitDecided = true
+        win.destroy()
+      })
     })
     win.on('closed', () => {
       if (mainWindow === win) mainWindow = null
@@ -178,18 +219,63 @@ function main(): void {
     loadPage(win, 'settings')
   }
 
+  /** After linking: the OS service first (it may be the one to run the daemon), then the daemon. */
   async function startDaemon(restart: boolean): Promise<void> {
-    const commands = daemonCommands(paths, env)
-    watcher.setOverlay('starting')
-    try {
-      if (restart) await commands.stop()
-      const outcome = await ensureStarted({ paths, commands })
-      if (outcome.kind === 'failed') {
-        console.error(`daemon did not start (${outcome.reason}):\n${outcome.logTail.join('\n')}`)
-      }
-    } finally {
-      watcher.setOverlay(null)
+    await control.syncService().catch((error: unknown) => console.error('OS service', error))
+    await control.start(restart)
+  }
+
+  function writeOptions(next: DesktopConfig): void {
+    config = next
+    writeConfig(app.getPath('userData'), next)
+  }
+
+  function details(): DaemonDetails {
+    const raw = (readRawState(paths.state) ?? {}) as Record<string, unknown>
+    const text = (key: string) => (typeof raw[key] === 'string' && raw[key] ? (raw[key] as string) : null)
+    return {
+      version: text('version'),
+      tokenExpiresAt: text('token_expires_at'),
+      tokenRenewError: text('token_renew_error'),
+      log: logTail(paths.log, 200),
+      pausedLog: control.keeper.lastLogTail,
+      options: {
+        runAtLogin: config?.runAtLogin ?? true,
+        stopDaemonOnQuit: config?.stopDaemonOnQuit ?? false,
+        autoUpdate: config?.autoUpdate ?? true,
+      },
+      service: service?.installed() ? service.kind : null,
     }
+  }
+
+  /**
+   * Quitting (FR-012). By default the daemon keeps running. With *stop the daemon when the app
+   * quits*, the daemon stops too — after asking, when it is in the middle of runs. Returns false
+   * when the person chose to stay.
+   */
+  async function decideQuit(parent: BrowserWindow | null): Promise<boolean> {
+    if (!config?.stopDaemonOnQuit) return true
+    const raw = readRawState(paths.state)
+    if (!raw || !isDaemonAlive(raw.pid)) return true
+    const runs = raw.running_runs ?? 0
+    if (runs > 0) {
+      const options = {
+        type: 'question' as const,
+        buttons: [t('quit.stopAndQuit'), t('quit.keepAndQuit'), t('quit.cancel')],
+        defaultId: 0,
+        cancelId: 2,
+        title: t('app.name'),
+        message: t('quit.message', { count: runs }),
+        detail: t('quit.detail'),
+      }
+      const { response } = parent
+        ? await dialog.showMessageBox(parent, options)
+        : await dialog.showMessageBox(options)
+      if (response === 2) return false
+      if (response === 1) return true
+    }
+    await control.stop()
+    return true
   }
 
   // ── The web UI's bridge (contracts/desktop-bridge.md) ─────────────────────────────────
@@ -218,10 +304,19 @@ function main(): void {
     )
     watcher.refresh()
   })
-  // Signing out stops the daemon and clears the machine's papers in US2 (T038). Until then a
-  // different person signing in is what takes the previous one's papers off (link.ts).
-  ipcMain.handle(WEB.signedOut, (event) => {
+  // Signing out on purpose (FR-007, T038): the daemon stops, the machine's papers and the
+  // person's traces go, and so does everything the window kept for the server's origin. A web
+  // session that merely expired never comes here: the daemon has its own token (FR-007a).
+  ipcMain.handle(WEB.signedOut, async (event) => {
     if (!fromWeb(event)) return
+    const origin = serverOrigin()
+    await links.run(async () => {
+      await control.stop()
+      if (service?.installed()) await service.remove()
+      signOutOfMachine(paths)
+      watcher.refresh()
+    })
+    if (origin) await session.defaultSession.clearStorageData({ origin })
   })
   ipcMain.on(WEB.setLanguage, (event, lang: unknown) => {
     if (!fromWeb(event) || !config || (lang !== 'vi' && lang !== 'en')) return
@@ -276,6 +371,22 @@ function main(): void {
   ipcMain.on(LOCAL.daemonStateHello, (event) => {
     if (fromLocal(event)) event.sender.send(LOCAL.daemonState, watcher.current())
   })
+  ipcMain.handle(LOCAL.details, (event): DaemonDetails | undefined => {
+    if (fromLocal(event)) return details()
+  })
+  ipcMain.handle(LOCAL.setOption, async (event, option: unknown, value: unknown) => {
+    if (!fromLocal(event) || !config || typeof value !== 'boolean') return
+    const known: AppOption[] = ['runAtLogin', 'stopDaemonOnQuit', 'autoUpdate']
+    if (!known.includes(option as AppOption)) return
+    writeOptions({ ...config, [option as AppOption]: value })
+    if (option === 'runAtLogin') await control.syncService()
+  })
+  ipcMain.handle(LOCAL.restartDaemon, async (event) => {
+    if (fromLocal(event)) await control.restartNow()
+  })
+  ipcMain.on(LOCAL.openLogFolder, (event) => {
+    if (fromLocal(event)) void shell.openPath(paths.dir)
+  })
 
   app.on('second-instance', () => {
     const win = mainWindow
@@ -287,12 +398,43 @@ function main(): void {
 
   app.on('window-all-closed', () => app.quit())
 
+  // A quit that did not come through the window (the session ending, a signal): no one to ask,
+  // so *stop the daemon when the app quits* stops it without a question.
+  app.on('before-quit', (event) => {
+    if (quitDecided || !config?.stopDaemonOnQuit || !control) return
+    event.preventDefault()
+    quitDecided = true
+    void control.stop().finally(() => app.quit())
+  })
+
   void app.whenReady().then(async () => {
     const userData = app.getPath('userData')
     paths = daemonPaths(userData)
     config = readConfig(userData)
     setLocale(resolveLocale(config?.language, app.getLocale()))
-    watcher = new DaemonStateWatcher(paths, pushState)
+    if (process.platform === 'linux') {
+      service = osService({
+        paths,
+        name: serviceName(desktopHomeOverride()),
+        kind: (await hasSystemdUser()) ? 'systemd' : 'autostart',
+        env: () => {
+          const daemon = env()
+          return { PATH: daemon.PATH, SHELL: daemon.SHELL, LANG: daemon.LANG }
+        },
+      })
+    }
+    // The ladder runs faster only in a throwaway home (a test of the packaged app).
+    const scale = desktopHomeOverride() ? Number(process.env.ARMARIUS_DESKTOP_LADDER_SCALE) || 1 : 1
+    watcher = new DaemonStateWatcher(paths, pushState, process.platform, () => void control.check())
+    control = new DaemonControl({
+      paths,
+      commands: daemonCommands(paths, env),
+      watcher,
+      service,
+      runAtLogin: () => config?.runAtLogin ?? true,
+      ladderScale: scale,
+      log: (message) => console.error(message),
+    })
 
     if (config) void showServer()
     else showSetup()
@@ -303,8 +445,8 @@ function main(): void {
     })
     if (installed.kind !== 'missing') ensureDaemonConfig(paths)
     watcher.start()
-    // Linked before: bring the daemon up if nothing else has (the OS service comes with US2).
-    const now = watcher.current()
-    if (now.phase === 'stopped') void startDaemon(false)
+    // Linked before: the OS service as the person wants it, then the daemon up if nothing holds it.
+    await control.syncService().catch((error: unknown) => console.error('OS service', error))
+    if (watcher.look().phase === 'stopped') void control.start(false)
   })
 }

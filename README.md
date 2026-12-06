@@ -264,7 +264,9 @@ See [backend/README.md](./backend/README.md) for the backend's own layout and te
 Armarius server plus a bundled daemon for the machine it runs on
 ([spec 004](./specs/004-ung-dung-desktop/)). On Linux it asks for the server address, shows
 the web UI from that server, and links this machine by itself when you sign in — no terminal.
-Keeping the daemon alive across reboots, updates and Windows come next.
+Its daemon keeps running after the app quits; a systemd user service
+(`armarius-desktop-daemon`) restarts it when it dies and starts it at login, even with the app
+closed (switch it off in the app's settings). Updates and Windows come next.
 
 ```bash
 cd desktop && npm ci

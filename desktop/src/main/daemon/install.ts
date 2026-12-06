@@ -99,13 +99,25 @@ export async function installDaemon(
 export function ensureDaemonConfig(paths: DaemonPaths): void {
   mkdirSync(paths.dir, { recursive: true })
   let current: Record<string, unknown> = {}
+  let text: string | null = null
   try {
-    const parsed: unknown = JSON.parse(readFileSync(paths.config, 'utf8'))
+    text = readFileSync(paths.config, 'utf8')
+  } catch {
+    // Missing: start from nothing.
+  }
+  if (text !== null) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      // Unreadable: leave it as it is. Writing over it would throw away the machine's token
+      // without a word, and the next sign-in would link this computer as a new machine; left
+      // alone, the daemon says what is wrong and the settings page shows it (FR-013).
+      return
+    }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       current = parsed as Record<string, unknown>
     }
-  } catch {
-    // Missing or unreadable: start from nothing. A broken file has no token worth keeping.
   }
   if (current.auto_update === false && current.auto_reload === true) return
   writeFileAtomic(

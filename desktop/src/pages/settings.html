@@ -7,24 +7,47 @@
     <title>Armarius</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
-  <body>
+  <body class="wide">
     <main>
       <div class="brand">Armarius</div>
       <h1 data-i18n="settings.title"></h1>
       <p id="app-version"></p>
 
       <h2 data-i18n="settings.machineHeading"></h2>
-      <p id="phase" role="status" aria-live="polite"></p>
+      <p id="phase" class="phase" role="status" aria-live="polite"></p>
       <dl>
+        <dd id="daemon-version"></dd>
         <dd id="machine"></dd>
         <dd id="runs"></dd>
         <dd id="beat"></dd>
+        <dd id="token"></dd>
+        <dd id="token-error" class="error-text"></dd>
+        <dd id="service"></dd>
       </dl>
+      <div id="paused" class="paused" hidden>
+        <h2 data-i18n="settings.pausedHeading"></h2>
+        <pre id="paused-log" class="log"></pre>
+      </div>
+      <div class="actions">
+        <button id="restart" type="button" data-i18n="settings.restartDaemon"></button>
+      </div>
+      <p class="hint" data-i18n="settings.restartHint"></p>
+
+      <h2 data-i18n="settings.optionsHeading"></h2>
+      <label class="switch"><input type="checkbox" id="opt-runAtLogin" /><span data-i18n="settings.runAtLogin"></span></label>
+      <label class="switch"><input type="checkbox" id="opt-stopDaemonOnQuit" /><span data-i18n="settings.stopDaemonOnQuit"></span></label>
+      <label class="switch"><input type="checkbox" id="opt-autoUpdate" /><span data-i18n="settings.autoUpdate"></span></label>
 
       <h2 data-i18n="settings.serverHeading"></h2>
       <p id="server"></p>
       <div class="actions">
         <button id="change" type="button" class="ghost" data-i18n="settings.changeServer"></button>
+      </div>
+
+      <h2 data-i18n="settings.logHeading"></h2>
+      <pre id="log" class="log" tabindex="0"></pre>
+      <div class="actions">
+        <button id="open-log" type="button" class="ghost" data-i18n="settings.openLogFolder"></button>
       </div>
     </main>
     <script type="module" src="./settings.ts"></script>

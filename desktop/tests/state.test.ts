@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { DaemonState } from '../src/shared/bridge'
 import { daemonPaths } from '../src/main/daemon/paths'
-import { DaemonStateWatcher, stateOf, type Observation } from '../src/main/daemon/state'
+import { spawn } from 'node:child_process'
+import { DaemonStateWatcher, isDaemonAlive, stateOf, type Observation } from '../src/main/daemon/state'
 
 const seen = (over: Partial<Observation>): Observation => ({
   binaryPresent: true,
@@ -62,6 +63,19 @@ describe('the daemon state the window is told', () => {
   })
 })
 
+describe('a broken config file', () => {
+  it('reads as a linked daemon that cannot start, not as a machine nobody linked (D9)', async () => {
+    const { readLink } = await import('../src/main/daemon/state')
+    const dir = mkdtempSync(join(tmpdir(), 'armarius-desktop-link-'))
+    const file = join(dir, 'daemon.json')
+    expect(readLink(file)).toEqual({ linked: false, machineId: null })
+    writeFileSync(file, '{ this is not json')
+    expect(readLink(file)).toEqual({ linked: true, machineId: null })
+    writeFileSync(file, JSON.stringify({ auto_update: false }))
+    expect(readLink(file)).toEqual({ linked: false, machineId: null })
+  })
+})
+
 describe('DaemonStateWatcher', () => {
   function files() {
     const paths = daemonPaths(mkdtempSync(join(tmpdir(), 'armarius-desktop-state-')))
@@ -97,5 +111,24 @@ describe('DaemonStateWatcher', () => {
     expect(told.map((s) => s.phase)).toEqual(['stopped', 'starting'])
     watcher.setOverlay(null)
     expect(told.map((s) => s.phase)).toEqual(['stopped', 'starting', 'stopped'])
+  })
+})
+
+describe.runIf(process.platform === 'linux')('a pid in the state file', () => {
+  it('is the daemon only when that process is an armarius-daemon (a reused pid is not)', async () => {
+    const other = spawn('/bin/sleep', ['5'])
+    // `exec -a` names the process the way the daemon's own command line reads.
+    const daemon = spawn('/bin/bash', ['-c', 'exec -a armarius-daemon /bin/sleep 5'])
+    try {
+      await new Promise((r) => setTimeout(r, 150))
+      expect(isDaemonAlive(other.pid)).toBe(false)
+      expect(isDaemonAlive(daemon.pid)).toBe(true)
+      expect(isDaemonAlive(process.pid)).toBe(false)
+      expect(isDaemonAlive(undefined)).toBe(false)
+      expect(isDaemonAlive(2 ** 22 + 12345)).toBe(false)
+    } finally {
+      other.kill()
+      daemon.kill()
+    }
   })
 })
