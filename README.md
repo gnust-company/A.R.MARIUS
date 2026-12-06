@@ -258,6 +258,19 @@ cd ../frontend && npm install && npm run dev
 
 See [backend/README.md](./backend/README.md) for the backend's own layout and test commands.
 
+### Desktop app (in progress)
+
+[`desktop/`](./desktop/) is the Electron app for Linux and Windows: a window onto your own
+Armarius server plus a bundled daemon for the machine it runs on
+([spec 004](./specs/004-ung-dung-desktop/)). It is only a skeleton so far.
+
+```bash
+cd desktop && npm ci
+npm run build     # out/main/index.js + out/preload/bridge.js
+npx electron .    # opens the (still empty) window
+npm test && npm run lint
+```
+
 ---
 
 ## Bring Your Own Agent
