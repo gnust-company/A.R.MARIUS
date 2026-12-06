@@ -292,6 +292,33 @@ có hiệu lực **từ lần máy xin việc kế tiếp**: hạ trần là ng�
 
 ---
 
+## Máy thuộc về ai
+
+Người bấm **Đồng ý** trên trang phê duyệt là **chủ máy**. Runtime của máy thuộc về người ấy: agent đặt
+lên đó chạy bằng máy của họ và tài khoản agent CLI họ đang đăng nhập.
+
+Vì thế một workspace có nhiều người ([Thành viên](members.md)) thì không phải ai cũng dùng được mọi
+runtime:
+
+| Việc | Chủ máy | Chủ workspace | Người khác |
+| --- | :---: | :---: | :---: |
+| Thấy máy trên màn **Máy** | ✓ | ✓ | ✓ |
+| Tạo agent, hay đặt agent, lên runtime của máy | ✓ | ✓ | — |
+| Đổi tên, đổi trần lượt chạy, gỡ máy | ✓ | ✓ | — |
+
+Màn **Máy** ghi chủ của từng máy (*Máy của bạn*, *Máy của …*). Ô chọn runtime khi tạo agent chỉ liệt
+kê runtime bạn dùng được. Chủ workspace chọn runtime trên máy của người khác thì ô chọn ghi rõ agent sẽ
+chạy bằng máy và tài khoản CLI của người ấy. Agent ấy vẫn hiện trong danh sách agent trên máy, để chủ
+máy biết máy mình đang chạy agent của ai.
+
+Runtime **không chia sẻ** được cho thành viên khác. Muốn một đồng nghiệp chạy agent của họ thì họ nối
+máy của chính họ.
+
+Chủ máy rời workspace, hay bị gỡ, thì máy của họ rời theo, như khi gỡ máy ở màn Máy. Agent của người
+khác đặt trên máy ấy thành *chưa có chỗ làm*.
+
+---
+
 ## Runtime báo *Không nhận việc được*
 
 Trên màn hình luôn có câu nói vì sao. Bảng đầy đủ:
@@ -315,4 +342,5 @@ Một runtime đóng thì **mọi agent ngồi ở đó** chuyển sang *mất l
 - [`daemon/README.md`](../daemon/README.md) — bảng đầy đủ mọi thiết lập, chạy như dịch vụ hệ
   thống, nâng cấp không cắt ngang lượt chạy đang chạy
 - [Agent](agents.md) — vì sao một agent *đang nối* hay *mất liên lạc*
+- [Thành viên](members.md) — vai, chủ agent, chủ máy
 - [A.R.MARIUS chạy như thế nào](how-armarius-works.md) — đường đi của một lượt chạy

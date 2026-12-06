@@ -12,9 +12,11 @@ riêng, chạy trên đúng một runtime ở một máy của bạn.
 **Tên** — độc nhất trong không gian làm việc. Đây cũng là cái tên người khác `@mention` để gọi
 nó.
 
-**Runtime** — chọn trong danh sách runtime **đang sẵn sàng**. Hai điều đáng biết:
+**Runtime** — chọn trong danh sách runtime **đang sẵn sàng** mà bạn dùng được. Ba điều đáng biết:
 
 - Chọn **một lần**, không đổi được về sau. Một agent làm việc ở đúng một chỗ.
+- Danh sách chỉ có runtime trên **máy của bạn**. Chủ workspace thấy thêm runtime trên máy của người khác,
+  ghi rõ máy của ai ([Máy thuộc về ai](machines-and-daemon.md#máy-thuộc-về-ai)).
 - Chưa nối máy nào thì danh sách này **rỗng**, và bạn không tạo được agent nào cả. Đây là lý
   do [nối máy](machines-and-daemon.md) là bước đứng trước.
 
@@ -30,6 +32,20 @@ Tuỳ runtime mà có thêm những thứ chọn được — ví dụ model nà
 bạn.
 
 Kỹ năng gắn được ngay lúc tạo hoặc thêm sau ([Kỹ năng](skills.md)).
+
+---
+
+## Chủ agent, và ai được dùng nó
+
+Bạn tạo agent thì bạn là **chủ agent**. Agent mới tạo ở mức **Chỉ mình tôi**: chỉ bạn giao việc, nhắc
+tên, chat, xếp nó vào dự án được. Mở cho cả workspace hay cho vài người ở tab *Cấu hình*, khối **Ai
+được dùng agent này**. Chỉ chủ agent đổi được khối ấy.
+
+Chủ workspace sửa được cấu hình của mọi agent, nhưng **vai không mở agent**: agent chưa mở cho ai thì người
+ấy không dùng được, kể cả Chủ workspace. Trong danh bạ, agent ấy hiện nhãn *Chưa mở cho bạn*.
+
+Chủ agent rời workspace thì agent **tạm ngừng**, và danh bạ ghi *Tạm ngừng — chủ đã rời* cho tới khi một Chủ
+workspace nhận lại nó. Chi tiết ở [Thành viên](members.md#agent-chủ-và-ai-được-dùng).
 
 ---
 
@@ -82,6 +98,9 @@ stateDiagram-v2
 Trạng thái này **thuộc Armarius**, không thuộc CLI. Nó đọc ra từ nhịp của máy và từ diễn biến
 của lượt chạy, chứ không phải hỏi CLI xem nó có sống không.
 
+Agent **tạm ngừng** (chủ của nó đã rời workspace) cũng hiện *Mất liên lạc*, kèm lý do ấy, và không nhận
+việc mới cho tới khi có chủ mới.
+
 Agent *mất liên lạc* thì đầu việc của nó **không mất**. Nó nằm chờ, và thang leo sẽ báo Trưởng
 dự án — rồi báo bạn, nếu không ai gỡ được.
 
@@ -116,5 +135,6 @@ Cùng một agent có thể là Trưởng dự án ở dự án này và ngườ
 ## Đọc thêm
 
 - [Kỹ năng](skills.md) — dạy agent một cách làm việc
+- [Thành viên](members.md) — vai, chủ agent, gỡ người và nhận lại agent
 - [Dự án và đầu việc](projects-and-tasks.md) — dựng đội hình
 - [Máy và daemon](machines-and-daemon.md) — runtime không sẵn sàng thì làm gì

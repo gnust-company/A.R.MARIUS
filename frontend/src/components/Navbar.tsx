@@ -292,10 +292,13 @@ export default function Navbar() {
             {!collapsed && (
               <>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] font-semibold">{currentUser?.name || 'Patron'}</span>
-                  <span className="block truncate text-[10px] text-sidebar-nav">
-                    {myRole ? t(`roles.${myRole}`) : t('nav.patronRole')}
+                  <span className="block truncate text-[12px] font-semibold">
+                    {currentUser?.name || t('account.patron')}
                   </span>
+                  {/* A role belongs to a workspace: outside one there is none to name. */}
+                  {myRole && (
+                    <span className="block truncate text-[10px] text-sidebar-nav">{t(`roles.${myRole}`)}</span>
+                  )}
                 </span>
                 <CheckCircle2 className="w-4 h-4 shrink-0 text-success" />
               </>

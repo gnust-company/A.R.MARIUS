@@ -89,9 +89,11 @@ export default function TaskComment({
         <header className="flex items-start justify-between gap-3 sm:items-center">
           <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
             <strong className="font-body text-[12px] font-semibold text-ink-strong">{authorName}</strong>
-            <small className="truncate font-body text-[10px] text-ink-muted">
-              {isPatron ? t('nav.patronRole') : authorRole}
-            </small>
+            {/* The writer's own role in this workspace, the same for the reader's own lines as
+                for anyone else's (spec 005 FR-051); a person who has left has none to show. */}
+            {authorRole && (
+              <small className="truncate font-body text-[10px] text-ink-muted">{authorRole}</small>
+            )}
           </div>
           <time
             dateTime={timestamp}

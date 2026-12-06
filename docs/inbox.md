@@ -3,7 +3,31 @@
 **Những quyết định đang chờ chính bạn — không phải danh sách việc của cả đội.**
 
 Đó là toàn bộ luật của trang này. Thứ gì hệ thống hoặc Trưởng dự án gỡ được thì không xuất hiện
-ở đây. Thứ đã tới đây là thứ **chỉ bạn quyết được**.
+ở đây. Thứ đã tới đây là thứ **chỉ con người quyết được**.
+
+---
+
+## Ai nhận một lá thư
+
+Mỗi lá thư tới **một nhóm người**:
+
+| Ai | Vì sao |
+| --- | --- |
+| **Người duyệt** của dự án | Người trả lời cho dự án. Mặc định là người tạo dự án, đổi được ở đầu trang dự án |
+| **Chủ agent** liên quan | Chủ của agent đang làm đầu việc ấy, hoặc của Trưởng dự án đã gửi thư (kế hoạch, chuyển giai đoạn…) |
+| Mọi **Chủ workspace** | Chủ workspace thấy mọi quyết định đang chờ của workspace |
+
+Một người ở nhiều vai thì nhận **một** lá thư. Thành viên ngoài nhóm không thấy thư. Mỗi lá thư ghi
+**Gửi tới** những ai và vì sao, nên bạn biết còn ai khác cũng đang đọc nó.
+
+**Ai trong nhóm cũng trả lời được, và trả lời một lần là xong cho cả nhóm.** Lá thư đóng với mọi
+người và ghi *Đã trả lời: …*. Hai người bấm cùng lúc thì một người thắng; người kia được báo đã có
+người trả lời, và không việc gì chạy hai lần.
+
+Người duyệt rời workspace thì dự án chuyển sang một Chủ workspace, và mọi thư đang chờ tự tính lại nhóm
+nhận. Không lá thư nào bị xoá ([Thành viên](members.md#gỡ-người-rời-workspace)).
+
+Huy hiệu Hộp thư trên thanh điều hướng đếm thư **bạn** nằm trong nhóm nhận, ở workspace đang mở.
 
 ---
 
@@ -76,4 +100,5 @@ quyết thay bạn.
 ## Đọc thêm
 
 - [Dự án và đầu việc](projects-and-tasks.md) — hai chữ ký, và cửa đòi hiện vật
+- [Thành viên](members.md) — người duyệt, chủ agent, Chủ workspace là ai
 - [A.R.MARIUS chạy như thế nào](how-armarius-works.md) — vì sao có thứ tự tạm và có thứ cần người

@@ -781,10 +781,7 @@ export default function CollaborationRoom() {
                           : personName
                     }
                     authorId={comment.authorId}
-                    authorRole={
-                      author?.role ||
-                      (person ? t(`roles.${person.role}`) : t('collaborationRoom.patron'))
-                    }
+                    authorRole={author?.role || (person ? t(`roles.${person.role}`) : '')}
                     content={comment.content}
                     timestamp={comment.timestamp}
                   />
