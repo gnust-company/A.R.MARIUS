@@ -32,9 +32,9 @@ type Credentials struct {
 	Server    string `json:"server"`
 	Token     string `json:"token"`
 	MachineID string `json:"machine_id"`
-	// TokenExpiresAt is when the server said the token runs out, as it last said it. Zero
-	// means this machine has not been told yet — `login` is not — which is itself a reason to
-	// ask (RenewTokenIfDue).
+	// TokenExpiresAt is when the server said the token runs out, as it last said it (the answer
+	// to AskToRenewToken). Zero means this machine has not been told yet — `login` is not. It is
+	// for showing only; whether to renew is the server's call.
 	TokenExpiresAt time.Time `json:"token_expires_at"`
 }
 
@@ -503,30 +503,22 @@ func writeFileAtomic(path string, content []byte) error {
 
 // ── keeping the machine token alive (FR-021 of spec 004) ──────────────────────────────────────
 
-// RenewWithin is how close to its expiry a token has to be before this machine asks for it to
-// be renewed. It is the window the server renews in: asking earlier is answered *not yet*.
-const RenewWithin = 14 * 24 * time.Hour
-
-// RenewOptions is what a renewal needs from the outside world.
+// RenewOptions is what asking for a renewal needs from the outside world.
 type RenewOptions struct {
-	// ConfigPath is the file holding the token. Read on every check rather than once, so a
+	// ConfigPath is the file holding the token. Read on every ask rather than once, so a
 	// renewal always concerns the token the next `start` would run on.
 	ConfigPath string
 	HTTPClient *http.Client
-	// Now defaults to time.Now.
-	Now func() time.Time
 }
 
-// Renewal is what one check came to.
+// Renewal is what one ask came to.
 type Renewal struct {
-	// Asked is whether the server was asked at all. A token with more than RenewWithin left,
-	// by what this machine last heard, is not asked about.
-	Asked bool
 	// Renewed is the server's answer: true when it moved the expiry. *Not yet* is false, and
 	// is not an error.
 	Renewed bool
-	// ExpiresAt is when the token runs out as far as this machine knows after the check. Zero
-	// when that is still not known.
+	// ExpiresAt is when the token runs out as far as this machine knows after the ask: the
+	// server's answer, or, when the ask failed, what was recorded before it. Zero when that is
+	// still not known.
 	ExpiresAt time.Time
 }
 
@@ -539,32 +531,28 @@ type renewResponse struct {
 	ExpiresAt string `json:"expires_at"`
 }
 
-// RenewTokenIfDue renews this machine's token when it is due (FR-021 of spec 004).
+// AskToRenewToken asks the server to renew this machine's token (FR-021 of spec 004).
 //
-// Due means fewer than RenewWithin left, or no expiry known yet: a token whose expiry this
-// machine has never been told is asked about, and the answer — renewed or *not yet* — is how it
-// learns one. What the server answered is written back into the config file, atomically and
-// beside the token, so the next check and the next `start` know it too.
+// It always asks. **The server decides** whether the token is due (FR-014d of spec 002): it
+// renews only inside its own window before expiry and otherwise answers *not yet* with the
+// expiry it holds. This machine keeps no rule of its own about when to ask, so an expiry
+// changed on the server is picked up on the next ask; an expiry remembered here is for showing,
+// never for deciding.
 //
-// A failure changes nothing on disk: the old token is the only working copy, and it stays good
-// until the expiry already recorded. A 401 comes back as ErrTokenRejected.
-func RenewTokenIfDue(ctx context.Context, opts RenewOptions) (Renewal, error) {
+// The expiry the server answered is written back into the config file, atomically and beside
+// the token, and only that field changes: renewal keeps the same secret. A failure changes
+// nothing on disk — the old token is the only working copy, and it stays good until the expiry
+// already recorded. A 401 comes back as ErrTokenRejected.
+func AskToRenewToken(ctx context.Context, opts RenewOptions) (Renewal, error) {
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 30 * time.Second}
-	}
-	if opts.Now == nil {
-		opts.Now = time.Now
 	}
 	creds, err := LoadCredentials(opts.ConfigPath)
 	if err != nil {
 		return Renewal{}, err
 	}
 	known := Renewal{ExpiresAt: creds.TokenExpiresAt}
-	if !creds.TokenExpiresAt.IsZero() && creds.TokenExpiresAt.Sub(opts.Now()) > RenewWithin {
-		return known, nil
-	}
 
-	known.Asked = true
 	var answer renewResponse
 	status, err := sendJSON(
 		ctx, opts.HTTPClient, http.MethodPost,
@@ -578,7 +566,7 @@ func RenewTokenIfDue(ctx context.Context, opts RenewOptions) (Renewal, error) {
 		return known, fmt.Errorf("renewing this machine's token: the server gave an expiry this machine cannot read: %w", err)
 	}
 
-	renewal := Renewal{Asked: true, Renewed: answer.Renewed, ExpiresAt: expires}
+	renewal := Renewal{Renewed: answer.Renewed, ExpiresAt: expires}
 	if renewal.ExpiresAt.IsZero() {
 		renewal.ExpiresAt = creds.TokenExpiresAt
 	}

@@ -647,11 +647,12 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 		}
 	}()
 
-	// The machine token is renewed before it runs out, at start and every six hours (FR-021 of
-	// spec 004). Before this nothing on the machine ever renewed it, and every machine fell off
-	// the network ninety days after it was linked.
+	// The server is asked to renew the machine token at start and every six hours, and decides
+	// itself whether it is due (FR-021 of spec 004, FR-014d of spec 002). Before this nothing on
+	// the machine ever asked, and every machine fell off the network ninety days after it was
+	// linked.
 	go runEvery(ctx, tokenRenewInterval, func(ctx context.Context) {
-		renewal, err := client.RenewTokenIfDue(ctx, client.RenewOptions{ConfigPath: *configPath})
+		renewal, err := client.AskToRenewToken(ctx, client.RenewOptions{ConfigPath: *configPath})
 		if ctx.Err() != nil {
 			return
 		}
@@ -876,9 +877,10 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 	return err
 }
 
-// tokenRenewInterval is how often the daemon checks whether its token is due for renewal
-// (contracts/daemon-cli.md of spec 004). Renewal only happens in the last fourteen days, so a
-// check every six hours gets dozens of tries in before the token runs out.
+// tokenRenewInterval is how often the daemon asks the server to renew its token
+// (contracts/daemon-cli.md of spec 004). The server renews only in the last fourteen days and
+// answers *not yet* before that, so an ask every six hours gets dozens of tries in before the
+// token runs out at the cost of one cheap call.
 const tokenRenewInterval = 6 * time.Hour
 
 // stateBook is the one copy of this daemon's state, and the one way to change it.
