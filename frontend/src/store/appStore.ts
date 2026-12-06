@@ -1,7 +1,7 @@
 import type { WorkspaceRole } from '../lib/permissions'
 import { create } from 'zustand'
 
-import { clearTokens } from '@/lib/auth'
+import { signOut } from '@/lib/auth'
 import * as api from '@/lib/api'
 import type { OnboardingCollected, OnboardingDraft, OnboardingQuestion } from '@/lib/api'
 import {
@@ -817,7 +817,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   setInboxPending: (count) => set({ inboxPending: count }),
 
   logout: () => {
-    clearTokens()
+    signOut()
     saveActiveWorkspace(null)
     set({ currentUser: null, activeWorkspaceId: null })
   },

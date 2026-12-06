@@ -4,6 +4,7 @@
 // import token access + refresh from here without an import cycle. Tokens live in
 // localStorage; a `getToken()` reads the current access token for the Bearer header.
 
+import { desktopSignedIn, desktopSignedOut } from './desktop'
 import { API_BASE } from './env'
 import { throwApiError } from './errors'
 
@@ -74,6 +75,7 @@ async function authPost<T>(path: string, body: unknown): Promise<T> {
 export async function login(email: string, password: string): Promise<UserDTO> {
   const result = await authPost<AuthResultDTO>('/auth/login', { email, password })
   setTokens(result.tokens)
+  desktopSignedIn(result.user.id, result.tokens.access_token)
   return result.user
 }
 
@@ -88,11 +90,38 @@ export async function register(
     password,
   })
   setTokens(result.tokens)
+  desktopSignedIn(result.user.id, result.tokens.access_token)
   return result.user
 }
 
+/** The web session ended because the refresh did not come back (see `api.ts`). Deliberately
+ *  not a sign-out for the desktop app: its daemon holds its own machine token, and an expired
+ *  web session is no reason to stop it (spec 004 FR-007a). */
 export function logout(): void {
   clearTokens()
+}
+
+/** The person signed out on purpose (or is switching account). Inside the desktop app this
+ *  also stops the app's daemon and drops the machine's papers (spec 004 FR-007). */
+export function signOut(): void {
+  clearTokens()
+  desktopSignedOut()
+}
+
+/** The user id an access token was issued for: its `sub` claim. Read without verifying, which
+ *  is fine for the one use here — telling the desktop app who just renewed their token; the app
+ *  only hands the token back to the server, which does verify it. */
+export function userIdFromAccessToken(token: string): string | null {
+  const payload = token.split('.')[1]
+  if (!payload) return null
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+    const claims = JSON.parse(atob(padded)) as { sub?: unknown }
+    return typeof claims.sub === 'string' && claims.sub ? claims.sub : null
+  } catch {
+    return null
+  }
 }
 
 /** Refresh the access token once using the stored refresh token. Returns success. */
@@ -102,6 +131,8 @@ export async function refreshAccessToken(): Promise<boolean> {
   try {
     const tokens = await authPost<TokensDTO>('/auth/refresh', { refresh_token: refresh })
     setTokens(tokens)
+    const userId = userIdFromAccessToken(tokens.access_token)
+    if (userId) desktopSignedIn(userId, tokens.access_token)
     return true
   } catch {
     clearTokens()

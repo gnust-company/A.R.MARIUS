@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Laptop } from 'lucide-react'
 
 import type { MachineDTO, WorkplaceChoiceDTO } from '@/lib/api'
+import { hasDesktop } from '@/lib/desktop'
 import { unavailableRuntimes } from '@/lib/runtimeChoice'
 import { cn } from '@/lib/utils'
 import { WithCommands } from '@/components/EntryFrame';
@@ -45,7 +46,10 @@ export default function RuntimePicker({
         <div className="rounded-md border border-dashed border-line-strong px-4 py-3">
           <p className="font-body text-body-md text-ink">{t('runtimePicker.noneReady')}</p>
           <p className="mt-0.5 font-body text-body-sm text-ink-light">
-            <WithCommands text={t('runtimePicker.noneReadyHint')} />
+            {/* Inside the desktop app the app runs the daemon: no command to tell anyone to type. */}
+            <WithCommands
+              text={hasDesktop() ? t('runtimePicker.noneReadyHintDesktop') : t('runtimePicker.noneReadyHint')}
+            />
           </p>
         </div>
       )}
