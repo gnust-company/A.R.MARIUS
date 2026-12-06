@@ -1,0 +1,41 @@
+# Packaging (FR-001, research R13). Linux here; Windows (NSIS) comes with US3.
+appId: dev.armarius.desktop
+productName: Armarius
+# Not `armarius`: that is the companion CLI the daemon hands to agents (research R13).
+executableName: armarius-desktop
+artifactName: armarius-desktop-${version}-${os}-${arch}.${ext}
+copyright: Copyright © Armarius
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - resources/bin/**
+  - package.json
+# The daemon runs from <userData>/daemon/bin, copied out of the app at start (research R7); it has
+# to be a real file on disk to be copied, not an entry inside the asar.
+asarUnpack:
+  - resources/bin/**
+linux:
+  target:
+    - AppImage
+    - deb
+    - rpm
+  category: Development
+  icon: build/icons
+  synopsis: Armarius on this machine
+  description: The Armarius web app from your server, plus a daemon that lets agents run on this machine.
+  maintainer: Armarius <noreply@armarius.dev>
+  # On Wayland the window's app id is package.json `desktopName`; on X11 it is the WM class.
+  # Both have to name this launcher for the window to group under its icon.
+  syncDesktopName: true
+  desktop:
+    entry:
+      StartupWMClass: Armarius
+deb:
+  packageName: armarius-desktop
+rpm:
+  packageName: armarius-desktop
+  fpm:
+    # Without this, two packages that carry Electron collide on /usr/lib/.build-id.
+    - --rpm-rpmbuild-define=_build_id_links none

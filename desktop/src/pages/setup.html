@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Armarius</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <div class="brand">Armarius</div>
+      <h1 data-i18n="setup.title"></h1>
+      <p data-i18n="setup.lead"></p>
+      <form id="form" novalidate>
+        <label for="server" data-i18n="setup.serverLabel"></label>
+        <input id="server" name="server" type="url" inputmode="url" autocomplete="url" spellcheck="false" required data-i18n-placeholder="setup.placeholder" />
+        <div class="actions">
+          <button id="connect" type="submit" data-i18n="setup.connect"></button>
+        </div>
+        <div id="notice" class="notice" role="status" aria-live="polite"></div>
+      </form>
+    </main>
+    <script type="module" src="./setup.ts"></script>
+  </body>
+</html>

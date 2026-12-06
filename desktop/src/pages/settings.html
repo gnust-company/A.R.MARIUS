@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Armarius</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <div class="brand">Armarius</div>
+      <h1 data-i18n="settings.title"></h1>
+      <p id="app-version"></p>
+
+      <h2 data-i18n="settings.machineHeading"></h2>
+      <p id="phase" role="status" aria-live="polite"></p>
+      <dl>
+        <dd id="machine"></dd>
+        <dd id="runs"></dd>
+        <dd id="beat"></dd>
+      </dl>
+
+      <h2 data-i18n="settings.serverHeading"></h2>
+      <p id="server"></p>
+      <div class="actions">
+        <button id="change" type="button" class="ghost" data-i18n="settings.changeServer"></button>
+      </div>
+    </main>
+    <script type="module" src="./settings.ts"></script>
+  </body>
+</html>

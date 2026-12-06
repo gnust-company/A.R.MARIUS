@@ -1,0 +1,85 @@
+/* The app's own pages (research R10): plain HTML, the warm Scriptorium colours of the web UI,
+   light or dark as the OS says, and nothing that needs the network. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f0e4;
+  --card: #fffaf0;
+  --ink: #2b2118;
+  --muted: #6b5d4f;
+  --line: #e2d6c2;
+  --accent: #8a5a12;
+  --accent-ink: #fffaf0;
+  --danger: #a3342a;
+  --danger-soft: #f8e3df;
+  --focus: #c08a2d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17130f;
+    --card: #211b15;
+    --ink: #efe6d6;
+    --muted: #b3a593;
+    --line: #3a3027;
+    --accent: #d8a64a;
+    --accent-ink: #1b150f;
+    --danger: #f0a399;
+    --danger-soft: #3a211d;
+    --focus: #e6b960;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px 16px;
+}
+main {
+  width: 100%;
+  max-width: 460px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 28px 24px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 28px rgb(0 0 0 / 6%);
+}
+.brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; color: var(--accent); font-weight: 600; letter-spacing: .02em; }
+.brand svg { width: 28px; height: 28px; flex: none; }
+h1 { font-size: 21px; line-height: 1.3; margin: 0 0 6px; }
+h2 { font-size: 15px; margin: 22px 0 6px; }
+p { margin: 0 0 12px; color: var(--muted); overflow-wrap: anywhere; }
+label { display: block; font-weight: 600; margin: 18px 0 6px; }
+input {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+input:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+button {
+  font: inherit;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 9px 16px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+button.ghost { background: transparent; color: var(--accent); }
+button:disabled { opacity: .6; cursor: default; }
+.notice { border-radius: 8px; padding: 10px 12px; margin-top: 14px; overflow-wrap: anywhere; }
+.notice.error { background: var(--danger-soft); color: var(--danger); }
+.notice.info { background: var(--bg); color: var(--muted); }
+.notice:empty { display: none; }
+dl { margin: 0; }
+dd { margin: 0 0 4px; color: var(--muted); overflow-wrap: anywhere; }

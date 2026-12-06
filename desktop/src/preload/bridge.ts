@@ -1,6 +1,78 @@
-// Preload for the main window. It will expose exactly one object, `window.armariusDesktop`,
-// with the functions listed in specs/004-ung-dung-desktop/contracts/desktop-bridge.md and
-// nothing else (research R3: keep the preload as small as possible).
+// Preload for every window of the app (research R3, contracts/desktop-bridge.md).
 //
-// Nothing is exposed yet: the bridge is added together with the IPC handlers that back it.
-export {}
+// It exposes at most one object, and which one depends on the page it finds itself in:
+// - on the saved server's origin, `window.armariusDesktop` — the bridge of the contract, and
+//   nothing more (no `ipcRenderer`, no general channel);
+// - on one of the app's own local pages (`file:` under the app's pages directory),
+//   `window.armariusLocal` for that page's few buttons;
+// - anywhere else, nothing at all.
+// The main process checks the sender of every call again; this check only keeps the object
+// out of pages that have no business seeing it.
+import { contextBridge, ipcRenderer } from 'electron'
+import {
+  BRIDGE_VERSION,
+  LOCAL,
+  PAGES_URL_ARG,
+  SERVER_ORIGIN_ARG,
+  WEB,
+  type ConnectResult,
+  type DaemonState,
+  type LocalContext,
+} from '../shared/bridge'
+
+function argument(prefix: string): string | null {
+  const found = process.argv.find((arg) => arg.startsWith(prefix))
+  return found ? found.slice(prefix.length) : null
+}
+
+const serverOrigin = argument(SERVER_ORIGIN_ARG)
+const pagesUrl = argument(PAGES_URL_ARG)
+const appVersion = argument('--armarius-app-version=') ?? ''
+
+/** Last pushed state, replayed to a listener that subscribes after it arrived. */
+function stateFeed(channel: string, hello: string) {
+  let last: DaemonState | null = null
+  const listeners = new Set<(state: DaemonState) => void>()
+  ipcRenderer.on(channel, (_event, state: DaemonState) => {
+    last = state
+    for (const listener of listeners) listener(state)
+  })
+  ipcRenderer.send(hello)
+  return (listener: (state: DaemonState) => void): (() => void) => {
+    listeners.add(listener)
+    if (last) listener(last)
+    return () => {
+      listeners.delete(listener)
+    }
+  }
+}
+
+const here = `${location.protocol}//${location.host}${location.pathname}`
+
+if (serverOrigin && location.origin === serverOrigin) {
+  const onDaemonState = stateFeed(WEB.daemonState, WEB.daemonStateHello)
+  contextBridge.exposeInMainWorld('armariusDesktop', {
+    bridgeVersion: BRIDGE_VERSION,
+    appVersion,
+    signedIn: (session: { userId: string; accessToken: string }): Promise<void> =>
+      ipcRenderer.invoke(WEB.signedIn, {
+        userId: String(session?.userId ?? ''),
+        accessToken: String(session?.accessToken ?? ''),
+      }),
+    signedOut: (): Promise<void> => ipcRenderer.invoke(WEB.signedOut),
+    setLanguage: (lang: 'vi' | 'en'): void => {
+      if (lang === 'vi' || lang === 'en') ipcRenderer.send(WEB.setLanguage, lang)
+    },
+    openSettings: (): void => ipcRenderer.send(WEB.openSettings),
+    onDaemonState,
+  })
+} else if (pagesUrl && location.protocol === 'file:' && here.startsWith(pagesUrl)) {
+  const onDaemonState = stateFeed(LOCAL.daemonState, LOCAL.daemonStateHello)
+  contextBridge.exposeInMainWorld('armariusLocal', {
+    context: (): Promise<LocalContext> => ipcRenderer.invoke(LOCAL.context),
+    connect: (url: string): Promise<ConnectResult> => ipcRenderer.invoke(LOCAL.connect, String(url)),
+    retry: (): Promise<void> => ipcRenderer.invoke(LOCAL.retry),
+    changeServer: (): Promise<void> => ipcRenderer.invoke(LOCAL.changeServer),
+    onDaemonState,
+  })
+}

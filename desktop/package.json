@@ -1,6 +1,7 @@
 {
   "name": "armarius-desktop",
   "productName": "Armarius",
+  "desktopName": "armarius-desktop.desktop",
   "version": "0.1.0",
   "private": true,
   "description": "Armarius desktop app: the web UI from your server plus a bundled daemon for this machine",
@@ -13,13 +14,16 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "package": "node scripts/package.mjs",
+    "bundle-daemon": "node scripts/bundle-daemon.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^24.10.1",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
@@ -30,5 +34,10 @@
     "typescript-eslint": "^8.46.4",
     "vite": "^8.4.1",
     "vitest": "^4.1.11"
-  }
+  },
+  "author": {
+    "name": "Armarius",
+    "email": "noreply@armarius.dev"
+  },
+  "homepage": "https://github.com/gnust-company/A.R.MARIUS"
 }

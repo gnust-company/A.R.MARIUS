@@ -32,7 +32,16 @@ module.exports = defineConfig([
     },
   },
   {
-    files: ['src/main/window.ts'],
+    // The local pages and the preload run in a renderer: browser globals, no Node ones.
+    files: ['src/pages/**/*.ts', 'src/preload/**/*.ts'],
+    languageOptions: {
+      globals: globals.browser,
+    },
+  },
+  {
+    // window.ts is the one place that opens links; the end-to-end check stubs it out so it
+    // does not open a browser on the machine running it.
+    files: ['src/main/window.ts', 'tests/e2e/**/*.ts'],
     rules: {
       'no-restricted-syntax': 'off',
     },
