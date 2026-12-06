@@ -34,4 +34,4 @@
 - Tên dạng gói (AppImage, deb, rpm), Developer Mode và liên kết tượng trưng có mặt trong đặc tả vì đó là thứ người
   dùng nhìn thấy hoặc phải tự làm, không phải lựa chọn kỹ thuật bên trong. Công nghệ dựng app (theo Multica) để
   dành cho `/speckit-plan`.
-- Không còn chỗ [NEEDS CLARIFICATION]: FR-012 (thoát app) và FR-006 (mọi workspace, y Multica) chốt 2026-11-26. FR-006e thay FR-001 của đặc tả 002; đã ghi chú ngay dưới FR-001 ở đó.
+- Không còn chỗ [NEEDS CLARIFICATION]: FR-012 (thoát app) và FR-006 (mọi workspace, y Multica) chốt 2026-11-26, thu hẹp 2026-12-06 thành *workspace người ấy là Chủ workspace, workspace khác chủ máy tự thêm* sau khi đối chiếu với đặc tả 005. FR-006e thay FR-001 của đặc tả 002; đã ghi chú ngay dưới FR-001 ở đó.

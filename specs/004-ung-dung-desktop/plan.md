@@ -2,7 +2,7 @@
 
 **Branch**: `spec004-ung-dung-desktop` | **Date**: 2026-11-26 | **Spec**: [spec.md](spec.md)
 
-**Input**: `specs/004-ung-dung-desktop/spec.md`, đã chốt hai câu ngày 2026-11-26 (FR-006 mọi workspace, FR-012 thoát
+**Input**: `specs/004-ung-dung-desktop/spec.md`, đã chốt hai câu ngày 2026-11-26 (FR-006 mọi workspace, thu hẹp ngày 2026-12-06 sau đặc tả 005; FR-012 thoát
 app thì daemon chạy tiếp). Người chủ dặn khi mở plan: *"research cả công nghệ sao cho tối ưu và thông minh, đảm bảo
 performance"*.
 
@@ -12,8 +12,9 @@ performance"*.
 
 Một app Electron cho Linux và Windows. Cửa sổ chính **nạp thẳng giao diện web từ server** của người dùng. App mang
 theo đúng bản daemon của nó, tự nối máy từ phiên đăng nhập, và giao daemon cho **bộ quản dịch vụ của hệ điều hành**
-giữ sống. Kèm theo là đổi luật **một máy một workspace** thành **máy thuộc người, phục vụ mọi workspace của người
-ấy**, áp cho mọi daemon.
+giữ sống. Kèm theo là đổi luật **một máy một workspace** thành **máy thuộc người, phục vụ nhiều workspace**, áp cho
+mọi daemon: máy tự vào các workspace người ấy là Chủ workspace, workspace khác thì chủ máy tự thêm (sửa 2026-12-06
+sau đặc tả 005).
 
 Năm quyết định làm nên hình dạng của plan (lý do đầy đủ ở [research.md](research.md)):
 
@@ -30,8 +31,11 @@ Năm quyết định làm nên hình dạng của plan (lý do đầy đủ ở 
 | `machines.workspace_id`, `MachineIdentity.workspace_id`, mọi dịch vụ `/daemon/*` | Bảng nối `machine_workspaces`; danh tính máy mang tập workspace; trần lượt chạy đếm theo máy ([data-model](data-model.md)) |
 | Luồng mã nối máy (`/daemon/link/*`, `LinkMachine.tsx`) | Duyệt cho người, bỏ chọn workspace. Thêm `POST /v1/machines/self-link` cho app |
 | `_sync_once` (tỏa chỗ làm cho một workspace) | Tỏa ra mọi workspace của máy; tin `workplaces.resync` khi máy vào hoặc rời một workspace |
-| Tạo agent, đặt người chủ nhà | Thêm phép kiểm chủ máy ở cổng `placements` (FR-006c) |
-| Màn Máy | Dấu *app desktop*; gỡ khỏi workspace này / gỡ hẳn |
+| Tạo agent, đặt người chủ nhà | Phép kiểm chủ máy ở cổng `placements` đã có từ 005; chỉ thêm bài kiểm hai workspace (FR-006c) |
+| Gỡ người khỏi workspace (005, `DepartureService` qua cổng chỗ làm) | Gỡ máy khỏi **workspace ấy**, không gỡ hẳn, không thu token (FR-006b) |
+| Cửa máy của 005: chỉnh trần, gỡ máy | Gỡ hẳn và chỉnh trần chỉ chủ máy; Chủ workspace chỉ gỡ khỏi workspace của mình (FR-006f) |
+| (chưa có) | `GET /v1/me/machines`, `PUT …/machines/{id}/membership`: chủ máy tự thêm máy vào một workspace (FR-006b) |
+| Màn Máy | Dấu *app desktop*; gỡ khỏi workspace này / gỡ hẳn; nút thêm máy của tôi vào workspace này |
 | Daemon: `login`, `status`, state, dò CLI | `login -token-stdin`, `status -json`, thêm trường state, tự gia hạn token (FR-021), tìm CLI trong `Path` registry trên Windows, nhận `workplaces.resync` |
 | (chưa có) | Thư mục `desktop/`: app Electron, ba trang cục bộ, quản daemon, dịch vụ hệ điều hành, cập nhật |
 | `frontend/` | `lib/desktop.ts` (cầu nối) và một mục *Ứng dụng desktop* trong phần tài khoản |
@@ -56,7 +60,7 @@ người dùng: `desktop.json` và thư mục `daemon/` trong `<userData>`.
 
 **Testing**:
 - `desktop/`: vitest cho logic main process (bậc thang bật lại daemon, đọc state, kiểm địa chỉ, chọn kênh cập nhật,
-  kiểm người gửi IPC, i18n hai bản đủ khoá). Playwright `_electron` lái app thật cho quickstart D1–D20.
+  kiểm người gửi IPC, i18n hai bản đủ khoá). Playwright `_electron` lái app thật cho quickstart D1–D22.
 - Backend: pytest, có migration chạy trên Postgres thật. Daemon: `make check`, `go test -race ./...`. Frontend: vitest.
 - Windows: job CI `windows-latest` (W0), rồi máy Windows thật (W1–W3, FR-020).
 
@@ -92,12 +96,12 @@ người dùng: `desktop.json` và thư mục `daemon/` trong `<userData>`.
 
 | Điều | Áp vào đặc tả này | Kết quả |
 |------|-------------------|---------|
-| **I. Đa tenant** | Máy phục vụ nhiều workspace là chỗ dễ rò nhất. Danh sách máy của một workspace đọc qua `machine_workspaces` của đúng workspace ấy, `MachineOut` không có trường nào nói về workspace khác. Token lượt chạy và lời gọi ngược vẫn khoá theo `claim.workspace_id`. `self-link` với `machine_id` không phải của người gọi trả 404. Có kịch bản D5, D6 | ĐẠT |
+| **I. Đa tenant** | Máy phục vụ nhiều workspace là chỗ dễ rò nhất. Danh sách máy của một workspace đọc qua `machine_workspaces` của đúng workspace ấy, `MachineOut` không có trường nào nói về workspace khác. Token lượt chạy và lời gọi ngược vẫn khoá theo `claim.workspace_id`. `self-link` với `machine_id` không phải của người gọi trả 404. Thêm sau 005: Chủ workspace của một workspace không gỡ hẳn và không chỉnh trần máy của người khác, vì hai việc ấy tác động sang workspace khác (FR-006f); gỡ người khỏi một workspace không thu token máy (FR-006b). Có kịch bản D5, D6, D21, D22 | ĐẠT |
 | **II. Cổng Done** | Không đụng vòng đời đầu việc | KHÔNG ÁP |
 | **III. Trung lập adapter** | Không use case nào nhánh theo loại CLI. Máy, chỗ làm, dịch vụ hệ điều hành nằm ở `infrastructure/daemon/` và trong app. Phép kiểm chủ máy ở cổng `placements`; tầng nghiệp vụ chỉ thấy *chỗ đặt không dùng được* | ĐẠT |
 | **IV. Đẩy, không hỏi vòng** | Giao diện nhận trạng thái daemon qua `onDaemonState` (IPC đẩy). Máy vào workspace mới: server đẩy `workplaces.resync`, daemon không hỏi định kỳ. Main process kiểm pid mỗi 5 giây là hỏi một tiến trình trên cùng máy, không phải giao diện hỏi server (R7) | ĐẠT |
 | **V. Chỉ dẫn thuộc về agent** | Không đụng | KHÔNG ÁP |
-| **VI. Tiếng Việt cho người dùng** | Ba trang cục bộ dùng bộ i18n Việt/Anh riêng trong `desktop/`, có test hai bản đủ khoá. Mục menu mới và chữ màn Máy đi qua i18n của frontend. `phase` và `lastError` của cầu nối là mã, giao diện tự dựng câu | ĐẠT |
+| **VI. Tiếng Việt cho người dùng** | Ba trang cục bộ dùng bộ i18n Việt/Anh riêng trong `desktop/`, có test hai bản đủ khoá. Mục menu mới và chữ màn Máy đi qua i18n của frontend. `phase` và `lastError` của cầu nối là mã, giao diện tự dựng câu. Mã lỗi mới `machine_owner_required` có câu ở cả hai bản | ĐẠT |
 | **VII. Tiếng Anh cho agent** | Không có chữ mới gửi cho agent | KHÔNG ÁP |
 
 **Kiểm lại sau Phase 1**: vẫn đạt. Thiết kế thêm hai chốt cho Điều I:
@@ -117,7 +121,7 @@ specs/004-ung-dung-desktop/
 ├── plan.md              # file này
 ├── research.md          # R1–R15
 ├── data-model.md
-├── quickstart.md        # D1–D20, W0–W3
+├── quickstart.md        # D1–D22, W0–W3
 ├── contracts/
 │   ├── server-api.md
 │   ├── desktop-bridge.md
@@ -190,7 +194,7 @@ song song và phát hành sau.
       cả khi chưa có app), nhận `workplaces.resync`.
    3. Frontend: duyệt mã nối không chọn workspace, màn Máy (dấu + gỡ hai kiểu).
 2. **App, trọn vòng trên Linux**: khung app và trang cục bộ → nối máy → quản daemon và dịch vụ systemd → cập nhật →
-   đóng gói → quickstart D1–D20 → phát hành Linux.
+   đóng gói → quickstart D1–D22 → phát hành Linux.
 3. **Windows, song song với bước 1–2**:
    - ngay từ đầu: job CI W0 (daemon trên `windows-latest`); dò CLI qua `Path` registry;
    - khi có máy Windows thật: W1–W3. **Bản Windows chỉ phát hành sau W2 (FR-020).** Gộp với bộ cài Windows của
@@ -203,7 +207,7 @@ Chia PR theo quy ước (khoảng 5 task có nghĩa mỗi PR):
 - app: hai hoặc ba PR (khung và trang cục bộ; daemon và dịch vụ; cập nhật, đóng gói, CI);
 - Windows: một PR (dò CLI, CI smoke).
 
-Ước lượng ban đầu là 30–35 task; `tasks.md` chốt **57** sau khi tách mỗi task đủ nhỏ để kiểm được riêng.
+Ước lượng ban đầu là 30–35 task; `tasks.md` chốt **59** sau khi tách mỗi task đủ nhỏ để kiểm được riêng (57, cộng hai task sau `/speckit-analyze` 2026-12-06).
 
 ---
 
