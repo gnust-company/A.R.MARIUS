@@ -45,7 +45,7 @@ import { useTaskStream } from '@/hooks/use-task-stream';
 import { subscribeProjectEvents } from '@/lib/sse';
 import { cn, wsHref } from '@/lib/utils';
 import { withVersions } from '@/lib/artifactVersions';
-import { leaderHasSigned } from '@/lib/signatures';
+import { leaderHasSigned, signedByPerson } from '@/lib/signatures';
 import { blockedReasonKey, needsReason, type TaskPhase } from '@/lib/taskRules';
 import { errorText } from '@/lib/errors';
 import { WAITING_FOR_A_MACHINE, waitKind, waitText } from '@/lib/drive';
@@ -129,12 +129,19 @@ export default function CollaborationRoom() {
   const currentUser = useAppStore((s) => s.currentUser);
   // The people of this workspace, for naming who wrote each comment (spec 005 R10).
   const [members, setMembers] = useState<MemberDTO[]>([]);
+  // Until the list arrives every id reads as somebody who left; a name is only shown once
+  // there is a list to look it up in.
+  const [membersLoaded, setMembersLoaded] = useState(false);
   const people = useMemo(() => peopleIndex(members), [members]);
   useEffect(() => {
     if (!workspaceId) return;
     let alive = true;
     listMembers(workspaceId)
-      .then((rows) => alive && setMembers(rows))
+      .then((rows) => {
+        if (!alive) return;
+        setMembers(rows);
+        setMembersLoaded(true);
+      })
       .catch(() => {});
     return () => {
       alive = false;
@@ -1011,14 +1018,16 @@ export default function CollaborationRoom() {
                           <XCircle className={`mt-px h-3.5 w-3.5 shrink-0 ${a.superseded ? 'text-ink-muted' : 'text-danger'}`} />
                         )}
                         <span className="min-w-0 break-words">
-                          {/* A person's signature carries their name: anyone the letter went to
-                              may give it, so the role alone does not say who did (FR-051). */}
-                          {a.signer_kind === 'patron' && a.signer_user_id
-                            ? whoDid(people, a.signer_user_id, currentUser?.id, {
-                                you: t('inbox.you'),
-                                departed: t('people.departed'),
-                              })
-                            : t(`collaborationRoom.acceptance.signer.${a.signer_kind}`)}{' '}
+                          {/* Who signed, by name when it was a person (FR-051); see `signedByPerson`. */}
+                          {(() => {
+                            const by = signedByPerson(a, membersLoaded);
+                            return by
+                              ? whoDid(people, by, currentUser?.id, {
+                                  you: t('inbox.you'),
+                                  departed: t('people.departed'),
+                                })
+                              : t(`collaborationRoom.acceptance.signer.${a.signer_kind}`);
+                          })()}{' '}
                           ·{' '}
                           {t(`collaborationRoom.acceptance.result.${a.result}`)}
                           {a.is_auto && ` · ${t('collaborationRoom.acceptance.auto')}`}
