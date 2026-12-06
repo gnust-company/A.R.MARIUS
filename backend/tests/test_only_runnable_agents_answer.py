@@ -117,3 +117,30 @@ async def test_once_the_owner_opens_it_the_same_doors_let_a_through():
         assert r.status_code != 403, (door, r.text[:200])
         if door != "chat":  # chat may still answer 409 if the agent is busy or offline
             assert r.status_code < 400, (door, r.status_code, r.text[:200])
+
+
+async def test_an_agent_of_another_workspace_is_not_found_not_named():
+    """Naming an agent from a workspace the caller is not in gets *not found*, the way every
+    door answers an outsider (Constitution I, FR-002) — not a refusal that names the agent."""
+    async with _client() as c:
+        p = await team(c)
+        ws = p["A"].personal_workspace_id
+        foreign = await invite_agent(c, str(p["C"].personal_workspace_id), p["C"].headers, name="Xngoai")
+        project = await a_project(ws, name="Cửa ngoài")
+        task = await a_task(project, title="Việc thử")
+        before = await _wakes_for(foreign["id"])
+        doors = {
+            "wake": await c.post(
+                f"/v1/tasks/{task}/wake", headers=p["A"].headers, json={"marius_id": foreign["id"]}
+            ),
+            "assign": await c.post(
+                f"/v1/tasks/{task}/assign", headers=p["A"].headers, json={"marius_id": foreign["id"]}
+            ),
+        }
+        after = await _wakes_for(foreign["id"])
+
+    for door, r in doors.items():
+        assert r.status_code == 404, (door, r.status_code, r.text[:200])
+        assert r.json()["code"] == "agent_not_found", door
+        assert "Xngoai" not in r.text, door
+    assert after == before
