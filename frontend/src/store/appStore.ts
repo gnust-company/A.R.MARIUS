@@ -1,7 +1,8 @@
 import type { WorkspaceRole } from '../lib/permissions'
 import { create } from 'zustand'
 
-import { signOut } from '@/lib/auth'
+import { getToken, signOut } from '@/lib/auth'
+import { desktopSignedIn } from '@/lib/desktop'
 import * as api from '@/lib/api'
 import type { OnboardingCollected, OnboardingDraft, OnboardingQuestion } from '@/lib/api'
 import {
@@ -1209,6 +1210,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     try {
       const user = await api.getMe()
       set({ currentUser: userToVM(user) })
+      // Inside the desktop app, a window reopened on a session that is still good tells the app
+      // who is here too — not only a fresh sign-in or a refresh does. That is what lets a daemon
+      // whose token the server refused get a new one without signing out (FR-007a). The app
+      // ignores it when the machine is already linked to this person; outside the app it is a no-op.
+      const token = getToken()
+      if (token) desktopSignedIn(user.id, token)
     } catch {
       // Not logged in (401) — leave currentUser null; the auth guard redirects to Landing.
     }
