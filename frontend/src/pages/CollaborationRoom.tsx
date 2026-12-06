@@ -34,7 +34,7 @@ import {
   listMembers,
   type MemberDTO,
 } from '@/lib/api';
-import { nameOf, peopleIndex } from '@/lib/people';
+import { nameOf, peopleIndex, whoDid } from '@/lib/people';
 import {
   useAppStore,
   type Priority,
@@ -1011,7 +1011,15 @@ export default function CollaborationRoom() {
                           <XCircle className={`mt-px h-3.5 w-3.5 shrink-0 ${a.superseded ? 'text-ink-muted' : 'text-danger'}`} />
                         )}
                         <span className="min-w-0 break-words">
-                          {t(`collaborationRoom.acceptance.signer.${a.signer_kind}`)} ·{' '}
+                          {/* A person's signature carries their name: anyone the letter went to
+                              may give it, so the role alone does not say who did (FR-051). */}
+                          {a.signer_kind === 'patron' && a.signer_user_id
+                            ? whoDid(people, a.signer_user_id, currentUser?.id, {
+                                you: t('inbox.you'),
+                                departed: t('people.departed'),
+                              })
+                            : t(`collaborationRoom.acceptance.signer.${a.signer_kind}`)}{' '}
+                          ·{' '}
                           {t(`collaborationRoom.acceptance.result.${a.result}`)}
                           {a.is_auto && ` · ${t('collaborationRoom.acceptance.auto')}`}
                           {a.superseded && ` · ${t('collaborationRoom.acceptance.earlier')}`}

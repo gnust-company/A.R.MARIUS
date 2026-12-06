@@ -22,3 +22,15 @@ export function nameOf(index: PeopleIndex, userId: string | null | undefined, de
   const name = index.get(userId)
   return name ? name : departed
 }
+
+/** Who did something, as the reader sees it: *you* when it was the reader, their name while
+ *  they are in the workspace, *former member* once they have left. */
+export function whoDid(
+  index: PeopleIndex,
+  userId: string | null | undefined,
+  me: string | null | undefined,
+  labels: { you: string; departed: string },
+): string {
+  if (userId && me && userId === me) return labels.you
+  return nameOf(index, userId, labels.departed)
+}

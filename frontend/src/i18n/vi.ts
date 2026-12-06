@@ -368,6 +368,8 @@ export const vi = {
     decidedApproved: 'Đã duyệt — dự án chuyển sang vận hành.',
     decidedChanges: 'Đã gửi góp ý cho Trưởng dự án.',
     decidedAsked: 'Đã gửi câu hỏi cho Trưởng dự án.',
+    approvedBy: '{{name}} đã duyệt',
+    changesRequestedBy: '{{name}} đã yêu cầu chỉnh',
     statusLabel: {
       draft: 'Đang soạn',
       submitted: 'Đang chờ bạn',
