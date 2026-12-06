@@ -156,6 +156,11 @@ class Settings(BaseSettings):
     # limit anybody reaches by linking machines — it is reached by reading codes off a
     # list. Ten leaves room for a person retyping a code they cannot quite read.
     daemon_link_misses_per_minute: int = 10
+    # How many times one person may link a machine from the desktop app in a minute
+    # (`POST /v1/machines/self-link`, spec 004). Each call mints a machine token, so it is
+    # charged on every call, not only on misses. A person installing the app on a few
+    # machines never comes near it.
+    daemon_self_links_per_minute: int = 10
     # How many polls the unauthenticated poll door answers in a minute, everybody together.
     # A daemon waiting for approval polls every `daemon_link_poll_interval_seconds`, so
     # this is roughly fifty machines mid-handshake at the same moment. It is a load shed on

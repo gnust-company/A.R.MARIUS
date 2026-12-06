@@ -30,7 +30,7 @@ from armarius.domain.repositories.repositories import PlacementRepository
 from armarius.infrastructure.daemon.liveness import DaemonLivenessProbe
 from armarius.infrastructure.daemon.models import (
     AgentWorkplaceBindingModel,
-    MachineModel,
+    MachineWorkspaceModel,
     WorkplaceModel,
 )
 from armarius.infrastructure.database.engine import get_sessionmaker
@@ -214,7 +214,15 @@ def test_nothing_in_the_port_can_move_an_agent() -> None:
     # it cannot become the move FR-007 forbids.
     # `let_go_of_runs` stops holding runs for a suspended agent (spec 005 FR-016); it touches
     # no binding, so it moves nobody.
-    assert offered == {"get", "attach", "placed_at", "let_go_of_runs"}, (
+    # `open_for_new_workspace` adds places to a workspace its owner just made (spec 004
+    # FR-006); new places have nobody on them, so it moves nobody either.
+    assert offered == {
+        "get",
+        "attach",
+        "placed_at",
+        "let_go_of_runs",
+        "open_for_new_workspace",
+    }, (
         "PlacementRepository grew a method. If it moves an agent between workplaces it "
         "breaks FR-007; if it does not, add it here on purpose."
     )
@@ -334,8 +342,9 @@ async def test_deleting_an_agent_releases_its_workplace_and_leaves_it_standing()
         assert await s.get(WorkplaceModel, UUID(workplace)) is not None
 
 
-async def test_deleting_a_workspace_takes_its_machines_with_it() -> None:
-    """A machine is enrolled into exactly one workspace and means nothing outside it."""
+async def test_deleting_a_workspace_takes_its_side_of_its_machines_with_it() -> None:
+    """Its workplaces, bindings and the rows saying a machine serves it go; the machine is
+    its owner's and stays (spec 004 data-model §1)."""
     async with _client() as c:
         h, _first = await _patron(c, "del-ws@armarius.dev")
         # A person's last workspace cannot be deleted, so this one is a second.
@@ -356,9 +365,13 @@ async def test_deleting_a_workspace_takes_its_machines_with_it() -> None:
                     )
                 )
             ).scalars().all(),
-            "machines": (
+            # The machines stay (spec 004: a machine is its owner's, serving other
+            # workspaces too); what goes is the record of them serving this one.
+            "machines serving it": (
                 await s.execute(
-                    select(MachineModel).where(MachineModel.workspace_id == UUID(ws))
+                    select(MachineWorkspaceModel).where(
+                        MachineWorkspaceModel.workspace_id == UUID(ws)
+                    )
                 )
             ).scalars().all(),
             "bindings": (

@@ -4,7 +4,8 @@ A là owner; K là coordinator; B là member có máy riêng. Trên máy của B
 việc, đang chạy một lượt) và agent của K. B duyệt một dự án có thư đang chờ, và đang chờ Trưởng
 dự án trả lời một câu chat. Gỡ B thì:
 
-- máy của B thôi phục vụ workspace; agent của K *chưa có chỗ làm*;
+- máy của B thôi phục vụ workspace **này**, nhưng vẫn sống ở workspace riêng của B, cùng token
+  (đặc tả 004 FR-006b, SC-008); agent của K *chưa có chỗ làm*;
 - agent của B tạm ngừng: ngoại tuyến, đầu việc nó giữ đi đúng đường như agent ngoại tuyến, lượt
   chạy của nó bị dừng có lý do, cổng nhận việc không giao lượt mới cho nó;
 - dự án B duyệt chuyển người duyệt sang A; thư đang chờ có A, không còn B; 0 thư mất;
@@ -27,13 +28,17 @@ from armarius.domain.entities.marius import AgentAccess, Liveness
 from armarius.domain.entities.project import ProjectStatus
 from armarius.domain.entities.run import RunStatus
 from armarius.domain.entities.task import TaskStatus
-from armarius.infrastructure.daemon.models import MachineModel, RunClaimModel
+from armarius.infrastructure.daemon.models import (
+    MachineModel,
+    MachineWorkspaceModel,
+    RunClaimModel,
+)
 from armarius.infrastructure.database.engine import get_sessionmaker
 from armarius.infrastructure.database.models import RunModel
 from armarius.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from armarius.main import app
 from armarius.shared.clock import utcnow
-from tests.support.machines import link_machine_to
+from tests.support.machines import auth, link_machine_to, serve_also
 from tests.support.people import team
 from tests.support.runs import open_run
 from tests.support.work import a_project, a_task
@@ -47,6 +52,8 @@ async def _world(c: AsyncClient):  # noqa: ANN202
     p = await team(c)
     ws = str(p["A"].personal_workspace_id)
     machine = await link_machine_to(c, p["B"].headers, ws, hostname="may-binh")
+    # B's machine also serves B's own workspace (spec 004): leaving A must not kill it there.
+    await serve_also(c, machine, str(p["B"].personal_workspace_id))
     agents = {}
     for key, name in (("B", "XBinh"), ("K", "XKhoa")):
         r = await c.post(
@@ -110,11 +117,29 @@ async def test_removing_b_takes_their_machine_agents_and_letters_with_them():
         letters_before = await _letters(project)
         await _remove_b(c, p, ws)
         listed = await c.get(f"/v1/workspaces/{ws}/mariuses", headers=p["A"].headers)
+        on_a = await c.get(f"/v1/workspaces/{ws}/machines", headers=p["A"].headers)
+        beat = await c.post(
+            "/daemon/heartbeat", json={"free_slots": 1, "running": []},
+            headers=auth(machine.token),
+        )
 
     rows = {a["id"]: a for a in listed.json()}
-    # B's machine is gone, so K's agent on it has nowhere to work.
+    # B's machine left this workspace, so K's agent on it has nowhere to work here …
+    assert machine.machine_id not in {m["id"] for m in on_a.json()}
+    # … but the machine is B's and lives on in B's own workspace, same token (spec 004 SC-008).
+    assert beat.status_code == 200, beat.text
     async with get_sessionmaker()() as session:
-        assert await session.get(MachineModel, machine.machine_id) is None
+        assert await session.get(MachineModel, machine.machine_id) is not None
+        served = set(
+            (
+                await session.execute(
+                    select(MachineWorkspaceModel.workspace_id).where(
+                        MachineWorkspaceModel.machine_id == machine.machine_id
+                    )
+                )
+            ).scalars()
+        )
+        assert served == {p["B"].personal_workspace_id}
         held = (
             (await session.execute(select(RunClaimModel).where(RunClaimModel.run_id == run.run_id)))
             .scalars()

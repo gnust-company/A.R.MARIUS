@@ -59,6 +59,7 @@ class LinkDoorGuard:
         polls_per_minute: int | None = None,
         code_ttl_seconds: int | None = None,
         poll_interval_seconds: int | None = None,
+        self_links_per_minute: int | None = None,
     ) -> None:
         misses = misses_per_minute or settings.daemon_link_misses_per_minute
         polls = polls_per_minute or settings.daemon_link_polls_per_minute
@@ -86,6 +87,13 @@ class LinkDoorGuard:
         self._all_polls = FixedWindow(
             Allowance(calls=polls, per=timedelta(minutes=1)), keys_kept=1
         )
+        self._self_links = FixedWindow(
+            Allowance(
+                calls=self_links_per_minute or settings.daemon_self_links_per_minute,
+                per=timedelta(minutes=1),
+            ),
+            keys_kept=4_096,
+        )
 
     # ── the person's two doors ───────────────────────────────────────────────────
 
@@ -105,6 +113,17 @@ class LinkDoorGuard:
         self._misses.charge(user_id)
 
     # ── the machine's door ───────────────────────────────────────────────────────
+
+    def before_a_self_link(self, user_id: str) -> None:
+        """Charge one desktop self-link (spec 004 `POST /v1/machines/self-link`).
+
+        Every call, not only misses: each one mints a machine token, so the budget bounds how
+        many a stolen session could mint, while a person installing the app on a few machines
+        never meets it.
+        """
+        wait = self._self_links.charge(user_id)
+        if wait > 0.0:
+            raise TooManyRequests("machine_self_link_too_often", retry_after=wait)
 
     def before_a_machine_polls(self, code: str) -> None:
         """Refuse a poll that is either too fast for its code or too much for the door.

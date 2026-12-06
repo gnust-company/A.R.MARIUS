@@ -483,3 +483,51 @@ async def test_a_machine_that_cannot_link_says_so_before_it_says_signed_out() ->
 
         (place,) = answered.json()["workplaces"]
         assert place["not_ready_reason"] == "link_unsupported"
+
+
+# ── a machine serving several workspaces (spec 004 FR-006a, T007) ─────────────
+
+
+async def test_the_list_is_fanned_out_to_every_workspace_the_machine_serves() -> None:
+    """Two workspaces, two CLIs → four workplaces, two in each; closing follows the same fan."""
+    from tests.support.machines import link_machine, serve_also
+
+    async with _client() as c:
+        linked = await link_machine(c, "wp-fan@example.com", hostname="fan")
+        second = (
+            await c.post("/v1/workspaces", json={"name": "Fan two"}, headers=linked.headers)
+        ).json()["id"]
+        await serve_also(c, linked, second)
+
+        both = await _sync(c, linked.token, _cli("claude_code"), _cli("codex"))
+        assert both.status_code == 200, both.text
+        rows = both.json()["workplaces"]
+        by_ws: dict[str, set[str]] = {}
+        for w in rows:
+            by_ws.setdefault(w["workspace_id"], set()).add(w["cli_kind"])
+        assert by_ws == {
+            linked.workspace_id: {"claude_code", "codex"},
+            second: {"claude_code", "codex"},
+        }
+        assert len({w["id"] for w in rows}) == 4
+        assert all(w["ready"] for w in rows)
+
+        fewer = await _sync(c, linked.token, _cli("claude_code"))
+        closed = [w for w in fewer.json()["workplaces"] if not w["ready"]]
+        assert {(w["workspace_id"], w["cli_kind"]) for w in closed} == {
+            (linked.workspace_id, "codex"),
+            (second, "codex"),
+        }
+        assert all(w["not_ready_reason"] == "cli_removed" for w in closed)
+
+        stopped = await _sync(c, linked.token, stopping=True)
+        assert len(stopped.json()["workplaces"]) == 4
+        assert not any(w["ready"] for w in stopped.json()["workplaces"])
+
+        # Each workspace's own list shows only its own two.
+        for ws in (linked.workspace_id, second):
+            listed = await c.get(f"/v1/workspaces/{ws}/machines", headers=linked.headers)
+            assert listed.status_code == 200, listed.text
+            (machine,) = listed.json()
+            assert {w["cli_kind"] for w in machine["workplaces"]} == {"claude_code", "codex"}
+            assert len(machine["workplaces"]) == 2

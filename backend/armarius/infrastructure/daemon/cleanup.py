@@ -25,6 +25,7 @@ from armarius.infrastructure.daemon.models import (
     AgentWorkplaceBindingModel,
     DaemonLinkCodeModel,
     MachineModel,
+    MachineWorkspaceModel,
     RunClaimModel,
     WorkplaceModel,
 )
@@ -57,12 +58,12 @@ async def forget_agent(session: AsyncSession, marius_id: UUID) -> None:
 
 
 async def forget_workspace(session: AsyncSession, workspace_id: UUID) -> None:
-    """Everything a deleted workspace takes with it, machines included.
+    """Everything a deleted workspace takes with it — but not the machines that served it.
 
-    A machine is enrolled into exactly one workspace and has no meaning outside it: with the
-    workspace gone there is nothing left for it to be a machine *of*. Its daemon finds out
-    the next time it asks for anything, which is the same way it finds out about a revoked
-    token.
+    A machine belongs to a person and may serve other workspaces (spec 004 data-model §1), so
+    a deleted workspace only takes its own side: the workplaces, claims and bindings it held,
+    and the rows saying the machine served it. The machine keeps its token and its other
+    workspaces; one that served only this workspace is left serving none, still its owner's.
     """
     await session.execute(
         delete(AgentWorkplaceBindingModel).where(
@@ -82,7 +83,7 @@ async def forget_workspace(session: AsyncSession, workspace_id: UUID) -> None:
         delete(WorkplaceModel).where(WorkplaceModel.workspace_id == workspace_id)
     )
     await session.execute(
-        delete(MachineModel).where(MachineModel.workspace_id == workspace_id)
+        delete(MachineWorkspaceModel).where(MachineWorkspaceModel.workspace_id == workspace_id)
     )
 
 
@@ -127,4 +128,42 @@ async def forget_machine(session: AsyncSession, machine_id: UUID) -> None:
     await session.execute(
         delete(WorkplaceModel).where(WorkplaceModel.machine_id == machine_id)
     )
+    await session.execute(
+        delete(MachineWorkspaceModel).where(MachineWorkspaceModel.machine_id == machine_id)
+    )
     await session.execute(delete(MachineModel).where(MachineModel.id == machine_id))
+
+
+async def leave_workspace(session: AsyncSession, machine_id: UUID, workspace_id: UUID) -> None:
+    """What a machine taken out of one workspace leaves behind there (spec 004 FR-006e).
+
+    :func:`forget_machine` narrowed to one workspace: the workplaces the machine held there,
+    the claims on them and the bindings of the agents placed on them go, and so does the row
+    saying the machine serves it. The machine itself, its token and its other workspaces are
+    untouched — that is the whole difference from removing it outright.
+
+    The agents placed here become unplaced, exactly as when the machine is removed: offline
+    with a defined reason, and working again once put somewhere else.
+    """
+    workplaces = select(WorkplaceModel.id).where(
+        WorkplaceModel.machine_id == machine_id, WorkplaceModel.workspace_id == workspace_id
+    )
+    await session.execute(
+        delete(AgentWorkplaceBindingModel).where(
+            AgentWorkplaceBindingModel.workplace_id.in_(workplaces)
+        )
+    )
+    await session.execute(
+        delete(RunClaimModel).where(RunClaimModel.workplace_id.in_(workplaces))
+    )
+    await session.execute(
+        delete(WorkplaceModel).where(
+            WorkplaceModel.machine_id == machine_id, WorkplaceModel.workspace_id == workspace_id
+        )
+    )
+    await session.execute(
+        delete(MachineWorkspaceModel).where(
+            MachineWorkspaceModel.machine_id == machine_id,
+            MachineWorkspaceModel.workspace_id == workspace_id,
+        )
+    )

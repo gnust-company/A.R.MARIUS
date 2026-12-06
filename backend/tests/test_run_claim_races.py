@@ -37,6 +37,7 @@ from armarius.infrastructure.daemon.claim import DaemonClaimService
 from armarius.infrastructure.daemon.enrollment import MachineIdentity
 from armarius.infrastructure.daemon.models import (
     MachineModel,
+    MachineWorkspaceModel,
     RunClaimModel,
     WorkplaceModel,
 )
@@ -83,13 +84,17 @@ async def _one_machine(
         session.add(
             MachineModel(
                 id=machine_id,
-                workspace_id=workspace_id,
                 owner_user_id=UUID(str(person.id)),
                 display_name="box",
                 token_hash=f"test-{uuid4().hex}",
                 max_concurrent=ceiling,
                 last_heartbeat_at=now,
                 created_at=now,
+            )
+        )
+        session.add(
+            MachineWorkspaceModel(
+                machine_id=machine_id, workspace_id=workspace_id, created_at=now
             )
         )
         session.add(
@@ -131,8 +136,8 @@ async def _one_machine(
 
     machine = MachineIdentity(
         machine_id=machine_id,
-        workspace_id=workspace_id,
         owner_user_id=UUID(str(person.id)),
+        workspace_ids=frozenset({workspace_id}),
         token_expires_at=None,
     )
     return machine, workplace_id, runs
@@ -261,7 +266,7 @@ async def test_offering_the_same_run_twice_at_once_leaves_one_row(
         *[
             service.offer(
                 run_id=run_id,
-                workspace_id=machine.workspace_id,
+                workspace_id=next(iter(machine.workspace_ids)),
                 workplace_id=workplace_id,
             )
             for _ in range(4)

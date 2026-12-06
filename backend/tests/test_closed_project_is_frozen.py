@@ -92,6 +92,11 @@ _NEEDS_NO_GUARD: dict[tuple[str, str], str] = {
     ("POST", "/daemon/link/poll"): "tầng trên dự án",
     ("POST", "/daemon/token/renew"): "tầng trên dự án",
     ("POST", "/v1/machines/link/{code}/approve"): "tầng trên dự án",
+    ("POST", "/v1/machines/self-link"): "tầng trên dự án",
+    ("PUT", "/v1/workspaces/{workspace_id}/machines/{machine_id}/membership"): "tầng trên dự án",
+    ("DELETE", "/v1/workspaces/{workspace_id}/machines/{machine_id}/membership"): (
+        "tầng trên dự án"
+    ),
     # Chỗ làm và nhịp sống của máy: thuộc về cái máy và không gian làm việc, không
     # thuộc dự án nào. Một dự án đóng lại không được làm máy tưởng mình mất kết nối.
     ("PUT", "/daemon/workplaces"): "tầng trên dự án",

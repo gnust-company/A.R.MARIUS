@@ -36,8 +36,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from armarius.application.ports.workspace_trace import WorkspaceTracePublisher
-from armarius.infrastructure.daemon.models import DaemonLinkCodeModel, MachineModel
+from armarius.infrastructure.daemon.models import (
+    DaemonLinkCodeModel,
+    MachineModel,
+    MachineWorkspaceModel,
+)
 from armarius.infrastructure.database.engine import get_sessionmaker
+from armarius.infrastructure.database.models import WorkspaceMemberModel
 from armarius.infrastructure.events.workspace_trace import announce_machine_linked
 from armarius.shared.clock import as_utc, utcnow
 from armarius.shared.config import settings
@@ -113,17 +118,23 @@ class LinkIssued:
     """The one moment the plaintext token exists outside the daemon. Never stored, never logged."""
 
     machine_id: UUID
-    workspace_id: UUID
     token: str
+    token_expires_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class MachineIdentity:
-    """Who a `/daemon/*` call is, resolved from its bearer token."""
+    """Who a `/daemon/*` call is, resolved from its bearer token.
+
+    A machine belongs to a person and serves a **set** of workspaces (spec 004 data-model §1).
+    Every check of the form *does this belong to the machine's workspace* is a membership
+    test against `workspace_ids`, read fresh on every call so a machine taken out of a
+    workspace loses it on its very next request.
+    """
 
     machine_id: UUID
-    workspace_id: UUID
     owner_user_id: UUID
+    workspace_ids: frozenset[UUID]
     token_expires_at: datetime | None
 
 
@@ -215,23 +226,18 @@ class DaemonEnrollmentService:
         now = self._clock()
         async with self._sessions()() as session:
             row = await self._live_code(session, code, now)
-            if row.approved_by_user_id is None or row.workspace_id is None:
+            if row.approved_by_user_id is None:
                 return None
 
-            token = f"{MACHINE_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
-            machine = MachineModel(
-                id=uuid4(),
-                workspace_id=row.workspace_id,
+            machine, token = await _new_machine(
+                session,
                 owner_user_id=row.approved_by_user_id,
                 display_name=row.reported_hostname,
-                token_hash=_hash_token(token),
-                token_expires_at=now + timedelta(days=settings.daemon_token_ttl_days),
-                daemon_version=row.reported_daemon_version,
                 platform=row.reported_platform,
-                created_at=now,
-                updated_at=now,
+                daemon_version=row.reported_daemon_version,
+                linked_by=LINKED_MANUALLY,
+                now=now,
             )
-            session.add(machine)
             # Flushed before the code row points at it. The code carries a foreign key to
             # `machines`, and the unit of work is free to order an update to an already
             # persistent row ahead of an insert it has not seen yet — which the deployed
@@ -262,8 +268,8 @@ class DaemonEnrollmentService:
             await session.commit()
             return LinkIssued(
                 machine_id=machine.id,
-                workspace_id=machine.workspace_id,
                 token=token,
+                token_expires_at=as_utc(machine.token_expires_at),
             )
 
     # ── the person's half ────────────────────────────────────────────────────
@@ -281,13 +287,15 @@ class DaemonEnrollmentService:
                 expires_at=as_utc(row.expires_at),
             )
 
-    async def approve_link(
-        self, code: str, *, workspace_id: UUID, approved_by_user_id: UUID
-    ) -> PendingLink:
-        """Bind a waiting code to a workspace. The caller must already have checked ownership.
+    async def approve_link(self, code: str, *, approved_by_user_id: UUID) -> PendingLink:
+        """Claim a waiting code for the person approving it (spec 004 FR-006).
 
-        Approving twice is refused rather than ignored: the second approver would be handing
-        a machine they cannot see to a workspace they did not choose.
+        The machine becomes theirs and, once it collects its token, serves every workspace
+        they are an owner of at that moment. No workspace is chosen here any more: the
+        machine belongs to a person, and other workspaces are its owner's to add it to.
+
+        Approving twice is refused rather than ignored: the second approver would be taking
+        a machine somebody else is waiting on.
 
         Claiming the code is a conditional update for the same reason spending it is. A
         double-click, a client retry, or two people who both know the code put two approvals
@@ -309,19 +317,19 @@ class DaemonEnrollmentService:
                         # has approved, so this single condition covers both.
                         DaemonLinkCodeModel.approved_by_user_id.is_(None),
                     )
-                    .values(
-                        workspace_id=workspace_id, approved_by_user_id=approved_by_user_id
-                    ),
+                    .values(approved_by_user_id=approved_by_user_id),
                 ),
             )
             if claimed.rowcount != 1:
                 await session.rollback()
                 raise Conflict("daemon_link_code_already_approved")
             await session.commit()
+            owned = await owned_workspaces(session, approved_by_user_id)
         # After the commit, and outside the session: a listener told to go and look must find
         # the approval already there when it does. Only the winner of the conditional update
         # reaches this line, so a second approver never announces a machine it did not admit.
-        await announce_machine_linked(self._workspace_trace, workspace_id)
+        for workspace_id in owned:
+            await announce_machine_linked(self._workspace_trace, workspace_id)
         return PendingLink(
             code=row.code,
             hostname=row.reported_hostname,
@@ -329,6 +337,76 @@ class DaemonEnrollmentService:
             daemon_version=row.reported_daemon_version,
             expires_at=as_utc(row.expires_at),
         )
+
+    # ── the desktop app's own road (spec 004 FR-006, research R6) ───────────
+
+    async def self_link(
+        self,
+        *,
+        user_id: UUID,
+        machine_id: UUID | None,
+        display_name: str,
+        platform: str,
+        linked_by: str,
+    ) -> tuple[LinkIssued, bool]:
+        """Link the machine the signed-in app runs on to the person signed in.
+
+        With the id of one of the caller's own machines: a new token for that machine, the old
+        one dead at once, and the set of workspaces it serves left exactly as it was. With an
+        id that is somebody else's or nobody's: `NotFound`, as if it did not exist
+        (Constitution I). With none: a new machine, serving every workspace the caller owns.
+
+        Answers the token and whether a machine was created.
+        """
+        now = self._clock()
+        async with self._sessions()() as session:
+            if machine_id is not None:
+                row = await session.get(MachineModel, machine_id)
+                if row is None or row.owner_user_id != user_id:
+                    raise NotFound("machine_not_found")
+                token = f"{MACHINE_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+                row.token_hash = _hash_token(token)
+                row.token_expires_at = now + timedelta(days=settings.daemon_token_ttl_days)
+                if display_name:
+                    row.display_name = display_name[:200]
+                if platform:
+                    row.platform = platform[:20]
+                row.linked_by = linked_by
+                row.updated_at = now
+                await session.commit()
+                issued = LinkIssued(
+                    machine_id=row.id, token=token, token_expires_at=as_utc(row.token_expires_at)
+                )
+                created = False
+            else:
+                machine, token = await _new_machine(
+                    session,
+                    owner_user_id=user_id,
+                    display_name=display_name,
+                    platform=platform,
+                    daemon_version="",
+                    linked_by=linked_by,
+                    now=now,
+                )
+                await session.commit()
+                issued = LinkIssued(
+                    machine_id=machine.id,
+                    token=token,
+                    token_expires_at=as_utc(machine.token_expires_at),
+                )
+                created = True
+            served = list(
+                (
+                    await session.execute(
+                        select(MachineWorkspaceModel.workspace_id).where(
+                            MachineWorkspaceModel.machine_id == issued.machine_id
+                        )
+                    )
+                ).scalars()
+            )
+        for workspace_id in served:
+            await announce_machine_linked(self._workspace_trace, workspace_id)
+        return issued, created
 
     # ── the token, afterwards ────────────────────────────────────────────────
 
@@ -349,10 +427,15 @@ class DaemonEnrollmentService:
             expires_at = as_utc(row.token_expires_at)
             if expires_at is not None and expires_at <= now:
                 return None
+            served = await session.scalars(
+                select(MachineWorkspaceModel.workspace_id).where(
+                    MachineWorkspaceModel.machine_id == row.id
+                )
+            )
             return MachineIdentity(
                 machine_id=row.id,
-                workspace_id=row.workspace_id,
                 owner_user_id=row.owner_user_id,
+                workspace_ids=frozenset(served),
                 token_expires_at=expires_at,
             )
 
@@ -404,3 +487,62 @@ class DaemonEnrollmentService:
         if expires_at is not None and expires_at <= now:
             raise NotFound("daemon_link_code_expired")
         return row
+
+
+#: How a machine was linked (`machines.linked_by`, spec 004 FR-008).
+LINKED_MANUALLY = "manual"
+LINKED_BY_DESKTOP = "desktop"
+
+
+async def owned_workspaces(session: AsyncSession, user_id: UUID) -> list[UUID]:
+    """Every workspace this person is an owner of, read from the member table (spec 005)."""
+    return list(
+        (
+            await session.execute(
+                select(WorkspaceMemberModel.workspace_id)
+                .where(
+                    WorkspaceMemberModel.user_id == user_id,
+                    WorkspaceMemberModel.role == "owner",
+                )
+                .order_by(WorkspaceMemberModel.workspace_id)
+            )
+        ).scalars()
+    )
+
+
+async def _new_machine(
+    session: AsyncSession,
+    *,
+    owner_user_id: UUID,
+    display_name: str,
+    platform: str,
+    daemon_version: str,
+    linked_by: str,
+    now: datetime,
+) -> tuple[MachineModel, str]:
+    """A new machine for a person, serving every workspace they own (spec 004 FR-006).
+
+    Only the ones they *own*: a workspace they were invited into is not opened to their
+    machine until they bring it in themselves (FR-006b) — an invitation must not let someone
+    else run agents under this person's account (SC-008).
+    """
+    token = f"{MACHINE_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+    machine = MachineModel(
+        id=uuid4(),
+        owner_user_id=owner_user_id,
+        display_name=display_name[:200],
+        token_hash=_hash_token(token),
+        token_expires_at=now + timedelta(days=settings.daemon_token_ttl_days),
+        daemon_version=daemon_version[:40],
+        platform=platform[:20],
+        linked_by=linked_by,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(machine)
+    for workspace_id in await owned_workspaces(session, owner_user_id):
+        session.add(
+            MachineWorkspaceModel(machine_id=machine.id, workspace_id=workspace_id, created_at=now)
+        )
+    return machine, token
+

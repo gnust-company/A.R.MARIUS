@@ -46,6 +46,10 @@ ENGLISH: dict[str, str] = {
     "no_active_onboarding_session": "No onboarding session is open.",
     "run_not_found": "Run not found.",
     "machine_not_found": "Machine not found.",
+    "machine_owner_required": (
+        "Only the owner of this machine can remove it for good or change how many runs it "
+        "holds at once."
+    ),
     # The bounds are parameters rather than baked into the sentence, so the screen can say
     # the numbers this server actually enforces instead of a copy that drifts from them.
     "machine_ceiling_out_of_range": (
@@ -110,6 +114,10 @@ ENGLISH: dict[str, str] = {
     ),
     "daemon_link_polled_too_often": (
         "Asking too often. Wait {seconds} seconds before asking again."
+    ),
+    "machine_self_link_too_often": (
+        "This account has linked a machine too many times just now. "
+        "Wait {seconds} seconds and try again."
     ),
     # A machine sweeps its own PATH and cannot find the same CLI twice, so a repeated
     # kind in one report is a broken caller rather than a machine with two of something.

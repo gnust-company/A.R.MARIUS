@@ -46,6 +46,24 @@ def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+async def _served(machine_id: str) -> set[str]:
+    """The workspaces a machine serves (spec 004: a machine is a person's, serving many)."""
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from armarius.infrastructure.daemon.models import MachineWorkspaceModel
+    from armarius.infrastructure.database.engine import get_sessionmaker
+
+    async with get_sessionmaker()() as session:
+        rows = await session.execute(
+            select(MachineWorkspaceModel.workspace_id).where(
+                MachineWorkspaceModel.machine_id == UUID(machine_id)
+            )
+        )
+        return {str(w) for w in rows.scalars()}
+
+
 async def _start(c: AsyncClient, hostname: str = "gnust-thinkpad") -> dict:
     r = await c.post(
         "/daemon/link/start",
@@ -80,7 +98,6 @@ async def test_a_machine_gets_a_code_and_nothing_else_until_someone_approves() -
         assert polled.json() == {
             "status": "pending",
             "machine_id": None,
-            "workspace_id": None,
             "token": None,
         }
 
@@ -96,10 +113,9 @@ async def test_the_whole_link_happens_the_way_a_person_walks_through_it() -> Non
         assert shown.json()["hostname"] == "gnust-thinkpad"
         assert shown.json()["platform"] == "linux"
 
+        # Approving is for the person: the body is empty (spec 004 FR-006).
         approved = await c.post(
-            f"/v1/machines/link/{started['code']}/approve",
-            json={"workspace_id": workspace},
-            headers=_auth(user),
+            f"/v1/machines/link/{started['code']}/approve", json={}, headers=_auth(user)
         )
         assert approved.status_code == 200, approved.text
 
@@ -107,28 +123,51 @@ async def test_the_whole_link_happens_the_way_a_person_walks_through_it() -> Non
         assert got.status_code == 200, got.text
         body = got.json()
         assert body["status"] == "approved"
-        assert body["workspace_id"] == workspace
+        assert "workspace_id" not in body
         assert body["token"].startswith("armd_")
         assert body["machine_id"]
+        assert await _served(body["machine_id"]) == {workspace}
 
 
-async def test_a_stranger_cannot_approve_a_machine_into_a_workspace_they_do_not_own() -> None:
-    """Not-yours reads exactly like not-there (Constitution I) — a 404, never a 403."""
+async def test_naming_someone_elses_workspace_puts_the_machine_nowhere_but_your_own() -> None:
+    """An old screen's `workspace_id` is ignored (spec 004): the machine is the approver's, and
+    serves only the workspaces the approver owns — never the one the body names."""
     async with _client() as c:
         _, workspace = await _register(c, "link-owner@example.com")
-        stranger, _ = await _register(c, "link-stranger@example.com")
+        stranger, own = await _register(c, "link-stranger@example.com")
         started = await _start(c)
 
-        refused = await c.post(
+        taken = await c.post(
             f"/v1/machines/link/{started['code']}/approve",
             json={"workspace_id": workspace},
             headers=_auth(stranger),
         )
-        assert refused.status_code == 404
+        assert taken.status_code == 200, taken.text
+        got = await c.post("/daemon/link/poll", json={"code": started["code"]})
+        assert await _served(got.json()["machine_id"]) == {own}
 
-        # And the code is still waiting, not spent by the failed attempt.
-        still_waiting = await c.post("/daemon/link/poll", json={"code": started["code"]})
-        assert still_waiting.status_code == 202
+
+async def test_a_machine_serves_the_workspaces_its_approver_owns_and_no_other() -> None:
+    """Owner of two, member of a third: the machine serves exactly the two (spec 004 FR-006)."""
+    async with _client() as c:
+        user, first = await _register(c, "link-many@example.com")
+        second = (
+            await c.post("/v1/workspaces", json={"name": "Hai"}, headers=_auth(user))
+        ).json()["id"]
+        host, third = await _register(c, "link-many-host@example.com")
+        invited = await c.post(
+            f"/v1/workspaces/{third}/invitations",
+            headers=_auth(host),
+            json={"email": "link-many@example.com", "role": "member"},
+        )
+        accept = invited.json()["link"].rsplit("/invite/", 1)[1]
+        joined = await c.post(f"/v1/invitations/by-token/{accept}/accept", headers=_auth(user))
+        assert joined.status_code in (200, 201, 204), joined.text
+
+        started = await _start(c)
+        await c.post(f"/v1/machines/link/{started['code']}/approve", json={}, headers=_auth(user))
+        got = await c.post("/daemon/link/poll", json={"code": started["code"]})
+        assert await _served(got.json()["machine_id"]) == {first, second}
 
 
 async def test_the_approval_screen_is_for_signed_in_people_only() -> None:
@@ -284,7 +323,7 @@ async def test_two_approvals_at_once_still_leave_exactly_one_approver() -> None:
         # never in the other one.
         issued = await c.post("/daemon/link/poll", json={"code": started["code"]})
         assert issued.status_code == 200, issued.text
-        assert issued.json()["workspace_id"] == won[0]
+        assert await _served(issued.json()["machine_id"]) == {won[0]}
 
 
 async def test_approving_twice_is_refused_rather_than_quietly_ignored() -> None:
@@ -307,7 +346,7 @@ async def test_approving_twice_is_refused_rather_than_quietly_ignored() -> None:
 
         # …and the machine still lands in the workspace that approved it first.
         got = await c.post("/daemon/link/poll", json={"code": started["code"]})
-        assert got.json()["workspace_id"] == first_ws
+        assert await _served(got.json()["machine_id"]) == {first_ws}
 
 
 # ── 3. the token afterwards ───────────────────────────────────────────────────
@@ -385,4 +424,5 @@ async def test_two_machines_linked_to_the_same_workspace_get_different_tokens() 
             tokens.append(got.json())
         assert tokens[0]["token"] != tokens[1]["token"]
         assert tokens[0]["machine_id"] != tokens[1]["machine_id"]
-        assert tokens[0]["workspace_id"] == tokens[1]["workspace_id"] == workspace
+        assert await _served(tokens[0]["machine_id"]) == {workspace}
+        assert await _served(tokens[1]["machine_id"]) == {workspace}

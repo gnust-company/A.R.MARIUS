@@ -42,6 +42,7 @@ async def health(container: ContainerDep) -> dict:
 @router.get("/v1/meta", response_model=MetaOut)
 async def meta(container: ContainerDep) -> MetaOut:
     return MetaOut(
+        service="armarius",
         version=__version__,
         public_base_url=settings.public_api_url,
         adapters=container.registry.types(),

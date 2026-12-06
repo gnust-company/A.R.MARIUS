@@ -228,3 +228,24 @@ async def test_a_workspace_with_no_machines_answers_with_a_list_not_a_refusal() 
         listed = await _machines(c, workspace_id, person)
 
     assert listed == []
+
+
+async def test_a_machine_serving_two_workspaces_shows_in_both_and_names_neither() -> None:
+    """Spec 004 FR-006d, FR-008: listed in each workspace it serves, with `linked_by`, and
+    nothing in either answer says the other workspace exists."""
+    from tests.support.machines import serve_also
+
+    async with _client() as c:
+        box = await link_machine(c, "screen-two@armarius.dev")
+        second = (
+            await c.post("/v1/workspaces", json={"name": "Hai"}, headers=box.headers)
+        ).json()["id"]
+        await serve_also(c, box, second)
+
+        for here, other in ((box.workspace_id, second), (second, box.workspace_id)):
+            listed = await c.get(f"/v1/workspaces/{here}/machines", headers=box.headers)
+            assert listed.status_code == 200, listed.text
+            (machine,) = listed.json()
+            assert machine["id"] == str(box.machine_id)
+            assert machine["linked_by"] == "manual"
+            assert other not in listed.text, f"{here} names the other workspace: {listed.text}"

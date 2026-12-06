@@ -13,9 +13,8 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from httpx import AsyncClient
-from sqlalchemy import select
 
-from armarius.infrastructure.daemon.models import MachineModel
+from armarius.infrastructure.daemon.models import MachineWorkspaceModel
 from armarius.infrastructure.database.engine import get_sessionmaker
 
 
@@ -89,13 +88,19 @@ async def link_machine_to(
         json={"platform": "linux", "daemon_version": "0.1.0", "hostname": hostname},
     )
     code = started.json()["code"]
-    approved = await c.post(
-        f"/v1/machines/link/{code}/approve",
-        json={"workspace_id": workspace_id},
-        headers=person,
-    )
+    # Approving is for the person (spec 004 FR-006): the machine serves every workspace they
+    # own. A workspace they only belong to, they bring it into themselves (FR-006b).
+    approved = await c.post(f"/v1/machines/link/{code}/approve", json={}, headers=person)
     assert approved.status_code == 200, approved.text
-    token = (await c.post("/daemon/link/poll", json={"code": code})).json()["token"]
+    polled = (await c.post("/daemon/link/poll", json={"code": code})).json()
+    token, machine_id = polled["token"], UUID(polled["machine_id"])
+    async with get_sessionmaker()() as session:
+        serving = await session.get(MachineWorkspaceModel, (machine_id, UUID(workspace_id)))
+    if serving is None:
+        brought = await c.put(
+            f"/v1/workspaces/{workspace_id}/machines/{machine_id}/membership", headers=person
+        )
+        assert brought.status_code == 200, brought.text
 
     synced = await c.put(
         "/daemon/workplaces",
@@ -114,22 +119,14 @@ async def link_machine_to(
     )
     assert synced.status_code == 200, synced.text
 
-    async with get_sessionmaker()() as session:
-        machine_id = (
-            await session.execute(
-                select(MachineModel.id).where(
-                    MachineModel.workspace_id == UUID(workspace_id),
-                    # By name, not just by workspace: a test that links two machines to one
-                    # workspace would otherwise get whichever row came back first.
-                    MachineModel.display_name == hostname,
-                )
-            )
-        ).scalar_one()
     return LinkedMachine(
         token=token,
         workspace_id=workspace_id,
         machine_id=machine_id,
-        workplace_id=synced.json()["workplaces"][0]["id"],
+        # The workplace in *this* workspace: a machine serves every workspace its owner owns.
+        workplace_id=next(
+            w["id"] for w in synced.json()["workplaces"] if w["workspace_id"] == workspace_id
+        ),
         headers=person,
     )
 
@@ -167,3 +164,66 @@ async def put_host_to_work(
         headers=person,
         json=body,
     )
+
+
+async def serve_also(
+    c: AsyncClient,
+    machine: LinkedMachine,
+    workspace_id: str,
+    *,
+    cli_kind: str = "claude_code",
+    protocol_family: str = "one_shot",
+) -> str:
+    """Have an already-linked machine serve one more workspace; return its workplace there.
+
+    Writes the `machine_workspaces` row directly — the doors that add one are tested on
+    their own — then has the daemon report its CLIs again, which is what fans its workplaces
+    out to every workspace it serves (spec 004 FR-006a).
+    """
+    from armarius.shared.clock import utcnow
+
+    async with get_sessionmaker()() as session:
+        # A workspace its owner made already has the owner's machines (spec 004 FR-006).
+        key = (machine.machine_id, UUID(workspace_id))
+        if await session.get(MachineWorkspaceModel, key) is None:
+            session.add(
+                MachineWorkspaceModel(
+                    machine_id=machine.machine_id,
+                    workspace_id=UUID(workspace_id),
+                    created_at=utcnow(),
+                )
+            )
+            await session.commit()
+    synced = await c.put(
+        "/daemon/workplaces",
+        json={
+            "workplaces": [
+                {
+                    "cli_kind": cli_kind,
+                    "cli_version": "1.0.0",
+                    "protocol_family": protocol_family,
+                    "capabilities": {"resumable": True},
+                }
+            ],
+            "symlink_capable": True,
+        },
+        headers=auth(machine.token),
+    )
+    assert synced.status_code == 200, synced.text
+    there = [w["id"] for w in synced.json()["workplaces"] if w["workspace_id"] == workspace_id]
+    assert len(there) == 1, synced.json()
+    return there[0]
+
+
+async def stop_serving(machine: LinkedMachine, workspace_id: str) -> None:
+    """Drop one `machine_workspaces` row directly, as taking the machine out would."""
+    from sqlalchemy import delete
+
+    async with get_sessionmaker()() as session:
+        await session.execute(
+            delete(MachineWorkspaceModel).where(
+                MachineWorkspaceModel.machine_id == machine.machine_id,
+                MachineWorkspaceModel.workspace_id == UUID(workspace_id),
+            )
+        )
+        await session.commit()

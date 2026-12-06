@@ -106,8 +106,8 @@ async def test_it_is_not_handed_new_work():
     granted = await DaemonClaimService().claim(
         MachineIdentity(
             machine_id=machine.machine_id,
-            workspace_id=UUID(ws),
             owner_user_id=p["A"].user_id,
+            workspace_ids=frozenset({UUID(ws)}),
             token_expires_at=None,
         ),
         workplace_ids=[UUID(machine.workplace_id)],

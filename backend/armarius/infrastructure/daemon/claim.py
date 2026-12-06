@@ -48,7 +48,7 @@ import asyncio
 import contextlib
 import json
 import secrets
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
@@ -139,6 +139,9 @@ class GrantedRun:
     # it cannot be carried on (FR-040c). See `WorkPacket`.
     conversation: str = ""
     fresh_prompt: str = ""
+    # Which workspace the run belongs to. A machine may serve several (spec 004), so this is
+    # read off the run's own claim rather than off the machine that took it.
+    workspace_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -391,7 +394,7 @@ class DaemonClaimService:
             # wait on each other, so they cannot deadlock.
             ceiling = await self._ceiling(session, machine)
             released = await self._release_expired(
-                session, machine.workspace_id, now, machine_id=machine.machine_id
+                session, machine.workspace_ids, now, machine_id=machine.machine_id
             )
 
             mine = await self._workplaces_of(session, machine, workplace_ids)
@@ -411,7 +414,7 @@ class DaemonClaimService:
         # the length of the read. Out here the swap has already committed, so the worst a
         # slow or failing dress can do is give a run back — never hand the same one out
         # twice.
-        return await self._dress(granted, machine.workspace_id)
+        return await self._dress(granted)
 
     async def _workplaces_of(
         self,
@@ -429,7 +432,7 @@ class DaemonClaimService:
         rows = await session.execute(
             select(WorkplaceModel.id).where(
                 WorkplaceModel.machine_id == machine.machine_id,
-                WorkplaceModel.workspace_id == machine.workspace_id,
+                WorkplaceModel.workspace_id.in_(list(machine.workspace_ids)),
             )
         )
         mine = set(rows.scalars())
@@ -474,8 +477,10 @@ class DaemonClaimService:
             # A finished run stops occupying its machine here, before anyone gets around to
             # tidying its claim row away. Counting the row instead of the run would let a
             # machine fill up permanently with work that ended hours ago.
+            # Every workspace this machine serves, not one of them (spec 004 data-model §1):
+            # the ceiling is the machine's, and counting per workspace would let a machine
+            # serving three workspaces run three times what its owner set.
             .where(
-                RunClaimModel.workspace_id == machine.workspace_id,
                 RunClaimModel.machine_id == machine.machine_id,
                 RunModel.status.in_(_HOLDING_STATUSES),
             )
@@ -510,7 +515,7 @@ class DaemonClaimService:
                 # this leaves on the shelf are those of a suspended agent: a run whose agent
                 # row cannot be found was offered before this filter existed and still is.
                 or_(MariusModel.id.is_(None), MariusModel.suspended_at.is_(None)),
-                RunClaimModel.workspace_id == machine.workspace_id,
+                RunClaimModel.workspace_id.in_(list(machine.workspace_ids)),
                 RunClaimModel.workplace_id.in_(list(mine)),
                 RunModel.status == RunStatus.QUEUED.value,
                 # A closed project is history, and history does not start new work. The check
@@ -596,15 +601,14 @@ class DaemonClaimService:
                     # at all. The daemon is right to refuse a moment that does not say which
                     # moment it is; what must not vary is what this side sends.
                     claim_expires_at=as_utc(claim.claim_expires_at) or now,
+                    workspace_id=claim.workspace_id,
                 )
             )
         return granted
 
     # ── dressing it ──────────────────────────────────────────────────────────────
 
-    async def _dress(
-        self, granted: Sequence[GrantedRun], workspace_id: UUID
-    ) -> list[GrantedRun]:
+    async def _dress(self, granted: Sequence[GrantedRun]) -> list[GrantedRun]:
         """Give each run its message and its skills, and write the message down.
 
         Composing and recording are one step with one outcome, because a run is only
@@ -616,7 +620,10 @@ class DaemonClaimService:
             return list(granted)
         dressed: list[GrantedRun] = []
         for run in granted:
-            made = await self._packet_for(run.run_id, workspace_id)
+            if run.workspace_id is None:  # pragma: no cover - every claim names its workspace
+                await self._give_back(run.run_id)
+                continue
+            made = await self._packet_for(run.run_id, run.workspace_id)
             if made is None:
                 await self._give_back(run.run_id)
                 continue
@@ -766,7 +773,7 @@ class DaemonClaimService:
             claim = await db.get(RunClaimModel, run_id)
             if (
                 claim is None
-                or claim.workspace_id != machine.workspace_id
+                or claim.workspace_id not in machine.workspace_ids
                 or claim.machine_id != machine.machine_id
                 or not self._still_held(claim, now)
             ):
@@ -886,7 +893,7 @@ class DaemonClaimService:
             claim = await session.get(RunClaimModel, run_id)
             if (
                 claim is None
-                or claim.workspace_id != machine.workspace_id
+                or claim.workspace_id not in machine.workspace_ids
                 or claim.machine_id != machine.machine_id
                 or not self._still_held(claim, now)
             ):
@@ -951,7 +958,7 @@ class DaemonClaimService:
                     apart.append(
                         event_blobs.keeping(
                             run_event_id=event_id,
-                            workspace_id=machine.workspace_id,
+                            workspace_id=claim.workspace_id,
                             split=split,
                         )
                     )
@@ -1054,7 +1061,7 @@ class DaemonClaimService:
         """
         async with self._sessions()() as session:
             claim = await session.get(RunClaimModel, run_id)
-            if claim is None or claim.workspace_id != machine.workspace_id:
+            if claim is None or claim.workspace_id not in machine.workspace_ids:
                 raise NotFound("run_not_found")
             if claim.machine_id is None:
                 # Already closed, or taken back while this machine was finishing. Either way
@@ -1121,7 +1128,7 @@ class DaemonClaimService:
     async def _release_expired(
         self,
         session: AsyncSession,
-        workspace_id: UUID,
+        workspace_ids: Collection[UUID],
         now: datetime,
         *,
         machine_id: UUID | None = None,
@@ -1151,7 +1158,7 @@ class DaemonClaimService:
         rows = await session.execute(
             update(RunClaimModel)
             .where(
-                RunClaimModel.workspace_id == workspace_id,
+                RunClaimModel.workspace_id.in_(list(workspace_ids)),
                 held_by,
                 RunClaimModel.claim_expires_at.is_not(None),
                 RunClaimModel.claim_expires_at <= now,
@@ -1195,7 +1202,7 @@ class DaemonClaimService:
             )
             released: list[UUID] = []
             for workspace_id in list(spaces.scalars()):
-                released += await self._release_expired(session, workspace_id, now)
+                released += await self._release_expired(session, [workspace_id], now)
             await session.commit()
         await self._announce(released)
         return released

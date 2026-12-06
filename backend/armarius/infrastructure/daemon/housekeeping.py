@@ -73,7 +73,7 @@ class DaemonHousekeepingService:
     async def task_states(
         self, machine: MachineIdentity, task_ids: Sequence[str]
     ) -> list[TaskState]:
-        """Say what this machine's workspace knows about each of these tasks.
+        """Say what the workspaces this machine serves know about each of these tasks.
 
         Names that are not task ids at all are dropped rather than refused. The machine reads
         them off its own disk, where a directory can be named anything a person or a crash left
@@ -98,7 +98,7 @@ class DaemonHousekeepingService:
                     .join(ProjectModel, ProjectModel.id == TaskModel.project_id)
                     .where(
                         TaskModel.id.in_(wanted),
-                        ProjectModel.workspace_id == machine.workspace_id,
+                        ProjectModel.workspace_id.in_(list(machine.workspace_ids)),
                     )
                 )
             ).all()

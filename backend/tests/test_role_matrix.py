@@ -129,17 +129,21 @@ async def _place_on_others_places(c: AsyncClient, p: dict[str, Session], me: Ses
 
 
 async def _manage_others_places(c: AsyncClient, p: dict[str, Session], me: Session) -> Response:
-    """Set the ceiling of somebody else's machine (FR-028)."""
+    """Take somebody else's machine out of this workspace (FR-028).
+
+    Since spec 004 this is the whole of an owner's say over another person's machine: its
+    ceiling and removing it outright reach the other workspaces it serves, so those are its
+    owner's alone (spec 004 FR-006f, `test_shared_machine_rights.py`).
+    """
     from tests.support.agents import ready_workplace
 
     owner = _someone_else(p, me)
     await ready_workplace(_ws(p), machine_name="may-nguoi", owner_user_id=owner.user_id)
     listed = await c.get(f"/v1/workspaces/{_ws(p)}/machines", headers=me.headers)
     machine = next(m for m in listed.json() if m["owner_user_id"] == str(owner.user_id))
-    return await c.patch(
-        f"/v1/workspaces/{_ws(p)}/machines/{machine['id']}",
+    return await c.delete(
+        f"/v1/workspaces/{_ws(p)}/machines/{machine['id']}/membership",
         headers=me.headers,
-        json={"max_concurrent": 2},
     )
 
 

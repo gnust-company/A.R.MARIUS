@@ -214,24 +214,9 @@ async def test_a_person_linking_their_own_machines_is_never_slowed_down() -> Non
             assert found.status_code == 200, found.text
 
 
-async def test_naming_the_wrong_workspace_does_not_count_as_a_guess() -> None:
-    """404 vì workspace không phải của mình là chuyện khác, không phải một lần thử mã."""
-    async with _client() as c:
-        headers, _ = await _register(c, "mine@acme.dev")
-        _, theirs = await _register(c, "theirs@acme.dev")
-        app.state.container.daemon_link_guard = LinkDoorGuard(misses_per_minute=2)
-        code = await _a_waiting_code(c)
-
-        for _ in range(5):
-            refused = await c.post(
-                f"/v1/machines/link/{code}/approve",
-                json={"workspace_id": theirs},
-                headers=headers,
-            )
-            assert refused.status_code == 404, refused.text
-
-        still_open = await c.get(f"/v1/machines/link/{code}", headers=headers)
-        assert still_open.status_code == 200, still_open.text
+# `test_naming_the_wrong_workspace_does_not_count_as_a_guess` went with spec 004: approving no
+# longer names a workspace, so there is no wrong one to name and nothing to tell apart from a
+# guessed code.
 
 
 async def test_a_machine_asking_too_fast_is_told_to_wait_not_to_stop() -> None:

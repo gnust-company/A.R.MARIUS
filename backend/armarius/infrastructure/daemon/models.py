@@ -33,7 +33,8 @@ from armarius.infrastructure.database.models import Base
 
 
 class MachineModel(Base):
-    """A machine running the daemon, enrolled into exactly one workspace.
+    """A machine running the daemon. It belongs to one person and serves the workspaces
+    listed for it in `machine_workspaces` (spec 004 data-model §1).
 
     There is deliberately no `status` column: a machine is *reachable* when
     `last_heartbeat_at` falls within three heartbeat intervals. Storing that as a column
@@ -43,9 +44,8 @@ class MachineModel(Base):
     __tablename__ = "machines"
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
-    workspace_id: Mapped[UUID] = mapped_column(
-        Uuid, ForeignKey("workspaces.id"), index=True
-    )
+    # Whose machine this is. Everything the machine may do follows from it: which
+    # workspaces it can be brought into, who may remove it outright or change its ceiling.
     owner_user_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
     display_name: Mapped[str] = mapped_column(String(200), default="")
     # Only ever the hash. The token itself is shown to the daemon once, at link time.
@@ -62,8 +62,31 @@ class MachineModel(Base):
     # beat (FR-008n, revised 2026-10-28). Null is the ordinary case: nothing wrong, or a daemon
     # too old to say.
     update_problem: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # `manual` (device-code flow) or `desktop` (the desktop app's self-link), FR-008.
+    linked_by: Mapped[str] = mapped_column(
+        String(16), default="manual", server_default="manual"
+    )
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MachineWorkspaceModel(Base):
+    """One machine serving one workspace. The only place that says where a machine works.
+
+    A row appears when the machine is linked (every workspace its owner owns), when its
+    owner creates a workspace, or when its owner brings it into one; it goes when the machine
+    is taken out of that workspace, its owner leaves it, or the workspace is deleted.
+    """
+
+    __tablename__ = "machine_workspaces"
+
+    machine_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("machines.id"), primary_key=True
+    )
+    workspace_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("workspaces.id"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class WorkplaceModel(Base):
@@ -76,7 +99,9 @@ class WorkplaceModel(Base):
 
     __tablename__ = "workplaces"
     __table_args__ = (
-        UniqueConstraint("machine_id", "cli_kind", name="uq_workplace_machine_cli"),
+        UniqueConstraint(
+            "machine_id", "workspace_id", "cli_kind", name="uq_workplace_machine_ws_cli"
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -98,7 +123,7 @@ class WorkplaceModel(Base):
 
 
 class DaemonLinkCodeModel(Base):
-    """Single-use device-flow code that binds a machine to a workspace.
+    """Single-use device-flow code that links a machine to the person who approves it.
 
     The three `reported_*` columns hold what the daemon announced at `link/start`. They
     have to survive until approval, because the `machines` row is only created once a
