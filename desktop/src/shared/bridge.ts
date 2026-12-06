@@ -44,7 +44,29 @@ export const LOCAL = {
   changeServer: 'armarius-local:change-server',
   daemonState: 'armarius-local:daemon-state',
   daemonStateHello: 'armarius-local:daemon-state-hello',
+  details: 'armarius-local:details',
+  setOption: 'armarius-local:set-option',
+  restartDaemon: 'armarius-local:restart-daemon',
+  openLogFolder: 'armarius-local:open-log-folder',
 } as const
+
+/** The three switches of the settings page (data-model §2). */
+export type AppOption = 'runAtLogin' | 'stopDaemonOnQuit' | 'autoUpdate'
+
+/** What the settings page shows beyond the pushed state (FR-014). */
+export interface DaemonDetails {
+  version: string | null
+  tokenExpiresAt: string | null
+  /** The daemon's own words for why the last renewal failed; shown as is, like its log. */
+  tokenRenewError: string | null
+  /** The last 200 lines of the daemon's log. */
+  log: string[]
+  /** Lines the app kept from the moment it stopped restarting the daemon (`recovery_paused`). */
+  pausedLog: string[]
+  options: Record<AppOption, boolean>
+  /** `systemd`, `autostart`, or null when no OS service holds the daemon. */
+  service: 'systemd' | 'autostart' | null
+}
 
 /** What a local page is told about where it stands. */
 export interface LocalContext {

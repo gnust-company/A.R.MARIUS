@@ -15,7 +15,9 @@ import {
   PAGES_URL_ARG,
   SERVER_ORIGIN_ARG,
   WEB,
+  type AppOption,
   type ConnectResult,
+  type DaemonDetails,
   type DaemonState,
   type LocalContext,
 } from '../shared/bridge'
@@ -73,6 +75,11 @@ if (serverOrigin && location.origin === serverOrigin) {
     connect: (url: string): Promise<ConnectResult> => ipcRenderer.invoke(LOCAL.connect, String(url)),
     retry: (): Promise<void> => ipcRenderer.invoke(LOCAL.retry),
     changeServer: (): Promise<void> => ipcRenderer.invoke(LOCAL.changeServer),
+    details: (): Promise<DaemonDetails> => ipcRenderer.invoke(LOCAL.details),
+    setOption: (option: AppOption, value: boolean): Promise<void> =>
+      ipcRenderer.invoke(LOCAL.setOption, String(option), value === true),
+    restartDaemon: (): Promise<void> => ipcRenderer.invoke(LOCAL.restartDaemon),
+    openLogFolder: (): void => ipcRenderer.send(LOCAL.openLogFolder),
     onDaemonState,
   })
 }

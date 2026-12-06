@@ -83,3 +83,24 @@ button:disabled { opacity: .6; cursor: default; }
 .notice:empty { display: none; }
 dl { margin: 0; }
 dd { margin: 0 0 4px; color: var(--muted); overflow-wrap: anywhere; }
+body.wide main { max-width: 640px; }
+body.wide { align-items: flex-start; }
+.hint { font-size: 13px; margin-top: 6px; }
+.phase { font-weight: 600; color: var(--ink); }
+.phase[data-phase='recovery_paused'], .phase[data-phase='signed_out'], .phase[data-phase='binary_missing'] { color: var(--danger); }
+.error-text { color: var(--danger); }
+.switch { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin: 10px 0; cursor: pointer; }
+.switch input { width: auto; margin-top: 4px; flex: none; accent-color: var(--accent); }
+.log {
+  font: 12px/1.45 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 6px 0 0;
+}
+.paused { margin-top: 12px; }

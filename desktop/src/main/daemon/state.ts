@@ -74,16 +74,28 @@ export function isDaemonAlive(pid: number | undefined): boolean {
   return true
 }
 
-/** The credentials half of the daemon's config file, without the token. */
+/**
+ * The credentials half of the daemon's config file, without the token.
+ *
+ * A file that is there but cannot be read as JSON counts as linked: something broke the
+ * daemon's config, which is a daemon that cannot start (FR-013, quickstart D9) — not a machine
+ * nobody linked. Reading it as *not linked* would hide the failure and stop the app from trying.
+ */
 export function readLink(configPath: string): { linked: boolean; machineId: string | null } {
+  let text: string
   try {
-    const parsed = JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown>
+    text = readFileSync(configPath, 'utf8')
+  } catch {
+    return { linked: false, machineId: null }
+  }
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>
     const token = typeof parsed.token === 'string' && parsed.token !== ''
     const machineId =
       typeof parsed.machine_id === 'string' && parsed.machine_id !== '' ? parsed.machine_id : null
     return { linked: token && machineId !== null, machineId }
   } catch {
-    return { linked: false, machineId: null }
+    return { linked: true, machineId: null }
   }
 }
 
@@ -123,6 +135,8 @@ export class DaemonStateWatcher {
     private readonly paths: DaemonPaths,
     private readonly emit: (state: DaemonState) => void,
     private readonly platform: NodeJS.Platform = process.platform,
+    /** Called after every periodic check, changed or not: the restart ladder counts checks. */
+    private readonly onCheck: () => void = () => {},
   ) {}
 
   current(): DaemonState {
@@ -184,6 +198,7 @@ export class DaemonStateWatcher {
         }
       }
       this.refresh()
+      this.onCheck()
     }, PID_CHECK_MS)
     this.timer.unref()
   }

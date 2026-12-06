@@ -190,3 +190,40 @@ describe('LinkQueue', () => {
     expect(order).toEqual(['first', 'second'])
   })
 })
+
+import { signOutOfMachine } from '../src/main/daemon/link'
+
+describe('signing out (T038)', () => {
+  it('takes the papers and the traces off, keeps the machine id', () => {
+    const w = world({ owner: 'alice', machineId: 'm7', phase: 'running' })
+    signOutOfMachine(w.paths)
+    expect(w.owner()).toBeNull()
+    expect(w.config().token).toBeUndefined()
+    expect(w.config().machine_id).toBe('m7')
+    expect(w.config().auto_reload).toBe(true)
+    expect(existsSync(join(w.paths.work, 'left-behind'))).toBe(false)
+  })
+
+  it('the same person signing in again gets the same machine back', async () => {
+    const w = world({ owner: 'alice', machineId: 'm7', phase: 'running' })
+    signOutOfMachine(w.paths)
+    w.setPhase('not_linked')
+    expect(await linkOnSignIn('alice', 'jwt-alice', w.deps)).toBe('linked')
+    expect(w.calls.selfLink.map((c) => c.machine_id)).toEqual(['m7'])
+    expect(w.config().machine_id).toBe('m7')
+    expect(w.machines.size).toBe(1)
+  })
+
+  it('someone else signing in after gets a machine of their own, not the previous one', async () => {
+    const w = world({ owner: 'alice', machineId: 'm7', phase: 'running' })
+    signOutOfMachine(w.paths)
+    w.setPhase('not_linked')
+    expect(await linkOnSignIn('bob', 'jwt-bob', w.deps)).toBe('linked')
+    expect(w.calls.selfLink.map((c) => [c.machine_id, c.as])).toEqual([
+      ['m7', 'bob'],
+      [null, 'bob'],
+    ])
+    expect(w.machines.get(w.config().machine_id)).toBe('bob')
+    expect(w.machines.get('m7')).toBe('alice')
+  })
+})

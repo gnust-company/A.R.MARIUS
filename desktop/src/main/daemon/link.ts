@@ -120,6 +120,27 @@ export function forgetPreviousOwner(paths: DaemonPaths): void {
 }
 
 /**
+ * The person signed out on purpose (FR-007, T038). The daemon is stopped by the caller first;
+ * this takes the machine's papers and every trace of the person off this machine, so whoever
+ * signs in next finds nothing of theirs.
+ *
+ * The machine id stays: the same person signing in again gets a new token for the same machine
+ * (the server checks it is theirs); anyone else gets a 404 for it and a machine of their own.
+ */
+export function signOutOfMachine(paths: DaemonPaths): void {
+  const config = readJson(paths.config)
+  if (config) {
+    delete config.token
+    delete config.token_expires_at
+    writeFileAtomic(paths.config, `${JSON.stringify(config, null, 2)}\n`)
+  }
+  rmSync(paths.owner, { force: true })
+  rmSync(paths.work, { recursive: true, force: true })
+  rmSync(paths.stores, { recursive: true, force: true })
+  rmSync(paths.state, { force: true })
+}
+
+/**
  * Called on every `signedIn` from the window — after sign-in and after each token refresh — so it
  * has to be cheap and harmless when nothing changed.
  *

@@ -83,5 +83,10 @@ test('D19: an expired token comes back for the same machine; a removed machine c
   await reopenAndWaitForRelink(token)
   const after = machineId()
   expect(after).not.toBe(before)
+  // Still held by the OS service after the relink, when the app installed one (FR-011).
+  const unit = execFileSync('bash', ['-c', `ls ~/.config/systemd/user/ | grep -c '^armarius-desktop-daemon-test-' || true`], {
+    encoding: 'utf8',
+  }).trim()
+  expect(Number(unit)).toBeGreaterThan(0)
   expect((await myMachines(token.value!)).map((m) => m.id)).toEqual([after])
 })

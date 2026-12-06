@@ -28,10 +28,16 @@ export function daemonEnv(
     if (DROPPED.includes(key) || DROPPED_PREFIXES.some((prefix) => key.startsWith(prefix))) continue
     env[key] = value
   }
-  for (const key of ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'PERLLIB', 'GSETTINGS_SCHEMA_DIR', 'QT_PLUGIN_PATH']) {
-    const cleaned = withoutMount(env[key], mount)
-    if (cleaned === undefined) delete env[key]
-    else env[key] = cleaned
+  // Any variable that points into the mount, whatever its name (`LD_LIBRARY_PATH`,
+  // `GDK_PIXBUF_MODULE_FILE`, `FONTCONFIG_PATH`, …): a list loses the entries inside the mount,
+  // a single path is dropped.
+  if (mount) {
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined || !value.includes(mount)) continue
+      const cleaned = value.includes(':') ? withoutMount(value, mount) : undefined
+      if (cleaned === undefined) delete env[key]
+      else env[key] = cleaned
+    }
   }
   if (!env.SHELL?.trim() && accountShell?.trim()) env.SHELL = accountShell.trim()
   return env

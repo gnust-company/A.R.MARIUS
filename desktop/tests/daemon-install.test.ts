@@ -73,6 +73,14 @@ describe('the daemon config file the app writes', () => {
     expect(JSON.parse(readFileSync(paths.config, 'utf8'))).toEqual({ auto_update: false, auto_reload: true })
   })
 
+  it('leaves a file it cannot read alone, token and all', () => {
+    const { paths } = setup()
+    mkdirSync(paths.dir, { recursive: true })
+    writeFileSync(paths.config, '{ "token": "t", broken')
+    ensureDaemonConfig(paths)
+    expect(readFileSync(paths.config, 'utf8')).toBe('{ "token": "t", broken')
+  })
+
   it('keeps what login wrote and puts the two switches back', () => {
     const { paths } = setup()
     mkdirSync(paths.dir, { recursive: true })

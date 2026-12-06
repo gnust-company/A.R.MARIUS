@@ -1,6 +1,6 @@
 // What every local page shares: the bridge the preload gives it, and its strings.
 import { translate, type Locale, type MessageKey, type Params } from '../main/i18n'
-import type { ConnectResult, DaemonState, LocalContext } from '../shared/bridge'
+import type { AppOption, ConnectResult, DaemonDetails, DaemonState, LocalContext } from '../shared/bridge'
 import { LOGO_SVG } from './logo'
 
 export interface ArmariusLocal {
@@ -8,6 +8,10 @@ export interface ArmariusLocal {
   connect(url: string): Promise<ConnectResult>
   retry(): Promise<void>
   changeServer(): Promise<void>
+  details(): Promise<DaemonDetails>
+  setOption(option: AppOption, value: boolean): Promise<void>
+  restartDaemon(): Promise<void>
+  openLogFolder(): void
   onDaemonState(listener: (state: DaemonState) => void): () => void
 }
 

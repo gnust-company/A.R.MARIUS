@@ -25,4 +25,18 @@ describe('the environment the daemon gets', () => {
     )
     expect(env).toEqual({ PATH: '/home/u/.local/bin:/usr/bin', HOME: '/home/u' })
   })
+
+  it('drops any other variable pointing into the mount, whatever it is called', () => {
+    const env = daemonEnv(
+      {
+        APPDIR: '/tmp/.mount_ArmXYZ',
+        GDK_PIXBUF_MODULE_FILE: '/tmp/.mount_ArmXYZ/usr/lib/loaders.cache',
+        FONTCONFIG_PATH: '/tmp/.mount_ArmXYZ/etc/fonts',
+        XDG_DATA_DIRS: '/tmp/.mount_ArmXYZ/usr/share:/usr/share',
+        TMPDIR: '/tmp',
+      },
+      null,
+    )
+    expect(env).toEqual({ XDG_DATA_DIRS: '/usr/share', TMPDIR: '/tmp' })
+  })
 })
