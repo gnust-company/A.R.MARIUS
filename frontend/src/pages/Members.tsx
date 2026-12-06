@@ -13,9 +13,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Check, Copy, Link2, Loader2, LogOut, MailPlus, UserMinus, UserRound, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, ExternalLink, Link2, Loader2, LogOut, MailPlus, UserMinus, UserRound, X } from 'lucide-react';
 
 import PageTitle from '@/components/PageTitle';
+import { DOCS } from '@/lib/docs';
 import Modal from '@/components/Modal';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import Dropdown from '@/components/Dropdown';
@@ -117,7 +118,16 @@ export default function Members() {
         eyebrow={t('members.eyebrow')}
         title={t('members.title')}
         subtitle={t('members.subtitle')}
-        actions={inviteButton}
+        actions={
+          <>
+            {/* What each role may do is a table, not a sentence: the guide holds it. */}
+            <a href={DOCS.members} target="_blank" rel="noreferrer" className="btn-text shrink-0">
+              {t('members.guide')}
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+            </a>
+            {inviteButton}
+          </>
+        }
       />
 
       {error && (

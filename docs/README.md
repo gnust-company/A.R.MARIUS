@@ -48,13 +48,14 @@ bị gọi.
 | --- | --- |
 | [Agent](agents.md) | Bạn muốn tạo agent, và hiểu vì sao nó *đang nối* hay *mất liên lạc* |
 | [Kỹ năng](skills.md) | Bạn muốn dạy agent một cách làm việc, hoặc nhập kỹ năng từ GitHub |
+| [Thành viên](members.md) | Bạn muốn mời người cùng làm, hiểu ba vai, ai dùng được agent nào, hoặc gỡ một người |
 
 ## Làm việc hằng ngày
 
 | Trang | Đọc khi |
 | --- | --- |
 | [Dự án và đầu việc](projects-and-tasks.md) | Bạn muốn mở dự án, dựng đội hình, giao và theo đầu việc |
-| [Hộp thư Patron](inbox.md) | Có thứ đang chờ bạn quyết, và bạn muốn biết vì sao nó tới đó |
+| [Hộp thư Patron](inbox.md) | Có thứ đang chờ bạn quyết, và bạn muốn biết vì sao nó tới đó, hay còn ai cùng nhận |
 
 ---
 

@@ -177,7 +177,6 @@ export const vi = {
     listeningDetail: 'Thay đổi hiện ngay khi xảy ra',
     reconnecting: 'Đang nối lại',
     reconnectingDetail: 'Thay đổi sẽ hiện khi nối lại xong',
-    patronRole: 'Quyền duyệt cuối cùng',
     inboxWaiting: 'Hộp thư · {{count}} việc chờ bạn',
     short: {
       observatory: 'Quan sát',
@@ -1354,7 +1353,7 @@ export const vi = {
       machine: 'Máy',
     },
     offlineReason: {
-      owner_left: 'Chủ của agent đã rời workspace, nên agent tạm ngừng. Owner nhận lại thì agent chạy tiếp, giữ nguyên chỉ dẫn và skill.',
+      owner_left: 'Chủ của agent đã rời workspace, nên agent tạm ngừng. Chủ workspace nhận lại thì agent chạy tiếp, giữ nguyên chỉ dẫn và skill.',
       label: 'Runtime',
       not_placed: 'Agent chưa được chọn runtime.',
       machine_unreachable: 'Máy giữ runtime này đã ngừng báo nhịp — nhiều khả năng máy đang tắt hoặc mất mạng.',
@@ -1511,6 +1510,7 @@ export const vi = {
     leave: 'Rời workspace',
     leaveConfirmTitle: 'Rời workspace này?',
     leaveConfirmBody: 'Bạn mất quyền vào workspace ngay lập tức. Những gì bạn đã làm ở đây vẫn giữ nguyên. Muốn quay lại thì cần một lời mời mới.',
+    guide: 'Vai và quyền của từng người',
     removedNotice: 'Bạn không còn ở trong workspace {{name}}.',
   },
   invitation: {

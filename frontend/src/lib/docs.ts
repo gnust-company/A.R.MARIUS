@@ -15,4 +15,5 @@ export const DOCS = {
   machines: `${DOCS_ROOT}/machines-and-daemon.md`,
   agents: `${DOCS_ROOT}/agents.md`,
   skills: `${DOCS_ROOT}/skills.md`,
+  members: `${DOCS_ROOT}/members.md`,
 } as const

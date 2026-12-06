@@ -177,7 +177,6 @@ export const en = {
     listeningDetail: 'Changes appear as they happen',
     reconnecting: 'Reconnecting',
     reconnectingDetail: 'Changes will appear once reconnected',
-    patronRole: 'Final say on approvals',
     inboxWaiting: 'Inbox · {{count}} waiting on you',
     short: {
       observatory: 'Observe',
@@ -1511,6 +1510,7 @@ export const en = {
     leave: 'Leave workspace',
     leaveConfirmTitle: 'Leave this workspace?',
     leaveConfirmBody: 'You lose access at once. What you did here stays. Coming back takes a new invitation.',
+    guide: 'What each role can do',
     removedNotice: 'You are no longer in the workspace {{name}}.',
   },
   invitation: {
