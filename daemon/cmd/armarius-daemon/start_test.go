@@ -44,6 +44,20 @@ type fakeServer struct {
 	// — has already been lost.
 	runWasOverWhenWeSaidGoodbye bool
 	events                      int
+
+	// Spec 004. workspaces is every workspace this machine serves; the answer to a report holds
+	// one workplace in each, the first one always "wp-1". Left empty, it is the one workspace
+	// "ws-1".
+	workspaces []string
+	// reports counts the lists this machine sent that were not its goodbye.
+	reports int
+	// push is written down the push road as it arrives. Nil leaves the road open and silent.
+	push chan string
+	// renewals counts POST /daemon/token/renew; renewedTo is what it answers.
+	renewals  int
+	renewedTo string
+	// beatStatus, when set, is what every beat is answered with instead of 200.
+	beatStatus int
 }
 
 func (f *fakeServer) handler(t *testing.T) http.Handler {
@@ -60,16 +74,49 @@ func (f *fakeServer) handler(t *testing.T) http.Handler {
 		if body.Stopping {
 			f.deregistered = true
 			f.runWasOverWhenWeSaidGoodbye = f.finished != nil
+		} else {
+			f.reports++
 		}
+		workspaces := f.workspaces
 		f.mu.Unlock()
-		reply(w, map[string]any{"workplaces": []map[string]any{{
-			"id": "wp-1", "cli_kind": "claude_code", "ready": true,
-			"not_ready_reason": "", "machine_name": "testbox",
-		}}})
+		if len(workspaces) == 0 {
+			workspaces = []string{"ws-1"}
+		}
+		places := make([]map[string]any, 0, len(workspaces))
+		for i, workspace := range workspaces {
+			id := "wp-1"
+			if i > 0 {
+				id = "wp-" + workspace
+			}
+			places = append(places, map[string]any{
+				"id": id, "workspace_id": workspace, "cli_kind": "claude_code", "ready": true,
+				"not_ready_reason": "", "machine_name": "testbox",
+			})
+		}
+		reply(w, map[string]any{"workplaces": places})
 	})
 
 	mux.HandleFunc("POST /daemon/heartbeat", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		status := f.beatStatus
+		f.mu.Unlock()
+		if status != 0 {
+			w.WriteHeader(status)
+			reply(w, map[string]any{"code": "refused"})
+			return
+		}
 		reply(w, map[string]any{"pending_work": false, "cancel": []string{}})
+	})
+
+	mux.HandleFunc("POST /daemon/token/renew", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		f.renewals++
+		to := f.renewedTo
+		f.mu.Unlock()
+		if to == "" {
+			to = time.Now().Add(90 * 24 * time.Hour).UTC().Format(time.RFC3339)
+		}
+		reply(w, map[string]any{"renewed": true, "expires_at": to})
 	})
 
 	mux.HandleFunc("POST /daemon/runs/claim", func(w http.ResponseWriter, _ *http.Request) {
@@ -119,7 +166,21 @@ func (f *fakeServer) handler(t *testing.T) http.Handler {
 	mux.HandleFunc("GET /daemon/events", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		<-r.Context().Done()
+		flusher, _ := w.(http.Flusher)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case line := <-f.push: // a nil channel never delivers, so the road stays silent
+				_, _ = io.WriteString(w, line)
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+		}
 	})
 
 	return mux
@@ -456,8 +517,138 @@ func TestARunningDaemonRecordsTheLinkItRunsOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.MachineID != "m-1" || state.WorkspaceID != "ws-1" || state.Server != server.URL {
-		t.Errorf("daemon không ghi lại kết nối nó đang chạy: máy %q, workspace %q, server %q",
-			state.MachineID, state.WorkspaceID, state.Server)
+	if state.MachineID != "m-1" || state.Server != server.URL {
+		t.Errorf("daemon không ghi lại kết nối nó đang chạy: máy %q, server %q", state.MachineID, state.Server)
 	}
+}
+
+// ── spec 004: resync, renewal and the new state fields, through `start` itself ──────────────
+
+// aDaemonAgainst starts `start` in the foreground against the fake and stops it when the test
+// ends. PATH holds nothing but a stub CLI, so no real agent CLI is asked anything.
+func aDaemonAgainst(t *testing.T, fake *fakeServer) (config string) {
+	t.Helper()
+	aStubCLI(t, time.Second)
+	if fake.grant == nil {
+		fake.handedOut = true
+	}
+	server := httptest.NewServer(fake.handler(t))
+	t.Cleanup(server.Close)
+	t.Setenv("ARMARIUS_CALLBACK_PROGRAM", filepath.Join(t.TempDir(), "armarius"))
+	if err := os.WriteFile(os.Getenv("ARMARIUS_CALLBACK_PROGRAM"), []byte("#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // a test's own scratch file
+		t.Fatal(err)
+	}
+
+	config = aLinkedMachine(t, server.URL)
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = runStart(ctx, []string{"-foreground", "-config", config}, io.Discard)
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	waitFor(t, "the daemon to write its state file", func() bool { return exists(client.StatePath(config)) })
+	return config
+}
+
+func stateNow(t *testing.T, config string) client.RunState {
+	t.Helper()
+	state, _, err := client.LoadState(client.StatePath(config))
+	if err != nil {
+		// Written by rename, so a reader never sees half a file.
+		t.Fatalf("state.json could not be read while the daemon runs: %v", err)
+	}
+	return state
+}
+
+// The machine was brought into a second workspace: the server says *resync*, the machine sends
+// its list again at once, and state.json carries the new list with each workplace's workspace.
+func TestAResyncSendsTheListAgainAndTheStateCarriesTheNewWorkplaces(t *testing.T) {
+	fake := &fakeServer{push: make(chan string, 4)}
+	config := aDaemonAgainst(t, fake)
+	reports := func() int {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return fake.reports
+	}
+	// Once at start, and once more when the push road opens (it keeps no backlog).
+	waitFor(t, "the list to be sent when the push road opened", func() bool { return reports() >= 2 })
+	before := reports()
+
+	fake.mu.Lock()
+	fake.workspaces = []string{"ws-1", "ws-2"}
+	fake.mu.Unlock()
+	fake.push <- "event: workplaces.resync\ndata: {}\n\n"
+
+	waitFor(t, "the list to be sent again after the resync", func() bool { return reports() > before })
+	waitFor(t, "state.json to carry the workplace in the new workspace", func() bool {
+		state := stateNow(t, config)
+		for _, place := range state.Workplaces {
+			if place.WorkspaceID == "ws-2" && place.ID == "wp-ws-2" {
+				return len(state.Workplaces) == 2
+			}
+		}
+		return false
+	})
+}
+
+// The daemon renews at start when it does not know its token's expiry, and the state and the
+// config file both say when the token now runs out.
+func TestStartRenewsATokenOfUnknownExpiryAndTheStateSaysWhen(t *testing.T) {
+	fake := &fakeServer{renewedTo: "2027-03-06T12:00:00+00:00"}
+	config := aDaemonAgainst(t, fake)
+
+	waitFor(t, "state.json to carry the token's expiry", func() bool {
+		state := stateNow(t, config)
+		return state.TokenExpiresAt != nil && state.TokenExpiresAt.UTC().Format(time.RFC3339) == "2027-03-06T12:00:00Z"
+	})
+	fake.mu.Lock()
+	renewals := fake.renewals
+	fake.mu.Unlock()
+	if renewals != 1 {
+		t.Errorf("the token was renewed %d times at start, want once", renewals)
+	}
+	creds, err := client.LoadCredentials(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creds.Token != "armd_test" || creds.TokenExpiresAt.UTC().Format(time.RFC3339) != "2027-03-06T12:00:00Z" {
+		t.Errorf("the config file was not brought up to date (expiry %s, token kept: %v)",
+			creds.TokenExpiresAt, creds.Token == "armd_test")
+	}
+
+	state := stateNow(t, config)
+	if state.TokenRenewError != "" || state.TokenRejected {
+		t.Errorf("a renewal that worked left the state saying otherwise: %+v", state)
+	}
+	if state.Version != version {
+		t.Errorf("state.json says version %q, want %q", state.Version, version)
+	}
+	// Linux and macOS temp directories take symbolic links; that is what the probe found.
+	if !state.SymlinkCapable {
+		t.Error("state.json says this machine cannot make symbolic links")
+	}
+	var raw map[string]any
+	rawBytes, _ := os.ReadFile(client.StatePath(config))
+	_ = json.Unmarshal(rawBytes, &raw)
+	if _, there := raw["running_runs"]; !there {
+		t.Error("state.json has no running_runs")
+	}
+}
+
+// A 401 on the beat is the server refusing this machine's token. The state says so, so the app
+// can ask its person to sign in again (FR-007a); the next beat that gets through clears it.
+func TestARefusedBeatMarksTheTokenRejectedUntilABeatGetsThrough(t *testing.T) {
+	fake := &fakeServer{beatStatus: http.StatusUnauthorized}
+	config := aDaemonAgainst(t, fake)
+
+	waitFor(t, "state.json to say the token was refused", func() bool { return stateNow(t, config).TokenRejected })
+
+	fake.mu.Lock()
+	fake.beatStatus = 0
+	fake.mu.Unlock()
+	waitFor(t, "a beat that got through to clear it", func() bool {
+		state := stateNow(t, config)
+		return !state.TokenRejected && state.LastBeatError == ""
+	})
 }

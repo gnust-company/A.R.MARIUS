@@ -22,10 +22,17 @@ const (
 	maxReconnectDelay = 60 * time.Second
 )
 
-// pendingWork is the one event name this machine acts on. Anything else on the road is
-// ignored rather than guessed at: a nudge is a promise to come and ask, and reacting to an
-// event whose meaning this build does not know would be asking for reasons it cannot name.
-const pendingWork = "pending_work"
+// The two event names this machine acts on. Anything else on the road is ignored rather than
+// guessed at: reacting to an event whose meaning this build does not know would be acting for
+// reasons it cannot name.
+//
+// pendingWork is a promise to come and ask for work. workplacesResync is the machine having been
+// added to or taken out of a workspace: it sends its list of workplaces again so the server can
+// place them (FR-006b of spec 004). Neither carries anything the machine reads.
+const (
+	pendingWork      = "pending_work"
+	workplacesResync = "workplaces.resync"
+)
 
 // maxEventLine bounds one SSE line. Every line the server sends is a short field; a longer
 // one means something other than the Armarius API is at the other end, and growing a buffer
@@ -39,6 +46,11 @@ type WatchOptions struct {
 	// that ask happen twice. Two asks in a row are harmless — the second finds an empty
 	// shelf — but they are pointless, and pointless is what this road is trying not to be.
 	Nudge chan<- struct{}
+	// Resync is where *send your workplaces again* is delivered, without blocking, like Nudge:
+	// one waiting is enough. It is sent on a `workplaces.resync` event, and also every time the
+	// road opens — the road keeps no backlog, so a resync sent while it was down is lost, and a
+	// machine that has just reconnected cannot know it missed none. Nil ignores both.
+	Resync chan<- struct{}
 	// Report is told when the road drops. Optional; a dropped road is not an incident.
 	Report func(error)
 	// Tick answers when the next reconnect is due. A seam for tests, exactly as in the ask
@@ -132,6 +144,8 @@ func (s Session) readEvents(ctx context.Context, opts WatchOptions) (bool, error
 	if resp.StatusCode != http.StatusOK {
 		return false, fmt.Errorf("the push road answered %s", resp.Status)
 	}
+	// Open, and anything said while it was not is gone.
+	signal(opts.Resync)
 
 	lines := bufio.NewScanner(resp.Body)
 	lines.Buffer(make([]byte, 0, 4096), maxEventLine)
@@ -140,15 +154,15 @@ func (s Session) readEvents(ctx context.Context, opts WatchOptions) (bool, error
 		line := strings.TrimRight(lines.Text(), "\r")
 		switch {
 		case line == "":
-			// End of one event. The payload is deliberately never read: this machine asks
-			// about everything it hosts anyway, so the only thing the message can usefully
-			// say is *that* there is something (FR-055a). Reading a run out of it is how a
-			// signal quietly turns into an instruction.
-			if name == pendingWork {
-				select {
-				case opts.Nudge <- struct{}{}:
-				default:
-				}
+			// End of one event. Only its name is read; the payload deliberately never is: this
+			// machine asks about everything it hosts anyway, so the only thing the message can
+			// usefully say is *that* there is something (FR-055a). Reading a run out of it is
+			// how a signal quietly turns into an instruction.
+			switch name {
+			case pendingWork:
+				signal(opts.Nudge)
+			case workplacesResync:
+				signal(opts.Resync)
 			}
 			name = ""
 		case strings.HasPrefix(line, ":"):
@@ -161,4 +175,16 @@ func (s Session) readEvents(ctx context.Context, opts WatchOptions) (bool, error
 		return true, fmt.Errorf("reading the push road: %w", err)
 	}
 	return true, nil
+}
+
+// signal delivers a wake-up without blocking. One already waiting is the same wake-up, and a
+// road that a slow reader could stall is worse than no road.
+func signal(to chan<- struct{}) {
+	if to == nil {
+		return
+	}
+	select {
+	case to <- struct{}{}:
+	default:
+	}
 }

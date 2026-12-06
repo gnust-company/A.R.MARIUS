@@ -51,12 +51,12 @@ func relinkServer(t *testing.T) (*httptest.Server, *int) {
 	return server, &starts
 }
 
-// alreadyLinked is a machine that went through `login` once, to workspace ws-old.
+// alreadyLinked is a machine that went through `login` once, as machine m-old.
 func alreadyLinked(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "daemon.json")
 	if err := SaveCredentials(path, Credentials{
-		Server: "https://old.example", Token: "armd_old", MachineID: "m-old", WorkspaceID: "ws-old",
+		Server: "https://old.example", Token: "armd_old", MachineID: "m-old",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestALinkedMachineIsToldWhatLoggingInAgainReplacesThenAsked(t *testing.T) {
 	opts := loginOn(path, server.URL, &out)
 	opts.Confirm = func(question string) (bool, error) {
 		// Câu hỏi phải tới SAU lời báo: hỏi trước rồi mới nói là hỏi một người chưa biết mình đồng ý cái gì.
-		if !strings.Contains(out.String(), "ws-old") {
+		if !strings.Contains(out.String(), "m-old") {
 			t.Errorf("asked before saying what would be replaced; printed so far:\n%s", out.String())
 		}
 		asked = append(asked, question)
@@ -102,7 +102,7 @@ func TestALinkedMachineIsToldWhatLoggingInAgainReplacesThenAsked(t *testing.T) {
 	if len(asked) != 1 {
 		t.Fatalf("asked %d times, want once", len(asked))
 	}
-	for _, want := range []string{"https://old.example", "ws-old", "m-old", path} {
+	for _, want := range []string{"https://old.example", "m-old", path} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("không nói rõ kết nối nào sẽ bị thay — thiếu %q:\n%s", want, out.String())
 		}
@@ -168,7 +168,7 @@ func TestAgreeingInAdvanceIsNotAskedButIsStillTold(t *testing.T) {
 	if _, err := Login(context.Background(), opts); err != nil {
 		t.Fatalf("login with -yes failed: %v", err)
 	}
-	if !strings.Contains(out.String(), "ws-old") {
+	if !strings.Contains(out.String(), "m-old") {
 		t.Errorf("đồng ý trước vẫn phải được báo là thay kết nối nào:\n%s", out.String())
 	}
 }
@@ -228,7 +228,7 @@ func TestADaemonRunningOnTheOldLinkIsNamedAndTheLastLineSaysRestartIt(t *testing
 	server, _ := relinkServer(t)
 	path := alreadyLinked(t)
 	if err := SaveState(StatePath(path), RunState{
-		PID: 4242, StartedAt: time.Now(), MachineID: "m-old", WorkspaceID: "ws-old",
+		PID: 4242, StartedAt: time.Now(), MachineID: "m-old",
 		Server:     "https://old.example",
 		Workplaces: []RegisteredWorkplace{{ID: "wp-1", CLIKind: "claude_code", Ready: true, MachineName: "gnust-thinkpad"}},
 	}); err != nil {
@@ -258,22 +258,22 @@ func TestADaemonRunningOnTheOldLinkIsNamedAndTheLastLineSaysRestartIt(t *testing
 // ── `status` không được trộn hai nguồn ──────────────────────────────────────────────────────────
 
 func TestStatusSaysWhenTheDaemonRunsOnALinkTheConfigNoLongerHolds(t *testing.T) {
-	config := linkedConfig(t) // m-1 in ws-1
+	config := linkedConfig(t) // m-1
 	save(t, config, RunState{
 		PID: 4242, StartedAt: time.Now(), LastBeatOKAt: time.Now(),
-		Server: "https://armarius.example", MachineID: "m-old", WorkspaceID: "ws-old",
+		Server: "https://armarius.example", MachineID: "m-old",
 	})
 
 	got, err := Report(context.Background(), aMachineWith(config, nil, map[int]bool{4242: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Relinked || got.RunningMachineID != "m-old" || got.RunningWorkspaceID != "ws-old" {
+	if !got.Relinked || got.RunningMachineID != "m-old" {
 		t.Fatalf("status did not notice the daemon runs on another link: %+v", got)
 	}
 	var text bytes.Buffer
 	got.WriteText(&text, time.Now())
-	for _, want := range []string{"m-old", "ws-old", "armarius-daemon stop"} {
+	for _, want := range []string{"m-old", "armarius-daemon stop"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("status vẫn ghép máy mới với nhịp beat của máy cũ — thiếu %q:\n%s", want, text.String())
 		}
@@ -284,7 +284,7 @@ func TestStatusOfADaemonOnTheSameLinkSaysNothingMore(t *testing.T) {
 	config := linkedConfig(t)
 	save(t, config, RunState{
 		PID: 4242, StartedAt: time.Now(),
-		Server: "https://armarius.example", MachineID: "m-1", WorkspaceID: "ws-1",
+		Server: "https://armarius.example", MachineID: "m-1",
 	})
 
 	got, err := Report(context.Background(), aMachineWith(config, nil, map[int]bool{4242: true}))
@@ -312,7 +312,7 @@ func TestStatusOfADaemonThatNeverRecordedItsLinkClaimsNothing(t *testing.T) {
 
 func TestTheStateFileStillNeverHoldsTheToken(t *testing.T) {
 	config := linkedConfig(t)
-	save(t, config, RunState{PID: 1, StartedAt: time.Now(), Server: "https://armarius.example", MachineID: "m-1", WorkspaceID: "ws-1"})
+	save(t, config, RunState{PID: 1, StartedAt: time.Now(), Server: "https://armarius.example", MachineID: "m-1"})
 	if strings.Contains(string(readFile(t, StatePath(config))), "armd_") {
 		t.Fatal("ghi kết nối vào file trạng thái đã kéo theo cả token")
 	}

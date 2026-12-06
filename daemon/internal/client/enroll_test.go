@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -118,7 +119,7 @@ func TestLoginPrintsTheCodeAndWaitsUntilSomeoneApproves(t *testing.T) {
 			t.Errorf("login never told the operator %q; it printed:\n%s", want, out.String())
 		}
 	}
-	if creds.Token != "armd_secret" || creds.MachineID != "m-1" || creds.WorkspaceID != "w-1" {
+	if creds.Token != "armd_secret" || creds.MachineID != "m-1" {
 		t.Fatalf("login came back with the wrong credentials: %+v", creds)
 	}
 	if creds.Server != server.URL {
@@ -179,7 +180,7 @@ func TestLoggingInDoesNotWipeTheSettingsTheOperatorTuned(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"poll_interval":"30s","max_concurrent_runs":3}`), 0o600); err != nil {
 		t.Fatalf("could not stage a tuned config: %v", err)
 	}
-	if err := SaveCredentials(path, Credentials{Server: "https://s", Token: "armd_x", MachineID: "m", WorkspaceID: "w"}); err != nil {
+	if err := SaveCredentials(path, Credentials{Server: "https://s", Token: "armd_x", MachineID: "m"}); err != nil {
 		t.Fatalf("saving credentials failed: %v", err)
 	}
 
@@ -557,5 +558,271 @@ func TestNoOpenerNamedMeansNothingIsOpened(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Open https://armarius.example/link?code=KQ7F-M2XD") {
 		t.Errorf("login did not tell the operator where to go; it printed:\n%s", out.String())
+	}
+}
+
+// ── renewing the machine token (FR-021 of spec 004, T018) ─────────────────────
+
+// renewCounter is the server side of POST /daemon/token/renew: it counts the calls, records
+// the credential they carried, and answers with what the test hands it.
+type renewCounter struct {
+	mu     sync.Mutex
+	calls  int
+	auth   string
+	status int
+	answer map[string]any
+}
+
+func (r *renewCounter) serve(t *testing.T) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost || req.URL.Path != "/daemon/token/renew" {
+			t.Errorf("renewal called %s %s", req.Method, req.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		r.mu.Lock()
+		r.calls++
+		r.auth = req.Header.Get("Authorization")
+		status, answer := r.status, r.answer
+		r.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if status == 0 {
+			status = http.StatusOK
+		}
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(answer)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func (r *renewCounter) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls
+}
+
+var renewNow = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+
+// aTokenExpiringIn is a linked machine whose config file says its token runs out `left` from
+// now. A zero `left` writes no expiry at all, which is what `login` leaves behind.
+func aTokenExpiringIn(t *testing.T, server string, left time.Duration) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "daemon.json")
+	content := map[string]any{
+		"server": server, "token": "armd_old", "machine_id": "m-1",
+		// An operator's own setting, which a renewal must leave alone.
+		"poll_interval": "30s",
+	}
+	if left != 0 {
+		content["token_expires_at"] = renewNow.Add(left).Format(time.RFC3339)
+	}
+	raw, err := json.Marshal(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func renewOptions(path string) RenewOptions {
+	return RenewOptions{ConfigPath: path, Now: func() time.Time { return renewNow }}
+}
+
+func readConfigMap(t *testing.T, path string) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("the config file is no longer JSON: %v", err)
+	}
+	return got
+}
+
+func TestATokenWithTwentyDaysLeftIsNotRenewed(t *testing.T) {
+	server := &renewCounter{answer: map[string]any{"renewed": true, "expires_at": "2027-03-06T12:00:00+00:00"}}
+	url := server.serve(t).URL
+	path := aTokenExpiringIn(t, url, 20*24*time.Hour)
+	before, _ := os.ReadFile(path)
+
+	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	if err != nil {
+		t.Fatalf("a token with twenty days left failed to not renew: %v", err)
+	}
+	if server.count() != 0 {
+		t.Errorf("the server was asked %d time(s) about a token with twenty days left", server.count())
+	}
+	if renewal.Asked || renewal.Renewed {
+		t.Errorf("renewal = %+v, want nothing asked", renewal)
+	}
+	if !renewal.ExpiresAt.Equal(renewNow.Add(20 * 24 * time.Hour)) {
+		t.Errorf("the known expiry did not come back: %s", renewal.ExpiresAt)
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Error("nothing was renewed and the config file was rewritten anyway")
+	}
+}
+
+func TestATokenWithTenDaysLeftIsRenewedAndTheFileCarriesTheRenewedToken(t *testing.T) {
+	renewedTo := "2027-03-06T12:00:00.123456+00:00"
+	server := &renewCounter{answer: map[string]any{"renewed": true, "expires_at": renewedTo}}
+	url := server.serve(t).URL
+	path := aTokenExpiringIn(t, url, 10*24*time.Hour)
+
+	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	if err != nil {
+		t.Fatalf("renewing failed: %v", err)
+	}
+	if server.count() != 1 {
+		t.Fatalf("the server was asked %d time(s), want exactly one", server.count())
+	}
+	if server.auth != "Bearer armd_old" {
+		t.Errorf("the renewal did not carry the machine token")
+	}
+	want, _ := time.Parse(time.RFC3339Nano, renewedTo)
+	if !renewal.Asked || !renewal.Renewed || !renewal.ExpiresAt.Equal(want) {
+		t.Errorf("renewal = %+v, want renewed to %s", renewal, want)
+	}
+
+	// Read back the way `start` reads it: the renewed token, with its new expiry.
+	creds, err := LoadCredentials(path)
+	if err != nil {
+		t.Fatalf("the renewed file no longer loads: %v", err)
+	}
+	if creds.Token != "armd_old" || creds.MachineID != "m-1" || creds.Server != url {
+		t.Errorf("the link changed under a renewal: machine %q server %q", creds.MachineID, creds.Server)
+	}
+	if !creds.TokenExpiresAt.Equal(want) {
+		t.Errorf("the file says the token expires %s, want %s", creds.TokenExpiresAt, want)
+	}
+	if readConfigMap(t, path)["poll_interval"] != "30s" {
+		t.Error("the renewal wiped a setting the operator tuned")
+	}
+	if runtime.GOOS != "windows" {
+		if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+			t.Errorf("the renewed file is at mode %o, want 600", info.Mode().Perm())
+		}
+	}
+	// Written beside and renamed over: nothing half-written is left lying in the directory.
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	if len(entries) != 1 {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Errorf("the directory holds %v, want only daemon.json", names)
+	}
+}
+
+func TestAFailedRenewalKeepsTheOldTokenAndTheStateSaysWhy(t *testing.T) {
+	server := &renewCounter{status: http.StatusInternalServerError, answer: map[string]any{}}
+	url := server.serve(t).URL
+	path := aTokenExpiringIn(t, url, 10*24*time.Hour)
+	before, _ := os.ReadFile(path)
+
+	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	if err == nil {
+		t.Fatal("a server error was reported as a renewal")
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Error("a failed renewal touched the file that holds the only working token")
+	}
+
+	state := RunState{}
+	state.RecordRenewal(renewal, err)
+	if state.TokenRenewError == "" {
+		t.Error("the state does not say the renewal failed")
+	}
+	if state.TokenRejected {
+		t.Error("a server error is not the server refusing this machine's token")
+	}
+	if state.TokenExpiresAt == nil || !state.TokenExpiresAt.Equal(renewNow.Add(10*24*time.Hour)) {
+		t.Errorf("the state lost the expiry it already knew: %v", state.TokenExpiresAt)
+	}
+
+	// And the next good renewal clears the error.
+	state.RecordRenewal(Renewal{Asked: true, Renewed: true, ExpiresAt: renewNow.Add(90 * 24 * time.Hour)}, nil)
+	if state.TokenRenewError != "" {
+		t.Errorf("a renewal that worked left the old error behind: %q", state.TokenRenewError)
+	}
+}
+
+func TestARenewalTheServerRefusesMarksTheTokenRejected(t *testing.T) {
+	server := &renewCounter{status: http.StatusUnauthorized, answer: map[string]any{"code": "unauthorized"}}
+	url := server.serve(t).URL
+	path := aTokenExpiringIn(t, url, 10*24*time.Hour)
+
+	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	if !errors.Is(err, ErrTokenRejected) {
+		t.Fatalf("a 401 on renewal came back as %v, want ErrTokenRejected", err)
+	}
+	state := RunState{}
+	state.RecordRenewal(renewal, err)
+	if !state.TokenRejected || state.TokenRenewError == "" {
+		t.Errorf("state = %+v, want the token marked rejected with a reason", state)
+	}
+}
+
+// `login` writes no expiry: it does not know one. Not knowing is a reason to ask, and the
+// server's answer — renewed or not — is how this machine learns it.
+func TestATokenWhoseExpiryIsUnknownAsksTheServerAndRemembersTheAnswer(t *testing.T) {
+	server := &renewCounter{answer: map[string]any{"renewed": false, "expires_at": "2027-02-01T00:00:00+00:00"}}
+	url := server.serve(t).URL
+	path := aTokenExpiringIn(t, url, 0)
+
+	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if server.count() != 1 || !renewal.Asked || renewal.Renewed {
+		t.Errorf("calls = %d, renewal = %+v; want one call answered *not yet*", server.count(), renewal)
+	}
+	creds, err := LoadCredentials(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creds.TokenExpiresAt.UTC().Format(time.RFC3339) != "2027-02-01T00:00:00Z" {
+		t.Errorf("the expiry the server gave was not remembered: %s", creds.TokenExpiresAt)
+	}
+
+	// Remembered, so the next check does not ask again.
+	if _, err := RenewTokenIfDue(context.Background(), renewOptions(path)); err != nil {
+		t.Fatal(err)
+	}
+	if server.count() != 1 {
+		t.Errorf("an expiry eight weeks out was asked about again (%d calls)", server.count())
+	}
+}
+
+// A fresh `login` hands this machine a new token, so the expiry remembered for the old one
+// must not survive it, and neither may the workspace an older daemon used to write.
+func TestLoggingInForgetsTheOldTokensExpiryAndWorkspace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "daemon.json")
+	old := `{"server":"https://s","token":"armd_old","machine_id":"m","workspace_id":"ws-old",` +
+		`"token_expires_at":"2027-01-01T00:00:00Z","poll_interval":"30s"}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveCredentials(path, Credentials{Server: "https://s", Token: "armd_new", MachineID: "m2"}); err != nil {
+		t.Fatal(err)
+	}
+	got := readConfigMap(t, path)
+	if _, kept := got["token_expires_at"]; kept {
+		t.Error("the new token inherited the old token's expiry")
+	}
+	if _, kept := got["workspace_id"]; kept {
+		t.Error("the config file still names a workspace; a machine no longer belongs to one")
+	}
+	if got["token"] != "armd_new" || got["machine_id"] != "m2" || got["server"] != "https://s" {
+		t.Error("the three fields were not written")
+	}
+	if got["poll_interval"] != "30s" {
+		t.Error("logging in wiped a setting the operator tuned")
 	}
 }

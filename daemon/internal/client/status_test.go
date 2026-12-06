@@ -42,10 +42,9 @@ func linkedConfig(t *testing.T) string {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "daemon.json")
 	if err := SaveCredentials(path, Credentials{
-		Server:      "https://armarius.example",
-		Token:       "armd_secret",
-		MachineID:   "m-1",
-		WorkspaceID: "ws-1",
+		Server:    "https://armarius.example",
+		Token:     "armd_secret",
+		MachineID: "m-1",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +87,8 @@ func TestARunningDaemonIsReportedAsRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !got.Linked || got.WorkspaceID != "ws-1" {
-		t.Errorf("the workspace this machine belongs to did not come through: %+v", got)
+	if !got.Linked || got.MachineID != "m-1" {
+		t.Errorf("the link this machine runs on did not come through: %+v", got)
 	}
 	if !got.DaemonRunning || got.DaemonPID != 4242 {
 		t.Errorf("a live process was reported as %+v", got)
@@ -281,12 +280,195 @@ func TestTheJSONAnswerCarriesTheSameFactsAsTheText(t *testing.T) {
 	if answered["linked"] != true || answered["daemon_running"] != true {
 		t.Errorf("the JSON disagrees with the text: %v", answered)
 	}
-	if answered["workspace_id"] != "ws-1" {
-		t.Errorf("workspace_id = %v", answered["workspace_id"])
+	// A machine serves every workspace its owner brought it into, so the answer no longer
+	// names one at the top (spec 004, data-model §2).
+	if _, named := answered["workspace_id"]; named {
+		t.Errorf("the answer still names one workspace for the whole machine: %v", answered["workspace_id"])
 	}
 	places, _ := answered["workplaces"].([]any)
 	if len(places) != 1 {
 		t.Fatalf("the workplaces did not survive the encoding: %v", answered["workplaces"])
+	}
+}
+
+// ── spec 004: the fields the desktop app and `status -json` read (T017) ─────────────────────
+
+// A state file written by a daemon from before spec 004 names one workspace at its root. It
+// must still read, and that field is simply not carried any more.
+func TestAStateFileFromAnOlderDaemonStillReads(t *testing.T) {
+	config := linkedConfig(t)
+	old := `{
+  "pid": 4242,
+  "started_at": "2026-08-25T11:00:00Z",
+  "server": "https://armarius.example",
+  "machine_id": "m-1",
+  "workspace_id": "ws-1",
+  "workplaces": [{"id": "wp-1", "cli_kind": "claude_code", "ready": true, "not_ready_reason": "", "machine_name": "box"}],
+  "last_beat_ok_at": "2026-08-25T11:59:55Z",
+  "last_beat_error": ""
+}`
+	if err := os.WriteFile(StatePath(config), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state, present, err := LoadState(StatePath(config))
+	if err != nil || !present {
+		t.Fatalf("an older daemon's state file did not read: present=%v err=%v", present, err)
+	}
+	if state.PID != 4242 || state.MachineID != "m-1" || len(state.Workplaces) != 1 {
+		t.Errorf("the older file read as %+v", state)
+	}
+
+	got, err := Report(context.Background(), aMachineWith(config, nil, map[int]bool{4242: true}))
+	if err != nil {
+		t.Fatalf("status failed on an older daemon's state file: %v", err)
+	}
+	if !got.Running || got.Relinked {
+		t.Errorf("an older daemon on the same link read as %+v", got)
+	}
+
+	// Written again by this build, the root workspace is gone.
+	save(t, config, state)
+	var written map[string]any
+	if err := json.Unmarshal(readFile(t, StatePath(config)), &written); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := written["workspace_id"]; kept {
+		t.Error("this build still writes a workspace at the root of state.json")
+	}
+}
+
+func TestTheNewStateFieldsSurviveTheRoundTripAndReachStatus(t *testing.T) {
+	config := linkedConfig(t)
+	expires := time.Date(2027, 2, 24, 0, 0, 0, 0, time.UTC)
+	save(t, config, RunState{
+		PID:             4242,
+		StartedAt:       time.Date(2026, 8, 25, 11, 0, 0, 0, time.UTC),
+		Version:         "0.3.0",
+		RunningRuns:     2,
+		SymlinkCapable:  true,
+		TokenExpiresAt:  &expires,
+		TokenRenewError: "renew answered 500",
+		TokenRejected:   true,
+		Workplaces: []RegisteredWorkplace{
+			{ID: "wp-1", WorkspaceID: "ws-a", CLIKind: "claude_code", Ready: true, MachineName: "box"},
+		},
+	})
+
+	var written map[string]any
+	if err := json.Unmarshal(readFile(t, StatePath(config)), &written); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"running_runs", "symlink_capable", "token_expires_at", "token_renew_error", "token_rejected"} {
+		if _, there := written[field]; !there {
+			t.Errorf("state.json has no %q", field)
+		}
+	}
+	places, _ := written["workplaces"].([]any)
+	if len(places) != 1 || places[0].(map[string]any)["workspace_id"] != "ws-a" {
+		t.Errorf("a workplace in state.json does not say which workspace it is in: %v", written["workplaces"])
+	}
+
+	got, err := Report(context.Background(), aMachineWith(config, nil, map[int]bool{4242: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encoded bytes.Buffer
+	if err := got.WriteJSON(&encoded); err != nil {
+		t.Fatal(err)
+	}
+	var answered map[string]any
+	if err := json.Unmarshal(encoded.Bytes(), &answered); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"running": true, "pid": float64(4242), "version": "0.3.0", "running_runs": float64(2),
+		"symlink_capable": true, "token_expires_at": "2027-02-24T00:00:00Z",
+		"token_renew_error": "renew answered 500", "token_rejected": true,
+		"server": "https://armarius.example", "machine_id": "m-1",
+	}
+	for field, value := range want {
+		if answered[field] != value {
+			t.Errorf("status -json %q = %v, want %v", field, answered[field], value)
+		}
+	}
+}
+
+// `-json` on a machine with no daemon is still an answer, and `running` is in it as false
+// rather than missing — the app tells *stopped* from *unknown* by it.
+func TestStatusOfAMachineWithNoDaemonSaysRunningFalse(t *testing.T) {
+	config := linkedConfig(t)
+	got, err := Report(context.Background(), aMachineWith(config, nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encoded bytes.Buffer
+	if err := got.WriteJSON(&encoded); err != nil {
+		t.Fatal(err)
+	}
+	var answered map[string]any
+	if err := json.Unmarshal(encoded.Bytes(), &answered); err != nil {
+		t.Fatal(err)
+	}
+	if running, there := answered["running"]; !there || running != false {
+		t.Errorf("running = %v (present %v), want false", running, there)
+	}
+}
+
+// The expiry outlives the daemon: it is in the config file, so a machine whose daemon is not
+// running still says when its token runs out.
+func TestTheTokenExpiryIsKnownWithoutARunningDaemon(t *testing.T) {
+	config := linkedConfig(t)
+	raw := readConfigMap(t, config)
+	raw["token_expires_at"] = "2027-02-24T00:00:00Z"
+	encoded, _ := json.Marshal(raw)
+	if err := os.WriteFile(config, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Report(context.Background(), aMachineWith(config, nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TokenExpiresAt == nil || got.TokenExpiresAt.Format(time.RFC3339) != "2027-02-24T00:00:00Z" {
+		t.Errorf("token_expires_at = %v", got.TokenExpiresAt)
+	}
+}
+
+// A machine is no longer in one workspace, so the text stops saying which one and lists the
+// workplaces under the workspace each is in.
+func TestTheTextGroupsWorkplacesByWorkspace(t *testing.T) {
+	config := linkedConfig(t)
+	save(t, config, RunState{
+		PID: 4242, StartedAt: time.Now(), Server: "https://armarius.example", MachineID: "m-1",
+		Workplaces: []RegisteredWorkplace{
+			{ID: "wp-1", WorkspaceID: "ws-a", CLIKind: "claude_code", Ready: true, MachineName: "box"},
+			{ID: "wp-2", WorkspaceID: "ws-b", CLIKind: "claude_code", Ready: true, MachineName: "box"},
+			{ID: "wp-3", WorkspaceID: "ws-a", CLIKind: "kimi", Ready: false, NotReadyReason: "cli_signed_out", MachineName: "box"},
+		},
+	})
+	got, err := Report(context.Background(), aMachineWith(config, nil, map[int]bool{4242: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text bytes.Buffer
+	got.WriteText(&text, time.Now())
+	said := text.String()
+
+	if strings.Contains(said, "Workspace:") {
+		t.Errorf("the text still names one workspace for the whole machine:\n%s", said)
+	}
+	a, b := strings.Index(said, "ws-a"), strings.Index(said, "ws-b")
+	kimi := strings.Index(said, "kimi")
+	if a < 0 || b < 0 || kimi < 0 {
+		t.Fatalf("a workspace or a workplace is missing:\n%s", said)
+	}
+	// kimi is in ws-a, so it is listed under ws-a, before ws-b's heading.
+	if kimi < a || kimi > b {
+		t.Errorf("the workplaces are not listed under their workspace:\n%s", said)
+	}
+	if strings.Count(said, "ws-a") != 1 {
+		t.Errorf("ws-a is named more than once; each workspace is one heading:\n%s", said)
 	}
 }
 
