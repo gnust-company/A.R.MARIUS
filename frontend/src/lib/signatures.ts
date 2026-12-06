@@ -22,3 +22,19 @@ export function standing<T extends Signed>(signatures: readonly T[]): T[] {
 export function leaderHasSigned(signatures: readonly Signed[]): boolean {
   return standing(signatures).some((one) => one.signer_kind === 'leader' && one.result === 'approve')
 }
+
+/**
+ * Whose signature this is, as a person (FR-051), or `null` when it is to be read by its role.
+ *
+ * Only a person's own signature names somebody: anyone the letter went to may give it, so the
+ * role alone does not say who did. A Leader's is the Leader's. An automatic one keeps its role
+ * too — the server stamps it with whoever owns the auto-approval switch, and they did not sign
+ * this task. `null` as well until the people list is there to look the id up in.
+ */
+export function signedByPerson(
+  signature: { signer_kind: string; signer_user_id?: string | null; is_auto?: boolean | null },
+  peopleLoaded: boolean,
+): string | null {
+  if (signature.signer_kind !== 'patron' || signature.is_auto || !peopleLoaded) return null
+  return signature.signer_user_id || null
+}

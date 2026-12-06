@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { leaderHasSigned, standing } from './signatures'
+import { leaderHasSigned, standing, signedByPerson } from './signatures'
 
 const sig = (signer_kind: string, result: string, superseded = false) => ({ signer_kind, result, superseded })
 
@@ -40,5 +40,25 @@ describe('standing', () => {
   it('keeps the order and drops only what was retired', () => {
     const history = [sig('leader', 'approve', true), sig('patron', 'reject', true), sig('leader', 'approve')]
     expect(standing(history)).toEqual([sig('leader', 'approve')])
+  })
+})
+
+describe('whose signature it is', () => {
+  const person = { signer_kind: 'patron', signer_user_id: 'b', is_auto: false }
+
+  it('names the person who signed', () => {
+    expect(signedByPerson(person, true)).toBe('b')
+  })
+
+  it('keeps the role on an automatic signature, though it carries the switch owner id', () => {
+    expect(signedByPerson({ ...person, is_auto: true }, true)).toBeNull()
+  })
+
+  it('keeps the role on the Leader signature', () => {
+    expect(signedByPerson({ signer_kind: 'leader', signer_user_id: null, is_auto: false }, true)).toBeNull()
+  })
+
+  it('names nobody until the people list is there', () => {
+    expect(signedByPerson(person, false)).toBeNull()
   })
 })

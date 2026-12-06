@@ -107,7 +107,7 @@ export default function ProjectPlan() {
 
   // Names for who decided what (FR-051): anyone the letter went to may decide, so the state
   // alone does not say who did.
-  const [members, setMembers] = useState<MemberDTO[]>([]);
+  const [members, setMembers] = useState<MemberDTO[] | null>(null);
   useEffect(() => {
     if (!workspaceId) return;
     let alive = true;
@@ -118,9 +118,10 @@ export default function ProjectPlan() {
       alive = false;
     };
   }, [workspaceId]);
-  const people = useMemo(() => peopleIndex(members), [members]);
+  const people = useMemo(() => peopleIndex(members ?? []), [members]);
+  // Nothing until the list arrives: before it, every id would read as somebody who left.
   const who = (userId: string | null | undefined) =>
-    userId ? whoDid(people, userId, me, { you: t('inbox.you'), departed: t('people.departed') }) : undefined;
+    userId && members ? whoDid(people, userId, me, { you: t('inbox.you'), departed: t('people.departed') }) : undefined;
 
   const [context, setContext] = useState<ProjectContextViewDTO | null>(null);
   const [plan, setPlan] = useState<PlanDTO | null>(null);
@@ -252,7 +253,7 @@ export default function ProjectPlan() {
               <h2 className="mt-2 mb-5 font-display text-[28px] font-normal leading-tight tracking-[-0.02em] text-ink-strong">
                 {t('projectPlan.planHeading')}
               </h2>
-              {plan.decided_by_user_id && (plan.status === 'approved' || plan.status === 'changes_requested') && (
+              {plan.decided_by_user_id && members && (plan.status === 'approved' || plan.status === 'changes_requested') && (
                 <p className="-mt-3 mb-5 font-body text-[13px] text-ink-muted">
                   {t(plan.status === 'approved' ? 'projectPlan.approvedBy' : 'projectPlan.changesRequestedBy', {
                     name: who(plan.decided_by_user_id),
