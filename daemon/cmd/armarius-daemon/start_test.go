@@ -528,6 +528,12 @@ func TestARunningDaemonRecordsTheLinkItRunsOn(t *testing.T) {
 // ends. PATH holds nothing but a stub CLI, so no real agent CLI is asked anything.
 func aDaemonAgainst(t *testing.T, fake *fakeServer) (config string) {
 	t.Helper()
+	return aDaemonWithConfig(t, fake, nil)
+}
+
+// aDaemonWithConfig is aDaemonAgainst with extra fields written into the config file first.
+func aDaemonWithConfig(t *testing.T, fake *fakeServer, extra map[string]any) (config string) {
+	t.Helper()
 	aStubCLI(t, time.Second)
 	if fake.grant == nil {
 		fake.handedOut = true
@@ -540,6 +546,23 @@ func aDaemonAgainst(t *testing.T, fake *fakeServer) (config string) {
 	}
 
 	config = aLinkedMachine(t, server.URL)
+	if extra != nil {
+		raw, err := os.ReadFile(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields := map[string]any{}
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range extra {
+			fields[key] = value
+		}
+		raw, _ = json.Marshal(fields)
+		if err := os.WriteFile(config, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -549,6 +572,26 @@ func aDaemonAgainst(t *testing.T, fake *fakeServer) (config string) {
 	t.Cleanup(func() { stop(); <-done })
 	waitFor(t, "the daemon to write its state file", func() bool { return exists(client.StatePath(config)) })
 	return config
+}
+
+// The server decides when to renew (FR-014d of spec 002), so `start` asks even when this
+// machine's own record says the token has months left — that record may be stale, and an
+// expiry moved on the server is picked up this way (quickstart D16).
+func TestStartAsksForARenewalEvenWhenTheCachedExpiryIsFarAway(t *testing.T) {
+	fake := &fakeServer{renewedTo: "2026-12-16T00:00:00+00:00"}
+	config := aDaemonWithConfig(t, fake, map[string]any{
+		"token_expires_at": time.Now().Add(80 * 24 * time.Hour).UTC().Format(time.RFC3339),
+	})
+
+	waitFor(t, "start to ask the server for a renewal", func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return fake.renewals == 1
+	})
+	waitFor(t, "state.json to carry the server's expiry rather than the cached one", func() bool {
+		state := stateNow(t, config)
+		return state.TokenExpiresAt != nil && state.TokenExpiresAt.UTC().Format(time.RFC3339) == "2026-12-16T00:00:00Z"
+	})
 }
 
 func stateNow(t *testing.T, config string) client.RunState {

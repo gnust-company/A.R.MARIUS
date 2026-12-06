@@ -629,7 +629,29 @@ func aTokenExpiringIn(t *testing.T, server string, left time.Duration) string {
 }
 
 func renewOptions(path string) RenewOptions {
-	return RenewOptions{ConfigPath: path, Now: func() time.Time { return renewNow }}
+	return RenewOptions{ConfigPath: path}
+}
+
+// withoutExpiry is the config file with the one field a renewal may change taken out.
+func withoutExpiry(t *testing.T, path string) map[string]any {
+	t.Helper()
+	got := readConfigMap(t, path)
+	delete(got, "token_expires_at")
+	return got
+}
+
+// onlyDaemonJSON fails if anything but the config file is left in its directory: written
+// beside and renamed over, nothing half-written may be left lying about.
+func onlyDaemonJSON(t *testing.T, path string) {
+	t.Helper()
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	if len(entries) != 1 {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Errorf("the directory holds %v, want only daemon.json", names)
+	}
 }
 
 func readConfigMap(t *testing.T, path string) map[string]any {
@@ -645,37 +667,80 @@ func readConfigMap(t *testing.T, path string) map[string]any {
 	return got
 }
 
-func TestATokenWithTwentyDaysLeftIsNotRenewed(t *testing.T) {
-	server := &renewCounter{answer: map[string]any{"renewed": true, "expires_at": "2027-03-06T12:00:00+00:00"}}
+// The server decides (FR-014d of spec 002). Twenty days out it answers *not yet*, and the only
+// thing that changes on this machine is the expiry it records — here a different one from the
+// one cached, which is what an expiry moved on the server looks like (quickstart D16).
+func TestNotYetChangesNothingButTheRecordedExpiry(t *testing.T) {
+	serverSays := renewNow.Add(20 * 24 * time.Hour)
+	server := &renewCounter{answer: map[string]any{
+		"renewed": false, "expires_at": serverSays.Format("2006-01-02T15:04:05.000000-07:00"),
+	}}
 	url := server.serve(t).URL
-	path := aTokenExpiringIn(t, url, 20*24*time.Hour)
-	before, _ := os.ReadFile(path)
+	path := aTokenExpiringIn(t, url, 60*24*time.Hour) // what this machine last heard
+	before := withoutExpiry(t, path)
 
-	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	renewal, err := AskToRenewToken(context.Background(), renewOptions(path))
 	if err != nil {
-		t.Fatalf("a token with twenty days left failed to not renew: %v", err)
+		t.Fatalf("*not yet* was reported as a failure: %v", err)
 	}
-	if server.count() != 0 {
-		t.Errorf("the server was asked %d time(s) about a token with twenty days left", server.count())
+	if server.count() != 1 {
+		t.Errorf("the server was asked %d time(s), want once", server.count())
 	}
-	if renewal.Asked || renewal.Renewed {
-		t.Errorf("renewal = %+v, want nothing asked", renewal)
+	if renewal.Renewed || !renewal.ExpiresAt.Equal(serverSays) {
+		t.Errorf("renewal = %+v, want *not yet* with the server's expiry %s", renewal, serverSays)
 	}
-	if !renewal.ExpiresAt.Equal(renewNow.Add(20 * 24 * time.Hour)) {
-		t.Errorf("the known expiry did not come back: %s", renewal.ExpiresAt)
+	creds, err := LoadCredentials(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
-		t.Error("nothing was renewed and the config file was rewritten anyway")
+	if !creds.TokenExpiresAt.Equal(serverSays) {
+		t.Errorf("the file says the token expires %s, want the server's %s", creds.TokenExpiresAt, serverSays)
+	}
+	after := withoutExpiry(t, path)
+	if len(after) != len(before) {
+		t.Fatalf("the config file's fields changed: %d before, %d after", len(before), len(after))
+	}
+	for key, value := range before {
+		if after[key] != value {
+			t.Errorf("%q changed under a *not yet*", key)
+		}
+	}
+	onlyDaemonJSON(t, path)
+
+	// Told the same expiry again, the file is not even rewritten.
+	written, _ := os.ReadFile(path)
+	if _, err := AskToRenewToken(context.Background(), renewOptions(path)); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := os.ReadFile(path); !bytes.Equal(written, again) {
+		t.Error("an answer that changed nothing rewrote the config file")
 	}
 }
 
-func TestATokenWithTenDaysLeftIsRenewedAndTheFileCarriesTheRenewedToken(t *testing.T) {
+// The cached expiry is never a reason not to ask: the server may have moved it. Asked at once
+// even with two months left by this machine's account.
+func TestTheServerIsAskedEvenWhenTheCachedExpiryIsFarAway(t *testing.T) {
+	server := &renewCounter{answer: map[string]any{"renewed": false, "expires_at": "2027-02-01T00:00:00+00:00"}}
+	url := server.serve(t).URL
+	path := aTokenExpiringIn(t, url, 60*24*time.Hour)
+
+	for range 2 {
+		if _, err := AskToRenewToken(context.Background(), renewOptions(path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if server.count() != 2 {
+		t.Errorf("the server was asked %d time(s) in two asks; this machine must not decide for it", server.count())
+	}
+}
+
+func TestARenewedTokenIsRecordedAtomically(t *testing.T) {
 	renewedTo := "2027-03-06T12:00:00.123456+00:00"
 	server := &renewCounter{answer: map[string]any{"renewed": true, "expires_at": renewedTo}}
 	url := server.serve(t).URL
 	path := aTokenExpiringIn(t, url, 10*24*time.Hour)
 
-	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	renewal, err := AskToRenewToken(context.Background(), renewOptions(path))
 	if err != nil {
 		t.Fatalf("renewing failed: %v", err)
 	}
@@ -686,7 +751,7 @@ func TestATokenWithTenDaysLeftIsRenewedAndTheFileCarriesTheRenewedToken(t *testi
 		t.Errorf("the renewal did not carry the machine token")
 	}
 	want, _ := time.Parse(time.RFC3339Nano, renewedTo)
-	if !renewal.Asked || !renewal.Renewed || !renewal.ExpiresAt.Equal(want) {
+	if !renewal.Renewed || !renewal.ExpiresAt.Equal(want) {
 		t.Errorf("renewal = %+v, want renewed to %s", renewal, want)
 	}
 
@@ -709,15 +774,7 @@ func TestATokenWithTenDaysLeftIsRenewedAndTheFileCarriesTheRenewedToken(t *testi
 			t.Errorf("the renewed file is at mode %o, want 600", info.Mode().Perm())
 		}
 	}
-	// Written beside and renamed over: nothing half-written is left lying in the directory.
-	entries, _ := os.ReadDir(filepath.Dir(path))
-	if len(entries) != 1 {
-		names := make([]string, 0, len(entries))
-		for _, e := range entries {
-			names = append(names, e.Name())
-		}
-		t.Errorf("the directory holds %v, want only daemon.json", names)
-	}
+	onlyDaemonJSON(t, path)
 }
 
 func TestAFailedRenewalKeepsTheOldTokenAndTheStateSaysWhy(t *testing.T) {
@@ -726,7 +783,7 @@ func TestAFailedRenewalKeepsTheOldTokenAndTheStateSaysWhy(t *testing.T) {
 	path := aTokenExpiringIn(t, url, 10*24*time.Hour)
 	before, _ := os.ReadFile(path)
 
-	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	renewal, err := AskToRenewToken(context.Background(), renewOptions(path))
 	if err == nil {
 		t.Fatal("a server error was reported as a renewal")
 	}
@@ -747,7 +804,7 @@ func TestAFailedRenewalKeepsTheOldTokenAndTheStateSaysWhy(t *testing.T) {
 	}
 
 	// And the next good renewal clears the error.
-	state.RecordRenewal(Renewal{Asked: true, Renewed: true, ExpiresAt: renewNow.Add(90 * 24 * time.Hour)}, nil)
+	state.RecordRenewal(Renewal{Renewed: true, ExpiresAt: renewNow.Add(90 * 24 * time.Hour)}, nil)
 	if state.TokenRenewError != "" {
 		t.Errorf("a renewal that worked left the old error behind: %q", state.TokenRenewError)
 	}
@@ -758,9 +815,13 @@ func TestARenewalTheServerRefusesMarksTheTokenRejected(t *testing.T) {
 	url := server.serve(t).URL
 	path := aTokenExpiringIn(t, url, 10*24*time.Hour)
 
-	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	before, _ := os.ReadFile(path)
+	renewal, err := AskToRenewToken(context.Background(), renewOptions(path))
 	if !errors.Is(err, ErrTokenRejected) {
 		t.Fatalf("a 401 on renewal came back as %v, want ErrTokenRejected", err)
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Error("a refused renewal touched the config file")
 	}
 	state := RunState{}
 	state.RecordRenewal(renewal, err)
@@ -769,18 +830,18 @@ func TestARenewalTheServerRefusesMarksTheTokenRejected(t *testing.T) {
 	}
 }
 
-// `login` writes no expiry: it does not know one. Not knowing is a reason to ask, and the
-// server's answer — renewed or not — is how this machine learns it.
-func TestATokenWhoseExpiryIsUnknownAsksTheServerAndRemembersTheAnswer(t *testing.T) {
+// `login` writes no expiry: it does not know one. The server's answer is how this machine
+// learns it.
+func TestATokenWhoseExpiryIsUnknownLearnsItFromTheServer(t *testing.T) {
 	server := &renewCounter{answer: map[string]any{"renewed": false, "expires_at": "2027-02-01T00:00:00+00:00"}}
 	url := server.serve(t).URL
 	path := aTokenExpiringIn(t, url, 0)
 
-	renewal, err := RenewTokenIfDue(context.Background(), renewOptions(path))
+	renewal, err := AskToRenewToken(context.Background(), renewOptions(path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if server.count() != 1 || !renewal.Asked || renewal.Renewed {
+	if server.count() != 1 || renewal.Renewed {
 		t.Errorf("calls = %d, renewal = %+v; want one call answered *not yet*", server.count(), renewal)
 	}
 	creds, err := LoadCredentials(path)
@@ -789,14 +850,6 @@ func TestATokenWhoseExpiryIsUnknownAsksTheServerAndRemembersTheAnswer(t *testing
 	}
 	if creds.TokenExpiresAt.UTC().Format(time.RFC3339) != "2027-02-01T00:00:00Z" {
 		t.Errorf("the expiry the server gave was not remembered: %s", creds.TokenExpiresAt)
-	}
-
-	// Remembered, so the next check does not ask again.
-	if _, err := RenewTokenIfDue(context.Background(), renewOptions(path)); err != nil {
-		t.Fatal(err)
-	}
-	if server.count() != 1 {
-		t.Errorf("an expiry eight weeks out was asked about again (%d calls)", server.count())
 	}
 }
 
