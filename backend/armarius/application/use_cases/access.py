@@ -30,7 +30,7 @@ from armarius.domain.entities.inbox_item import InboxItem, InboxItemKind
 from armarius.domain.entities.marius import Marius, may_run
 from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.entities.workspace import Project
-from armarius.shared.errors import Forbidden
+from armarius.shared.errors import Forbidden, NotFound
 from armarius.shared.logging import get_logger
 
 logger = get_logger(__name__)
@@ -199,11 +199,21 @@ async def require_runnable(
     """Refuse a person's attempt to run an agent that is not open to them (FR-021, FR-023).
 
     The refusal says *not runnable*, not *not found*: the agent is in their workspace and on
-    their screen, so its existence is no secret (contracts/server-api.md).
+    their screen, so its existence is no secret (contracts/server-api.md). An agent of a
+    workspace they are not in is *not found*.
     """
     agent = await uow.mariuses.get(marius_id)
     if agent is None:
         return  # the caller's own "not found" comes next
+    # An agent of a workspace the person is not in does not exist for them (Constitution I,
+    # FR-002): *not found*, never a refusal that names it.
+    who = _as_uuid(user_id)
+    if (
+        who is None
+        or agent.workspace_id is None
+        or await uow.memberships.get(agent.workspace_id, who) is None
+    ):
+        raise NotFound("agent_not_found")
     if not await can_run(uow, user_id, agent):
         raise Forbidden("agent_not_runnable", agent=agent.name)
 
