@@ -1,8 +1,8 @@
 """Chỉ ai được chạy agent mới gọi được nó, ở mọi đường *chạy* (đặc tả 005 FR-021, FR-023, R6; T034).
 
 Agent X là của B và *chỉ mình tôi*. A là owner của workspace — vai cao nhất — mà vẫn không
-chạy được X (FR-022). A thử đủ năm đường: tạo đầu việc giao cho X, giao lại cho X, xếp X vào
-dự án, xếp X làm Trưởng dự án, nhắc `@X` trong bình luận, chat với X. Đường nào cũng phải trả
+chạy được X (FR-022). A thử đủ các đường: tạo đầu việc giao cho X, giao lại cho X, xếp X vào
+dự án, xếp X làm Trưởng dự án, nhắc `@X` trong bình luận, đánh thức X trên một đầu việc, chat với X. Đường nào cũng phải trả
 403 `agent_not_runnable` và không lệnh đánh thức nào được đặt cho X. B mở X cho cả workspace
 thì A làm được.
 """
@@ -71,6 +71,10 @@ async def _every_door(c: AsyncClient, ws: UUID, headers: dict, x: dict) -> dict[
     )
     out["mention"] = await c.post(
         f"/v1/tasks/{task}/comments", headers=headers, json={"body": f"@{x['name']} xem giúp"}
+    )
+    # The task page's *wake* button runs the agent it names just as surely as assigning it.
+    out["wake"] = await c.post(
+        f"/v1/tasks/{task}/wake", headers=headers, json={"marius_id": x_id}
     )
     out["chat"] = await c.post(
         f"/v1/workspaces/{ws}/mariuses/{x_id}/chat/messages",
