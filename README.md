@@ -262,14 +262,22 @@ See [backend/README.md](./backend/README.md) for the backend's own layout and te
 
 [`desktop/`](./desktop/) is the Electron app for Linux and Windows: a window onto your own
 Armarius server plus a bundled daemon for the machine it runs on
-([spec 004](./specs/004-ung-dung-desktop/)). It is only a skeleton so far.
+([spec 004](./specs/004-ung-dung-desktop/)). On Linux it asks for the server address, shows
+the web UI from that server, and links this machine by itself when you sign in — no terminal.
+Keeping the daemon alive across reboots, updates and Windows come next.
 
 ```bash
 cd desktop && npm ci
-npm run build     # out/main/index.js + out/preload/bridge.js
-npx electron .    # opens the (still empty) window
 npm test && npm run lint
+npm run package -- --linux --x64   # dist/: AppImage, deb, and rpm when rpmbuild is installed
 ```
+
+- The app keeps everything under its own data directory (`~/.config/Armarius`); its daemon
+  lives in `daemon/` there and never touches a daemon you installed by hand in `~/.armarius`.
+  `ARMARIUS_DESKTOP_HOME=/some/dir` points the app at another directory, for trying it out.
+- An AppImage needs `libfuse2` (`sudo apt install libfuse2t64` on Ubuntu 24.04). Without it,
+  run it with `APPIMAGE_EXTRACT_AND_RUN=1`.
+- `tests/e2e/` drives the packaged app against a running stack; see its README.
 
 ---
 

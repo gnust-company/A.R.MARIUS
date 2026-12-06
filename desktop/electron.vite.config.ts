@@ -1,9 +1,9 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 
-// Only `main` and `preload`: the window shows the web UI served by the user's Armarius server,
-// and the app's own local pages are plain HTML + TS, so there is no renderer bundle here.
-// Each process is bundled into exactly one file (no chunk splitting).
+// `main` and `preload` are bundled into exactly one file each (no chunk splitting). The window
+// shows the web UI served by the user's Armarius server; the only renderer code here is the
+// app's own local pages (research R10): plain HTML + TS, no framework.
 export default defineConfig({
   main: {
     build: {
@@ -30,6 +30,21 @@ export default defineConfig({
           format: 'cjs',
           entryFileNames: '[name].js',
           codeSplitting: false,
+        },
+      },
+    },
+  },
+  renderer: {
+    root: resolve(__dirname, 'src/pages'),
+    base: './',
+    build: {
+      outDir: resolve(__dirname, 'out/pages'),
+      emptyOutDir: true,
+      rolldownOptions: {
+        input: {
+          setup: resolve(__dirname, 'src/pages/setup.html'),
+          unreachable: resolve(__dirname, 'src/pages/unreachable.html'),
+          settings: resolve(__dirname, 'src/pages/settings.html'),
         },
       },
     },
