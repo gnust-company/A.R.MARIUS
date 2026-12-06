@@ -125,29 +125,39 @@ duy nhất đứng giữa trang ấy và máy người dùng là preload. Preloa
 
 ---
 
-## R5 — Máy phục vụ mọi workspace: hình dạng dữ liệu
+## R5 — Máy phục vụ nhiều workspace: hình dạng dữ liệu
 
 **Phát hiện làm đổi khung bài toán**: Armarius **chưa có khái niệm thành viên workspace**. Bảng `workspaces` chỉ
 có một cột `owner_user_id`, và mọi cửa cho người đều kiểm `owner_user_id == user.id`. Vậy hôm nay *mọi workspace
 người dùng là thành viên* nghĩa là *mọi workspace người ấy sở hữu*.
 
+> **Cập nhật 2026-12-06, sau đặc tả 005.** Giờ Armarius đã có thành viên, ba vai, lời mời, và luật Chủ workspace đặt
+> được agent lên máy của thành viên (FR-025 của 005). *Mọi workspace người ấy là thành viên* thôi trùng với *mọi
+> workspace người ấy sở hữu*, và nếu máy tự vào mọi workspace thành viên thì nhận một lời mời là mở máy cho người
+> khác chạy agent. Người chủ chốt: máy tự vào workspace người ấy là **Chủ workspace** (lúc nối máy, lúc tạo
+> workspace); workspace khác thì chủ máy tự thêm (FR-006, FR-006b). Chủ workspace chỉ gỡ máy của người khác khỏi
+> workspace của mình; gỡ hẳn và trần lượt chạy là của chủ máy (FR-006f). Các gạch đầu dòng dưới đây đã sửa theo.
+
 **Quyết định**:
 - Thêm bảng nối **`machine_workspaces`** (máy × workspace), bỏ cột `machines.workspace_id`. Chi tiết ở
   [data-model.md](data-model.md).
-- Nối máy tạo một dòng cho **mọi workspace người nối đang sở hữu**. Người ấy tạo thêm workspace thì server thêm
-  dòng cho mọi máy của họ (FR-006b).
+- Nối máy tạo một dòng cho **mọi workspace người nối đang là Chủ workspace**. Người ấy tạo thêm workspace thì server
+  thêm dòng cho mọi máy của họ (FR-006). Workspace khác: chủ máy tự thêm bằng một nút (FR-006b).
 - `workplaces` đổi ràng buộc duy nhất từ `(machine_id, cli_kind)` thành `(machine_id, workspace_id, cli_kind)`.
   Daemon vẫn gửi **một** danh sách agent CLI. Server tự **tỏa** danh sách ấy ra từng workspace máy đang phục vụ,
   và trả về mọi chỗ làm kèm `workspace_id`. Bảng runnable của daemon đã khoá theo id chỗ làm
   (`daemon/cmd/armarius-daemon/main.go`), nên nhiều chỗ làm cùng một `cli_kind` đã trỏ về cùng một binary mà
   không cần sửa.
-- **FR-006c** (chủ máy, và từ đặc tả 005 cả owner của workspace, đặt được agent): hôm nay đúng *một cách tình cờ*, vì chủ máy luôn là chủ workspace.
-  Thêm phép kiểm ở tầng chỗ đặt (`placements`): chỗ làm phải thuộc một máy của chính người gọi. Phép kiểm này rẻ,
-  và nó sẽ không lặng lẽ sai vào ngày Armarius có thành viên.
+- **FR-006c** (chủ máy và Chủ workspace đặt được agent): đặc tả 005 đã dựng phép kiểm này ở tầng chỗ đặt
+  (`placements`), theo workspace của chỗ làm. Một máy phục vụ nhiều workspace thì mỗi chỗ làm vẫn thuộc đúng một
+  workspace, nên phép kiểm đúng sẵn; 004 chỉ thêm bài kiểm với hai workspace.
 - **FR-006d** (không rò giữa workspace): phía server làm được và kiểm được bằng test. Danh sách máy của workspace
   B chỉ đọc qua `machine_workspaces` của B. Lượt chạy, token lượt chạy và sự kiện vẫn khoá theo
   `claim.workspace_id` như hôm nay. **Phía đĩa thì không phải ranh giới**: agent chạy dưới tài khoản hệ điều hành
-  của chủ máy, và mọi workspace máy phục vụ đều của chính người ấy. Thư mục lượt chạy đã là UUID không trùng.
+  của chủ máy. Thư mục lượt chạy đã là UUID không trùng, nhưng đó không phải hàng rào. Từ đặc tả 005, một agent do
+  Chủ workspace của **người khác** đặt lên máy này đọc được mọi thứ tài khoản hệ điều hành của chủ máy đọc được, kể
+  cả thư mục lượt chạy của workspace khác. Đây là lý do máy chỉ vào workspace của người khác khi chủ máy tự bấm, và
+  màn thêm máy phải nói điều ấy (FR-006b).
   *Ghi lại để không ai tưởng đây là một ranh giới bảo mật giữa những người khác nhau.*
 
 **Đã bỏ**:

@@ -52,7 +52,22 @@ này nói rõ lệch và vì sao.**
   nền sau khi cửa sổ đã đóng, agent vẫn làm việc; trong cài đặt có tuỳ chọn dừng daemon khi thoát (FR-012).
 - Q: Người dùng có nhiều workspace thì máy của app thuộc workspace nào? → A: **Mọi workspace, y Multica.** Một máy
   phục vụ mọi workspace người dùng được nối, mỗi workspace thấy runtime riêng của nó. Luật này áp cho **mọi** daemon,
-  không riêng daemon trong app, nên nó thay FR-001 của đặc tả 002 (FR-006 tới FR-006e).
+  không riêng daemon trong app, nên nó thay FR-001 của đặc tả 002 (FR-006 tới FR-006e). *Thu hẹp ngày 2026-12-06,
+  xem phiên dưới.*
+
+### Session 2026-12-06 (sau `/speckit-analyze`, khi đặc tả 005 đã xong)
+
+- Q: Câu trả lời *mọi workspace* được chốt khi mỗi workspace còn một chủ. Từ đặc tả 005, người dùng **được mời** vào
+  workspace của người khác, và Chủ workspace ở đó đặt được agent lên máy của thành viên (FR-025 của 005). Giữ *mọi
+  workspace* thì nhận một lời mời là máy tự mở cho người khác chạy agent bằng máy và tài khoản agent CLI của mình,
+  mà chưa ai hỏi. Máy tự vào những workspace nào? → A: **Chỉ những workspace người ấy là Chủ workspace.** Workspace
+  khác (vai *Người quản lý* hay *Thành viên*) thì chủ máy tự thêm máy vào bằng một nút trên màn Máy, không phải nối
+  lại máy (FR-006, FR-006b). Đây là chỗ lệch Multica thứ ba: Multica không có luật Chủ workspace đặt agent lên máy
+  người khác. *Người chủ duyệt đề xuất 2026-12-06.*
+- Q: Một máy phục vụ nhiều workspace thì Chủ workspace của **một** workspace được làm gì với máy của người khác?
+  (FR-028 của 005 cho Chủ workspace gỡ máy và chỉnh trần lượt chạy của mọi máy, nhưng trần ấy tính chung cho cả máy.)
+  → A: Chủ workspace chỉ **gỡ máy khỏi workspace của mình**. Gỡ hẳn máy và chỉnh trần lượt chạy là của riêng chủ máy
+  (FR-006f).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -79,12 +94,16 @@ việc cho một agent đặt trên máy ấy và thấy lượt chạy xong.
    CLI người dùng đã cài và chạy được trong terminal đều hiện trên màn Máy.
 4. **Given** máy đã trực tuyến, **When** người dùng giao một đầu việc cho agent chạy trên máy này, **Then**
    lượt chạy diễn ra y như với daemon cài bằng tay.
-5. **Given** người dùng là thành viên của hai workspace, **When** máy đã nối, **Then** màn Máy của **cả hai**
+5. **Given** người dùng là Chủ workspace của hai workspace, **When** máy đã nối, **Then** màn Máy của **cả hai**
    workspace đều hiện máy này với runtime riêng của từng workspace, và không màn nào cho biết máy còn phục vụ
    workspace kia.
 6. **Given** một tài khoản **mới đăng ký ngay trong app**, **When** họ tới bước nối máy của onboarding (đặc tả
    003), **Then** bước ấy hiện tiến độ app đang tự nối chính máy này, không hiện lệnh terminal nào, và tự đi
    tiếp khi máy đã chạy (FR-005a).
+7. **Given** người dùng còn là *Thành viên* của một workspace thứ ba (được mời vào), **When** máy đã nối, **Then** máy
+   **không** tự có mặt ở workspace ấy; màn Máy của workspace ấy cho người dùng một nút thêm máy của mình vào, nói rõ
+   rằng Chủ workspace ở đó sẽ đặt được agent lên máy này, và bấm xong thì máy có runtime ở đó mà không phải nối lại
+   (FR-006, FR-006b).
 
 ---
 
@@ -185,8 +204,12 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
   không đưa người dùng vào một giao diện trắng.
 - **Server đổi địa chỉ**: người dùng đổi được địa chỉ trong app mà không phải gỡ cài đặt.
 - **Đổi tài khoản trong app**: máy đang nối theo tài khoản cũ thì sao — xem FR-007.
-- **Người dùng có nhiều workspace**: máy phục vụ tất cả; vào hay rời một workspace thì runtime của máy ở đó hiện ra
-  hay thôi nhận việc mà không phải nối lại máy (FR-006b).
+- **Người dùng có nhiều workspace**: máy tự phục vụ những workspace người ấy là Chủ workspace; workspace khác thì
+  chủ máy tự thêm máy vào bằng một nút. Thêm vào hay rời, bị gỡ khỏi một workspace thì runtime của máy ở đó hiện ra
+  hay thôi nhận việc mà không phải nối lại máy, và máy vẫn sống ở các workspace còn lại (FR-006b).
+- **Được nâng lên Chủ workspace sau khi máy đã nối**: máy **không** tự vào workspace ấy. Máy chỉ tự vào workspace
+  vào đúng hai lúc: lúc nối máy, và lúc người ấy tạo workspace mới (FR-006). Lúc khác, máy vào workspace chỉ khi chủ
+  máy bấm thêm vào.
 - **Phiên bản app và server lệch nhau** (server nâng cấp trước app, hoặc ngược lại): giao diện trong app không
   được lệch với API của server — xem FR-003.
 - **Máy chưa cài agent CLI nào**: app vẫn nối máy, và màn Máy nói ra việc phải làm, như FR-008h của đặc tả 002.
@@ -229,27 +252,40 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
 
 - **FR-006**: Đăng nhập xong, app PHẢI tự nối máy này mà không cần người dùng chạy lệnh hay bấm đồng ý trên một
   trang phê duyệt (lệch FR-001b của đặc tả 002 có chủ ý, xem Bối cảnh). Máy được nối **cho người dùng**, không cho
-  một workspace: nó phục vụ **mọi workspace** người ấy là thành viên. *Chốt 2026-11-26, người chủ, theo Multica.*
-  Hôm nay Armarius chưa có thành viên workspace: mỗi workspace có đúng một chủ, nên *là thành viên* nghĩa là *sở
-  hữu*. Luật viết theo *thành viên* để còn đúng vào ngày có thành viên.
+  một workspace. Lúc nối, máy **tự** phục vụ mọi workspace người ấy đang là **Chủ workspace**; người ấy tạo
+  workspace mới thì máy cũng tự phục vụ workspace mới. Workspace người ấy chỉ là *Người quản lý* hay *Thành viên* thì
+  máy **không** tự vào: chủ máy thêm vào theo FR-006b. *Chốt 2026-11-26 theo Multica (mọi workspace), thu hẹp ngày
+  2026-12-06 sau khi đặc tả 005 cho mời người vào workspace (xem Clarifications): ở workspace của người khác, Chủ
+  workspace đặt được agent lên máy của thành viên (FR-025 của 005), nên máy chỉ vào đó khi chủ máy đồng ý.*
 - **FR-006a**: Ở mỗi workspace máy phục vụ, mỗi agent CLI trên máy PHẢI là **một runtime riêng của workspace ấy**.
   Một máy có hai agent CLI, phục vụ hai workspace, thì có bốn runtime. Chạy lại daemon cập nhật các runtime đã có,
   không đẻ thêm bản mới cho cùng một cặp workspace × agent CLI.
-- **FR-006b**: Người dùng vào thêm một workspace sau khi máy đã nối thì máy PHẢI có runtime ở workspace mới mà
-  **không phải nối lại máy**. Người dùng rời một workspace, hay bị gỡ khỏi đó, thì runtime của máy ở workspace ấy
-  PHẢI thôi nhận việc, và giấy tờ của máy KHÔNG ĐƯỢC mở được cửa nào của workspace ấy nữa.
-- **FR-006c**: Runtime trên máy của một người PHẢI **thuộc về người ấy**: chỉ **chủ máy** và các **owner của
-  workspace** đặt được agent lên đó, theo FR-025 của đặc tả 005 (người chủ chốt 2026-12-05, lệch Multica có chủ ý).
-  Lý do: máy là máy của người ta, và một lượt chạy trên đó dùng chính máy và chính tài khoản agent CLI của họ. Runtime
-  không chia sẻ được cho thành viên khác (FR-026 của đặc tả 005).
+- **FR-006b**: Ở một workspace người dùng là thành viên mà máy chưa phục vụ, màn Máy PHẢI cho **chủ máy** thêm máy
+  của mình vào bằng một nút, **không phải nối lại máy**. Trước khi thêm, màn ấy PHẢI nói rằng Chủ workspace ở đó sẽ
+  đặt được agent lên máy này, và agent ấy chạy bằng tài khoản hệ điều hành và tài khoản agent CLI của chủ máy, nên
+  đọc được những gì tài khoản ấy đọc được. Không ai khác thêm được máy của một người vào workspace. Người dùng rời
+  một workspace, hay bị gỡ khỏi đó, thì runtime của máy ở workspace ấy PHẢI thôi nhận việc, và giấy tờ của máy KHÔNG
+  ĐƯỢC mở được cửa nào của workspace ấy nữa; nhưng máy và giấy tờ của nó PHẢI còn nguyên ở các workspace khác (khác
+  FR-016 của đặc tả 005 hôm nay, nơi gỡ người là gỡ hẳn máy, vì máy khi ấy chỉ thuộc một workspace).
+- **FR-006c**: Runtime trên máy của một người PHẢI **thuộc về người ấy**: chỉ **chủ máy** và các **Chủ workspace**
+  của workspace ấy đặt được agent lên đó, theo FR-025 của đặc tả 005 (người chủ chốt 2026-12-05, lệch Multica có chủ
+  ý). Lý do: máy là máy của người ta, và một lượt chạy trên đó dùng chính máy và chính tài khoản agent CLI của họ.
+  Runtime không chia sẻ được cho thành viên khác (FR-026 của đặc tả 005).
 - **FR-006d**: Một máy phục vụ nhiều workspace KHÔNG ĐƯỢC làm rò gì giữa các workspace ấy (Hiến pháp I). Thành viên
-  của workspace này KHÔNG ĐƯỢC biết máy còn phục vụ workspace nào khác. Lượt chạy của workspace này KHÔNG ĐƯỢC thấy
-  thư mục làm việc, phiên hay dữ liệu của lượt chạy thuộc workspace khác trên cùng máy.
-- **FR-006e**: Luật FR-006 tới FR-006d áp cho **mọi** daemon, kể cả daemon cài bằng tay. Nó **thay FR-001** của
+  của workspace này KHÔNG ĐƯỢC biết máy còn phục vụ workspace nào khác. Server KHÔNG ĐƯỢC đưa cho lượt chạy của
+  workspace này thư mục làm việc, phiên hay dữ liệu của lượt chạy thuộc workspace khác trên cùng máy. Trên đĩa thì
+  đây không phải hàng rào: mọi lượt chạy trên máy đều chạy bằng tài khoản hệ điều hành của chủ máy (research R5),
+  nên máy chỉ vào workspace của người khác khi chủ máy đồng ý (FR-006b).
+- **FR-006e**: Luật FR-006 tới FR-006f áp cho **mọi** daemon, kể cả daemon cài bằng tay. Nó **thay FR-001** của
   đặc tả 002 (*"nối nó vào đúng một workspace"*). Gỡ máy (FR-001d của đặc tả 002) PHẢI tách làm hai: gỡ máy khỏi
   **một** workspace (runtime ở đó thôi nhận việc, máy vẫn phục vụ các workspace khác), và gỡ hẳn máy (thu giấy tờ
   của nó, như FR-001d hôm nay). Agent từng đặt trên runtime bị gỡ vẫn theo FR-001d: thành *chưa có chỗ làm*, không
   bị xoá.
+- **FR-006f**: Với máy của người khác, Chủ workspace chỉ được **gỡ máy khỏi workspace của mình**. **Gỡ hẳn máy** và
+  **chỉnh trần lượt chạy đồng thời** PHẢI là của riêng chủ máy, vì trần ấy tính chung cho cả máy và gỡ hẳn thì máy
+  mất giấy tờ ở mọi workspace: để Chủ workspace của một workspace làm hai việc ấy là để họ tác động vào workspace
+  khác (FR-006d). Luật này thu hẹp FR-028 của đặc tả 005 (Chủ workspace *gỡ máy của người khác*) cho đúng với máy
+  phục vụ nhiều workspace.
 - **FR-007**: Đăng xuất hoặc đổi tài khoản trong app PHẢI dừng daemon của app và không để máy tiếp tục nhận việc
   bằng giấy tờ của tài khoản cũ. Người khác đăng nhập vào app trên cùng máy KHÔNG ĐƯỢC thấy gì còn sót lại của
   tài khoản trước.
@@ -320,10 +356,11 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
   khởi động lại máy, thoát app thì làm gì với daemon, tự cập nhật). Nằm trên máy người dùng, không trên server.
 - **Bộ riêng của daemon trong app**: cấu hình, giấy tờ nối máy, log, thư mục làm việc của daemon do app quản; tách
   hẳn với bộ của daemon cài bằng tay.
-- **Máy** (đã có, đặc tả 002): đổi từ *thuộc một workspace* thành *thuộc một người*, phục vụ mọi workspace người ấy
-  là thành viên; thêm một dấu cho biết máy được nối bởi app hay bằng tay.
-- **Runtime** (đã có, đặc tả 002, ở dưới gọi là *chỗ làm*): một cặp máy × agent CLI **trong một workspace**; mặc
-  định chỉ chủ máy đặt được agent lên.
+- **Máy** (đã có, đặc tả 002; chủ máy có từ đặc tả 005): đổi từ *thuộc một workspace* thành *thuộc một người*, phục
+  vụ những workspace người ấy là Chủ workspace lúc nối hay lúc tạo, cộng những workspace chủ máy tự thêm vào; thêm một
+  dấu cho biết máy được nối bởi app hay bằng tay.
+- **Runtime** (đã có, đặc tả 002, ở dưới gọi là *chỗ làm*): một cặp máy × agent CLI **trong một workspace**; chỉ
+  chủ máy và Chủ workspace của workspace ấy đặt được agent lên (FR-006c).
 
 ## Success Criteria *(mandatory)*
 
@@ -338,8 +375,12 @@ không tệp nào của daemon cũ bị đổi, và daemon cũ vẫn trực tuy�
 - **SC-005**: Trên một máy Windows thật thiếu Developer Mode, **không lượt chạy nào** được gửi tới máy trước khi điều
   kiện ấy đủ; người dùng đọc thông báo của app là làm được, không phải tra cứu thêm.
 - **SC-006**: Mọi agent CLI chạy được trong terminal của người dùng đều hiện trên màn Máy khi app được mở từ menu.
-- **SC-007**: Người dùng vào thêm một workspace thì máy có runtime ở đó **mà không phải nối lại máy**, và một
-  thành viên khác của workspace ấy **không đặt được agent** lên runtime của máy này.
+- **SC-007**: Người dùng tạo một workspace mới, hay bấm thêm máy vào một workspace mình là thành viên, thì máy có
+  runtime ở đó **mà không phải nối lại máy**, và một thành viên khác của workspace ấy **không đặt được agent** lên
+  runtime của máy này.
+- **SC-008**: Nhận một lời mời vào workspace của người khác **không làm máy của người được mời có mặt ở đó**; và bị gỡ
+  khỏi một workspace **không làm máy rơi ra** ở bất cứ workspace nào khác: máy trực tuyến liên tục ở các workspace
+  còn lại.
 
 ## Assumptions
 
