@@ -283,3 +283,10 @@ không nên cho người ngoài vào thật trước khi xong US4 và US5: agent
 US6 (ghi người làm, chat) → phần hai US2 (gỡ người) → dọn.
 
 **Tổng**: 60 task. US1: 7 · US2: 10 (5 + 5) · US3: 8 · US4: 8 · US5: 5 · US6: 6 · Setup: 2 · Nền: 8 · Dọn: 6.
+
+---
+
+## Phase 11: Convergence
+
+- [x] T061 Hiện tên người làm cạnh mọi quyết định của người (FR-051): chữ ký nhận kết quả trong `frontend/src/pages/CollaborationRoom.tsx` hôm nay chỉ ghi vai (*Người chủ · tán thành*) mà không ghi ai ký, dù ai trong nhóm nhận cũng ký được; trang kế hoạch `frontend/src/pages/ProjectPlan.tsx` ghi *Đã duyệt* / *Đang hiệu lực* cho kế hoạch và bối cảnh mà không ghi ai quyết. Đọc `signer_user_id`, `plans.decided_by_user_id`, `project_contexts.approved_by_user_id` (server đã trả), đổi ra tên bằng `nameOf` từ danh sách thành viên, *Người đã rời* khi không còn ai, *Bạn* khi là người đang xem; chuỗi mới qua i18n vi/en. *Đo*: Playwright trên stack thật: B (người duyệt) ký một đầu việc, A mở đầu việc thấy tên B cạnh chữ ký; kế hoạch được A duyệt thì trang kế hoạch ghi tên A. per FR-051 (partial)
+  - *Kết quả 2026-12-06*: hàm `whoDid` mới ở `frontend/src/lib/people.ts` (có bài trong `people.test.ts`) gọi tên người làm: *Bạn*, tên, hoặc *Người đã rời*. Chữ ký người trên trang đầu việc ghi tên người ký thay cho vai; chữ ký tự động vẫn ghi vai. Trang kế hoạch ghi *An Chủ đã duyệt* dưới kế hoạch và bối cảnh, *… đã yêu cầu chỉnh* khi kế hoạch bị trả. Trên stack dev, dự án *Lời chào*: K thấy *An Chủ · tán thành*, *Bình Viên · tán thành*, *An Chủ đã duyệt*; A thấy *Bạn · tán thành*, *Bạn đã duyệt*. vitest 134/134.
