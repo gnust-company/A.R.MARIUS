@@ -19,6 +19,9 @@ async function main(): Promise<void> {
   set('server', context.serverUrl ?? '')
   byId('change').addEventListener('click', () => void local.changeServer())
   byId('open-log').addEventListener('click', () => local.openLogFolder())
+  byId('developer-mode').addEventListener('click', () => local.openDeveloperSettings())
+  let phase: DaemonState['phase'] | null = null
+  const restartLabel = () => t(phase === 'binary_missing' ? 'settings.copyDaemonBack' : 'settings.restartDaemon')
 
   async function refreshDetails(): Promise<void> {
     const details = await local.details()
@@ -27,7 +30,15 @@ async function main(): Promise<void> {
     set('token-error', details.tokenRenewError ? t('settings.tokenRenewError', { reason: details.tokenRenewError }) : '')
     set(
       'service',
-      t(details.service === 'systemd' ? 'settings.serviceSystemd' : details.service === 'autostart' ? 'settings.serviceAutostart' : 'settings.serviceNone'),
+      t(
+        details.service === 'systemd'
+          ? 'settings.serviceSystemd'
+          : details.service === 'scheduler'
+            ? 'settings.serviceScheduler'
+            : details.service === 'autostart'
+              ? 'settings.serviceAutostart'
+              : 'settings.serviceNone',
+      ),
     )
     for (const option of OPTIONS) byId<HTMLInputElement>(`opt-${option}`).checked = details.options[option]
     const log = byId('log')
@@ -56,7 +67,7 @@ async function main(): Promise<void> {
     restart.textContent = t('settings.restarting')
     await local.restartDaemon()
     restart.disabled = false
-    restart.textContent = t('settings.restartDaemon')
+    restart.textContent = restartLabel()
     await refreshDetails()
   })
 
@@ -67,6 +78,12 @@ async function main(): Promise<void> {
     set('runs', state.phase === 'running' ? t('settings.runningRuns', { count: state.runningRuns }) : '')
     set('beat', t('settings.lastBeat', { time: state.lastBeatOkAt ? time.format(new Date(state.lastBeatOkAt)) : t('settings.never') }))
     byId('paused').hidden = state.phase !== 'recovery_paused'
+    phase = state.phase
+    // FR-016: on Windows without Developer Mode, the page of Windows that turns it on.
+    byId('developer-mode').hidden = state.phase !== 'needs_developer_mode'
+    // FR-017: a missing daemon is copied back from the app by the same button.
+    if (!restart.disabled) restart.textContent = restartLabel()
+    byId('restart-hint').hidden = state.phase === 'binary_missing'
     // The pushed state is the cue to read the rest again; nothing here asks in a loop.
     void refreshDetails()
   })

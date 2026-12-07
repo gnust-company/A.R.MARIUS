@@ -80,6 +80,7 @@ if (serverOrigin && location.origin === serverOrigin) {
       ipcRenderer.invoke(LOCAL.setOption, String(option), value === true),
     restartDaemon: (): Promise<void> => ipcRenderer.invoke(LOCAL.restartDaemon),
     openLogFolder: (): void => ipcRenderer.send(LOCAL.openLogFolder),
+    openDeveloperSettings: (): void => ipcRenderer.send(LOCAL.openDeveloperSettings),
     onDaemonState,
   })
 }

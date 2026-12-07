@@ -56,6 +56,17 @@ export const en = {
     deleteConfirm: 'Delete "{{name}}" and everything in it — projects, agents and skills? This can\'t be undone.',
     onlyWorkspaceHint: 'You can\'t delete your only workspace — create another one first.',
   },
+  desktopNotice: {
+    openSettings: 'Open app settings',
+    needs_developer_mode: {
+      title: 'This computer cannot take work yet.',
+      body: 'Windows needs Developer Mode turned on so the daemon can link files for agents. The app settings open the right Windows page.',
+    },
+    binary_missing: {
+      title: 'The daemon that comes with the app is missing.',
+      body: 'Antivirus software may have removed it. The app settings can copy it back from the app.',
+    },
+  },
   firstSteps: {
     eyebrow: 'First steps',
     stepOf: 'Step {{current}} of {{total}}',

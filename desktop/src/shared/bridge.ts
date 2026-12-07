@@ -48,6 +48,7 @@ export const LOCAL = {
   setOption: 'armarius-local:set-option',
   restartDaemon: 'armarius-local:restart-daemon',
   openLogFolder: 'armarius-local:open-log-folder',
+  openDeveloperSettings: 'armarius-local:open-developer-settings',
 } as const
 
 /** The three switches of the settings page (data-model §2). */
@@ -64,8 +65,8 @@ export interface DaemonDetails {
   /** Lines the app kept from the moment it stopped restarting the daemon (`recovery_paused`). */
   pausedLog: string[]
   options: Record<AppOption, boolean>
-  /** `systemd`, `autostart`, or null when no OS service holds the daemon. */
-  service: 'systemd' | 'autostart' | null
+  /** `systemd`, `autostart`, `scheduler` (Windows), or null when no OS service holds the daemon. */
+  service: 'systemd' | 'autostart' | 'scheduler' | null
 }
 
 /** What a local page is told about where it stands. */

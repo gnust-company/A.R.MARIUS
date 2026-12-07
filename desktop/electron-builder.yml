@@ -39,3 +39,20 @@ rpm:
   fpm:
     # Without this, two packages that carry Electron collide on /usr/lib/.build-id.
     - --rpm-rpmbuild-define=_build_id_links none
+# Windows (T043): an NSIS installer per architecture, installed for the current user only, so no
+# administrator rights are asked for. Not signed yet (spec 004, assumptions).
+win:
+  # The architecture comes from the command (`--x64`, `--arm64`); one installer per architecture.
+  target: nsis
+  icon: build/icons/256x256.png
+  artifactName: armarius-desktop-${version}-windows-${arch}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Armarius
+  # The daemon keeps running after the app quits (FR-012): uninstalling must not take the
+  # person's machine data with it unasked.
+  deleteAppDataOnUninstall: false

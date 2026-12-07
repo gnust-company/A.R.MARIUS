@@ -180,3 +180,17 @@ export function desktopConnectProgress(
       : null
   return { linked: linked || reported, running: running || reported, reported, trouble }
 }
+
+/**
+ * The phases the person has to act on, shown as a band at the top of the app's window (spec 004
+ * FR-016, FR-017). Everything else heals on its own or is said where it matters.
+ */
+export const DESKTOP_NOTICE_PHASES = ['needs_developer_mode', 'binary_missing'] as const
+export type DesktopNoticePhase = (typeof DESKTOP_NOTICE_PHASES)[number]
+
+export function desktopNoticeFor(state: DaemonState | null): DesktopNoticePhase | null {
+  const phase = state?.phase
+  return phase && (DESKTOP_NOTICE_PHASES as readonly string[]).includes(phase)
+    ? (phase as DesktopNoticePhase)
+    : null
+}

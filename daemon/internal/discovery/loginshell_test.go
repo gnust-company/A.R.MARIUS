@@ -1,3 +1,8 @@
+//go:build !windows
+
+// The login shell is asked outside Windows only (path_other.go); on Windows the registry is
+// read instead (path_windows.go). These tests speak of Unix paths and a POSIX shell.
+
 package discovery
 
 import (
