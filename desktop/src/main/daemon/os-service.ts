@@ -3,11 +3,11 @@
 // Linux with systemd: a user unit, `Restart=on-failure`, enabled for the person's login — the
 // daemon comes back after a reboot and after a crash without the app being open. Linux without
 // systemd: an XDG autostart entry, which starts it at login but does not restart it; the app does
-// that while it is open (T034). Windows (Task Scheduler) comes with US3 (T045).
+// that while it is open (T034). Windows: a Task Scheduler task at the person's log on (T045).
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { writeFileAtomic } from '../config'
@@ -93,7 +93,7 @@ export function autostartEntry(paths: DaemonPaths, name: string): string {
   ].join('\n')
 }
 
-export type ServiceKind = 'systemd' | 'autostart'
+export type ServiceKind = 'systemd' | 'autostart' | 'scheduler'
 
 export interface OsService {
   kind: ServiceKind
@@ -111,6 +111,65 @@ export interface OsService {
   /** Start or stop the daemon through the service manager (systemd only). */
   start(): Promise<void>
   stop(): Promise<void>
+}
+
+/** Text for an XML element or attribute. */
+function xml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+/**
+ * The Task Scheduler task (data-model *Dịch vụ hệ điều hành*): at this person's log on, as them,
+ * with no elevation and no window; restarted on failure three times a minute apart; never stopped
+ * for running long or for running on battery. Agent CLIs are found through the `Path` in the
+ * registry (daemon, research R9), so the task needs no environment of its own.
+ */
+export function scheduledTaskXml(paths: DaemonPaths, user: string): string {
+  return [
+    '<?xml version="1.0" encoding="UTF-16"?>',
+    '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
+    '  <RegistrationInfo>',
+    '    <Description>Armarius daemon (desktop app): lets agents run on this machine.</Description>',
+    '  </RegistrationInfo>',
+    '  <Triggers>',
+    '    <LogonTrigger>',
+    '      <Enabled>true</Enabled>',
+    `      <UserId>${xml(user)}</UserId>`,
+    '    </LogonTrigger>',
+    '  </Triggers>',
+    '  <Principals>',
+    '    <Principal id="Author">',
+    `      <UserId>${xml(user)}</UserId>`,
+    '      <LogonType>InteractiveToken</LogonType>',
+    '      <RunLevel>LeastPrivilege</RunLevel>',
+    '    </Principal>',
+    '  </Principals>',
+    '  <Settings>',
+    '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>',
+    '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>',
+    '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>',
+    '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>',
+    '    <Hidden>true</Hidden>',
+    '    <RestartOnFailure>',
+    '      <Interval>PT1M</Interval>',
+    '      <Count>3</Count>',
+    '    </RestartOnFailure>',
+    '  </Settings>',
+    '  <Actions Context="Author">',
+    '    <Exec>',
+    `      <Command>${xml(paths.daemonBinary)}</Command>`,
+    `      <Arguments>start -foreground -config "${xml(paths.config)}"</Arguments>`,
+    `      <WorkingDirectory>${xml(paths.dir)}</WorkingDirectory>`,
+    '    </Exec>',
+    '  </Actions>',
+    '</Task>',
+    '',
+  ].join('\r\n')
+}
+
+/** The task's display name; `serviceName` already gives it a test suffix where needed. */
+export function scheduledTaskName(name: string): string {
+  return name === SERVICE_NAME ? 'Armarius Desktop Daemon' : `Armarius Desktop Daemon ${name.slice(SERVICE_NAME.length + 1)}`
 }
 
 type Runner = (command: string, args: string[]) => Promise<{ code: number; stdout: string }>
@@ -141,6 +200,10 @@ export interface ServiceOptions {
   runner?: Runner
   /** `~/.config`; a test points it elsewhere. */
   configHome?: string
+  /** `DOMAIN\\user` the scheduled task runs as (Windows). */
+  windowsUser?: string
+  /** Stop the daemon the scheduled task started (Windows has no `systemctl stop`). */
+  stopDaemon?: () => Promise<void>
 }
 
 export function osService(options: ServiceOptions): OsService {
@@ -180,6 +243,46 @@ export function osService(options: ServiceOptions): OsService {
       },
       async stop() {
         await systemctl('stop', unit)
+      },
+    }
+  }
+
+  if (options.kind === 'scheduler') {
+    const task = scheduledTaskName(options.name)
+    // Whether the task is in place, kept beside the daemon so `installed()` can answer at once.
+    const marker = join(options.paths.dir, 'scheduled-task')
+    const schtasks = (...args: string[]) => runner('schtasks', args)
+    return {
+      kind: 'scheduler',
+      name: options.name,
+      installed: () => existsSync(marker),
+      async install() {
+        // schtasks reads the definition from a file, in UTF-16 with its byte-order mark.
+        const file = join(tmpdir(), `armarius-task-${process.pid}.xml`)
+        const content = scheduledTaskXml(options.paths, options.windowsUser ?? '')
+        writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(content, 'utf16le')]))
+        try {
+          const created = await schtasks('/Create', '/TN', task, '/XML', file, '/F')
+          if (created.code !== 0) throw new Error(`schtasks /Create ${task} failed`)
+        } finally {
+          rmSync(file, { force: true })
+        }
+        mkdirSync(options.paths.dir, { recursive: true })
+        writeFileSync(marker, `${task}\n`)
+        await schtasks('/Run', '/TN', task)
+      },
+      async remove() {
+        await options.stopDaemon?.()
+        await schtasks('/Delete', '/TN', task, '/F')
+        rmSync(marker, { force: true })
+      },
+      active: async () => false,
+      failed: async () => false,
+      async start() {
+        await schtasks('/Run', '/TN', task)
+      },
+      async stop() {
+        await options.stopDaemon?.()
       },
     }
   }

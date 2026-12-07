@@ -18,6 +18,14 @@ export interface WindowOptions {
   parent?: BrowserWindow
 }
 
+/**
+ * Open Windows' own Developer Mode page (FR-016): the one non-web address the app ever opens,
+ * fixed here rather than taken from a page.
+ */
+export function openDeveloperSettings(): void {
+  if (process.platform === 'win32') void shell.openExternal('ms-settings:developers')
+}
+
 /** Open a link the window refused to follow in the system browser — web pages only. */
 export function openOutside(url: string): void {
   if (decideNavigation(url, null) === 'external') void shell.openExternal(url)

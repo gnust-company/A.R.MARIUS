@@ -7,7 +7,8 @@ import { autostartEntry, osService, serviceName, systemdUnit, SERVICE_NAME } fro
 
 const paths = daemonPaths('/home/u/.config/Armarius')
 
-describe('the systemd user unit (T036)', () => {
+// systemd and XDG autostart are Linux's; their paths are written the Linux way.
+describe.runIf(process.platform !== 'win32')('the systemd user unit (T036)', () => {
   const unit = systemdUnit(paths, { PATH: '/home/u/.local/bin:/usr/bin', SHELL: '/bin/zsh', LANG: 'vi_VN.UTF-8' })
 
   it('runs the app\'s own daemon in the foreground on the app\'s config', () => {
@@ -44,7 +45,7 @@ describe('the systemd user unit (T036)', () => {
   })
 })
 
-describe('the XDG autostart entry, without systemd', () => {
+describe.runIf(process.platform !== 'win32')('the XDG autostart entry, without systemd', () => {
   it('starts the daemon at login, detached', () => {
     const entry = autostartEntry(paths, SERVICE_NAME)
     expect(entry).toContain('Exec="/home/u/.config/Armarius/daemon/bin/armarius-daemon" start -config "/home/u/.config/Armarius/daemon/daemon.json"')
@@ -103,5 +104,75 @@ describe('installing and removing', () => {
     await service.remove()
     expect(existsSync(join(f.configHome, 'autostart', 'svc.desktop'))).toBe(false)
     expect(f.calls).toEqual([])
+  })
+})
+
+import { scheduledTaskName, scheduledTaskXml } from '../src/main/daemon/os-service'
+
+describe('the Windows scheduled task (T045)', () => {
+  const win = daemonPaths('C:\\Users\\An & Co\\AppData\\Roaming\\Armarius')
+  const task = scheduledTaskXml(win, 'DESKTOP-1\\an')
+
+  it('runs the app\'s own daemon in the foreground at this person\'s log on, as them, unelevated', () => {
+    expect(task).toContain('<LogonTrigger>')
+    expect(task).toContain('<UserId>DESKTOP-1\\an</UserId>')
+    expect(task).toContain('<LogonType>InteractiveToken</LogonType>')
+    expect(task).toContain('<RunLevel>LeastPrivilege</RunLevel>')
+    const escaped = (path: string) => path.replace(/&/g, '&amp;')
+    expect(task).toContain(`<Command>${escaped(win.daemonBinary)}</Command>`)
+    expect(task).toContain(`<Arguments>start -foreground -config "${escaped(win.config)}"</Arguments>`)
+    expect(task).not.toContain('An & Co')
+  })
+
+  it('restarts on failure three times a minute apart, and is never cut short', () => {
+    expect(task).toMatch(/<RestartOnFailure>\s*<Interval>PT1M<\/Interval>\s*<Count>3<\/Count>/)
+    expect(task).toContain('<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>')
+    expect(task).toContain('<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>')
+    expect(task).toContain('<Hidden>true</Hidden>')
+  })
+
+  it('is named for people, with the test suffix in a throwaway home', () => {
+    expect(scheduledTaskName(SERVICE_NAME)).toBe('Armarius Desktop Daemon')
+    expect(scheduledTaskName(serviceName('/tmp/a'))).toMatch(/^Armarius Desktop Daemon test-[0-9a-f]{8}$/)
+  })
+
+  it('creates the task from a UTF-16 file, starts it; removal stops the daemon and deletes it', async () => {
+    const calls: string[] = []
+    let xmlSeen = ''
+    const runner = async (command: string, args: string[]) => {
+      calls.push([command, ...args.map((a) => (a.endsWith('.xml') ? '<file>' : a))].join(' '))
+      const file = args.find((a) => a.endsWith('.xml'))
+      if (file) {
+        const raw = readFileSync(file)
+        expect([raw[0], raw[1]]).toEqual([0xff, 0xfe])
+        xmlSeen = raw.subarray(2).toString('utf16le')
+      }
+      return { code: 0, stdout: '' }
+    }
+    const home = mkdtempSync(join(tmpdir(), 'armarius-desktop-task-'))
+    const stopped: string[] = []
+    const service = osService({
+      paths: daemonPaths(home),
+      name: SERVICE_NAME,
+      kind: 'scheduler',
+      env: () => ({}),
+      runner,
+      windowsUser: 'PC\\u',
+      stopDaemon: async () => {
+        stopped.push('stop')
+      },
+    })
+    expect(service.installed()).toBe(false)
+    await service.install()
+    expect(service.installed()).toBe(true)
+    expect(xmlSeen).toContain('<UserId>PC\\u</UserId>')
+    await service.remove()
+    expect(service.installed()).toBe(false)
+    expect(calls).toEqual([
+      'schtasks /Create /TN Armarius Desktop Daemon /XML <file> /F',
+      'schtasks /Run /TN Armarius Desktop Daemon',
+      'schtasks /Delete /TN Armarius Desktop Daemon /F',
+    ])
+    expect(stopped).toEqual(['stop'])
   })
 })

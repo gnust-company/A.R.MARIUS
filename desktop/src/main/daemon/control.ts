@@ -52,9 +52,18 @@ export class DaemonControl {
     })
   }
 
-  /** Whether systemd is the one holding the daemon. */
+  /**
+   * Whether an OS service runs the daemon (systemd, or the Windows scheduled task), so the app
+   * starts and stops it through that service rather than holding a second one of its own.
+   */
   serviceHolds(): boolean {
-    return this.deps.service?.kind === 'systemd' && this.deps.service.installed()
+    const service = this.deps.service
+    return !!service && service.kind !== 'autostart' && service.installed()
+  }
+
+  /** systemd restarts the daemon by itself; a scheduled task does not reliably, so the app does. */
+  private systemdHolds(): boolean {
+    return this.serviceHolds() && this.deps.service!.kind === 'systemd'
   }
 
   /** Make the OS service match what the person wants: installed when linked and `runAtLogin`. */
@@ -67,7 +76,7 @@ export class DaemonControl {
     const linked = readLink(this.deps.paths.config).linked && this.deps.watcher.look().phase !== 'binary_missing'
     const wanted = this.deps.runAtLogin() && linked
     if (wanted) {
-      if (service.kind === 'systemd' && !service.installed()) {
+      if (service.kind !== 'autostart' && !service.installed()) {
         // A daemon the app started detached gives way to the service, so one holds it.
         const raw = this.deps.watcher.raw()
         if (raw && isDaemonAlive(raw.pid)) await this.deps.commands.stop()
@@ -130,7 +139,7 @@ export class DaemonControl {
     const raw = watcher.raw()
     const alive = !!raw && isDaemonAlive(raw.pid)
     const wanted = !this.held && WANTED.includes(phase)
-    if (this.serviceHolds()) {
+    if (this.systemdHolds()) {
       this.keeper.reset()
       if (!wanted || alive) {
         this.serviceDeadChecks = 0

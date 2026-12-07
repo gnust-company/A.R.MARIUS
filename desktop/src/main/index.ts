@@ -45,7 +45,7 @@ import { logTail } from './daemon/supervise'
 import { resolveLocale, setLocale, t } from './i18n'
 import { decideNavigation } from './navigation'
 import { probeServer } from './server-probe'
-import { createWindow, guard } from './window'
+import { createWindow, guard, openDeveloperSettings } from './window'
 
 // Research R14: no menu to build, and the name the desktop entry's StartupWMClass matches.
 Menu.setApplicationMenu(null)
@@ -382,7 +382,18 @@ function main(): void {
     if (option === 'runAtLogin') await control.syncService()
   })
   ipcMain.handle(LOCAL.restartDaemon, async (event) => {
-    if (fromLocal(event)) await control.restartNow()
+    if (!fromLocal(event)) return
+    // A daemon that went missing (an antivirus quarantined it, FR-017) is copied back from the
+    // app first; the same button then starts it.
+    if (watcher.look().phase === 'binary_missing') {
+      const installed = await installDaemon(bundledDaemonDir(), paths).catch(() => ({ kind: 'missing' as const }))
+      if (installed.kind !== 'missing') ensureDaemonConfig(paths)
+      watcher.refresh()
+    }
+    await control.restartNow()
+  })
+  ipcMain.on(LOCAL.openDeveloperSettings, (event) => {
+    if (fromLocal(event)) openDeveloperSettings()
   })
   ipcMain.on(LOCAL.openLogFolder, (event) => {
     if (fromLocal(event)) void shell.openPath(paths.dir)
@@ -412,14 +423,19 @@ function main(): void {
     paths = daemonPaths(userData)
     config = readConfig(userData)
     setLocale(resolveLocale(config?.language, app.getLocale()))
-    if (process.platform === 'linux') {
+    if (process.platform === 'linux' || process.platform === 'win32') {
+      const stopper = daemonCommands(paths, env)
       service = osService({
         paths,
         name: serviceName(desktopHomeOverride()),
-        kind: (await hasSystemdUser()) ? 'systemd' : 'autostart',
+        kind: process.platform === 'win32' ? 'scheduler' : (await hasSystemdUser()) ? 'systemd' : 'autostart',
         env: () => {
           const daemon = env()
           return { PATH: daemon.PATH, SHELL: daemon.SHELL, LANG: daemon.LANG }
+        },
+        windowsUser: process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}` : process.env.USERNAME,
+        stopDaemon: async () => {
+          await stopper.stop()
         },
       })
     }

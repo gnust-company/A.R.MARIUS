@@ -37,6 +37,8 @@ export const en = {
     tokenExpires: 'This machine\'s token is good until {{date}}',
     tokenRenewError: 'The last renewal of the token failed: {{reason}}',
     restartDaemon: 'Restart the daemon',
+    copyDaemonBack: 'Copy the daemon back from the app',
+    openDeveloperMode: 'Open Developer Mode in Windows settings',
     restartHint: 'Restart it after installing an agent CLI, so the daemon finds it.',
     restarting: 'Restarting…',
     optionsHeading: 'Options',
@@ -49,6 +51,7 @@ export const en = {
     pausedHeading: 'Why the app stopped restarting the daemon',
     serviceSystemd: 'The system keeps the daemon running (systemd user service).',
     serviceAutostart: 'The daemon starts when you sign in to this computer.',
+    serviceScheduler: 'Windows starts the daemon when you sign in (Task Scheduler).',
     serviceNone: 'The daemon runs while the app is open, and keeps running after it quits.',
   },
   quit: {
@@ -67,7 +70,7 @@ export const en = {
     recovery_paused: 'The daemon keeps stopping, so the app stopped restarting it.',
     signed_out: 'The server no longer accepts this machine. Sign in again in the main window.',
     needs_developer_mode: 'Windows needs Developer Mode turned on before this machine can take work.',
-    binary_missing: 'The daemon that comes with the app is missing. Reinstall the app.',
+    binary_missing: 'The daemon that comes with the app is missing. Copy it back with the button below; if that does not hold, reinstall the app.',
   },
 }
 

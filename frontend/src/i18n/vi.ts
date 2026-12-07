@@ -56,6 +56,17 @@ export const vi = {
     deleteConfirm: 'Xóa "{{name}}" cùng toàn bộ dự án, agent và kỹ năng bên trong? Hành động này không thể hoàn tác.',
     onlyWorkspaceHint: 'Không thể xóa không gian làm việc duy nhất — hãy tạo một cái khác trước.',
   },
+  desktopNotice: {
+    openSettings: 'Mở cài đặt ứng dụng',
+    needs_developer_mode: {
+      title: 'Máy này chưa nhận việc được.',
+      body: 'Windows cần bật Developer Mode để daemon tạo được liên kết tệp cho agent. Cài đặt ứng dụng mở đúng trang ấy của Windows.',
+    },
+    binary_missing: {
+      title: 'Daemon đi kèm ứng dụng bị mất.',
+      body: 'Có thể phần mềm diệt virus đã xoá nó. Cài đặt ứng dụng chép lại được nó từ ứng dụng.',
+    },
+  },
   firstSteps: {
     eyebrow: 'Thiết lập ban đầu',
     stepOf: 'Bước {{current}} trên {{total}}',

@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Routes, Route, Navigate, Outlet } from 'react-router'
+import DesktopNotice from './components/DesktopNotice'
 import ErrorBoundary from './components/ErrorBoundary'
 import Layout from './components/Layout'
 import { useAppStore } from './store/appStore'
@@ -145,6 +146,9 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+    {/* Inside the desktop app, the one band about this machine that needs the person (spec 004
+        FR-016, FR-017), on every screen the app can open on. Nothing at all in a browser. */}
+    <DesktopNotice />
     {/* Catches the screens outside the workspace layout while their chunk loads. The screens
         inside it suspend at the layout's own boundary, so the sidebar and top bar stay put. */}
     <Suspense fallback={<div className="min-h-[100dvh] bg-canvas" />}>

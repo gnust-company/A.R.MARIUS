@@ -12,6 +12,7 @@ export interface ArmariusLocal {
   setOption(option: AppOption, value: boolean): Promise<void>
   restartDaemon(): Promise<void>
   openLogFolder(): void
+  openDeveloperSettings(): void
   onDaemonState(listener: (state: DaemonState) => void): () => void
 }
 

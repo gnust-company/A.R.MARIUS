@@ -38,6 +38,8 @@ export const vi: Messages = {
     tokenExpires: 'Token của máy này còn hạn tới {{date}}',
     tokenRenewError: 'Lần gia hạn token gần nhất bị lỗi: {{reason}}',
     restartDaemon: 'Bật lại daemon',
+    copyDaemonBack: 'Chép lại daemon từ ứng dụng',
+    openDeveloperMode: 'Mở Developer Mode trong cài đặt Windows',
     restartHint: 'Bật lại sau khi cài thêm một agent CLI, để daemon thấy nó.',
     restarting: 'Đang bật lại…',
     optionsHeading: 'Tuỳ chọn',
@@ -50,6 +52,7 @@ export const vi: Messages = {
     pausedHeading: 'Vì sao ứng dụng thôi bật lại daemon',
     serviceSystemd: 'Hệ điều hành giữ daemon chạy (dịch vụ systemd của người dùng).',
     serviceAutostart: 'Daemon tự bật khi bạn đăng nhập vào máy.',
+    serviceScheduler: 'Windows bật daemon khi bạn đăng nhập (Task Scheduler).',
     serviceNone: 'Daemon chạy khi ứng dụng mở, và vẫn chạy sau khi thoát ứng dụng.',
   },
   quit: {
@@ -68,6 +71,6 @@ export const vi: Messages = {
     recovery_paused: 'Daemon dừng liên tục, nên ứng dụng thôi bật lại.',
     signed_out: 'Server không còn nhận máy này. Đăng nhập lại ở cửa sổ chính.',
     needs_developer_mode: 'Windows cần bật Developer Mode thì máy này mới nhận việc được.',
-    binary_missing: 'Daemon đi kèm ứng dụng bị mất. Cài lại ứng dụng.',
+    binary_missing: 'Daemon đi kèm ứng dụng bị mất. Chép lại bằng nút bên dưới; nếu vẫn mất thì cài lại ứng dụng.',
   },
 }
