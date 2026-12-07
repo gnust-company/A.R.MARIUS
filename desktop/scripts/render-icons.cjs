@@ -10,6 +10,8 @@ const SIZES = [16, 24, 32, 48, 64, 128, 256, 512]
 const svg = readFileSync(join(__dirname, '..', '..', 'frontend', 'public', 'favicon.svg'), 'utf8')
 const out = join(__dirname, '..', 'build', 'icons')
 
+// A throwaway profile, so rendering icons leaves nothing in ~/.config/Electron.
+app.setPath('userData', mkdtempSync(join(tmpdir(), 'armarius-icons-profile-')))
 app.disableHardwareAcceleration()
 // One window per size, made and closed in turn: closing the last one must not end the run.
 app.on('window-all-closed', () => {})

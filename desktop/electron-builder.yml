@@ -42,11 +42,8 @@ rpm:
 # Windows (T043): an NSIS installer per architecture, installed for the current user only, so no
 # administrator rights are asked for. Not signed yet (spec 004, assumptions).
 win:
-  target:
-    - target: nsis
-      arch:
-        - x64
-        - arm64
+  # The architecture comes from the command (`--x64`, `--arm64`); one installer per architecture.
+  target: nsis
   icon: build/icons/256x256.png
   artifactName: armarius-desktop-${version}-windows-${arch}.${ext}
 nsis:
