@@ -1,0 +1,71 @@
+# The desktop app's Windows installer (spec 004 T043): built on `windows-latest`, installed
+# silently for the current user in the same job, and checked to be in place. The release job
+# that publishes installers (T049) comes later; until a real Windows machine has run US3 (T046),
+# nothing here is published.
+name: desktop-windows
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The version comes from the release tag (research R13); a shallow clone has none.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+
+      - name: Test and lint
+        working-directory: desktop
+        run: |
+          npm test
+          npm run lint
+
+      - name: Build the NSIS installer (x64)
+        working-directory: desktop
+        run: npm run package -- --win --x64
+
+      - name: Install silently, for this user only, and look
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          $installer = Get-ChildItem dist -Filter 'armarius-desktop-*-windows-x64.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'no installer in dist/' }
+          Write-Host "installer: $($installer.Name) ($([math]::Round($installer.Length / 1MB)) MB)"
+          $p = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Armarius'
+          $exe = Join-Path $dir 'armarius-desktop.exe'
+          $daemon = Join-Path $dir 'resources\app.asar.unpacked\resources\bin\armarius-daemon.exe'
+          foreach ($file in @($exe, $daemon)) {
+            if (-not (Test-Path $file)) { Get-ChildItem -Recurse $dir | Select-Object -First 40 FullName; throw "missing: $file" }
+          }
+          & $daemon --version
+          if ($LASTEXITCODE -ne 0) { throw 'the bundled daemon does not run' }
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Armarius.lnk'
+          if (-not (Test-Path $shortcut)) { throw "no Start menu entry: $shortcut" }
+          Write-Host 'installed for this user, with the Start menu entry and the bundled daemon'

@@ -1,0 +1,74 @@
+# The daemon on a real Windows machine, end to end (spec 004 T040, quickstart W0).
+#
+# Windows is where the daemon has never run in front of anyone: no maintainer has a Windows
+# machine to hand. This job is the first line: it builds the daemon on `windows-latest`, runs the
+# discovery tests that only mean anything there (the `Path` kept in the registry, T041), then
+# links a machine to a backend started in the same job — the way the desktop app does — starts
+# the daemon, reads `status -json`, and stops it. It is not FR-020: that is a run of a real agent
+# on a real Windows machine (T046), which this does not replace.
+name: daemon-windows-smoke
+
+on:
+  pull_request:
+    paths:
+      - 'daemon/**'
+      - '.github/workflows/daemon-windows-smoke.yml'
+      - '.github/scripts/daemon_smoke.py'
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+
+      - name: Discovery on Windows (registry Path, T041)
+        working-directory: daemon
+        run: go test ./internal/discovery/...
+
+      - name: Build the daemon
+        working-directory: daemon
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p ../smoke-bin
+          go build -o ../smoke-bin/armarius-daemon.exe ./cmd/armarius-daemon
+          go build -o ../smoke-bin/armarius.exe ./cmd/armarius
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the backend
+        run: python -m pip install ./backend
+
+      - name: Link, start, status, stop
+        run: python .github/scripts/daemon_smoke.py smoke-bin
+
+      # The check above has to be able to fail: run it again expecting no symlinks, and it must
+      # go red at exactly that step. A check that cannot fail checks nothing (T040's own *Đo*).
+      - name: The symlink check can fail
+        shell: bash
+        env:
+          EXPECT_SYMLINK_CAPABLE: 'false'
+        run: |
+          set +e
+          python .github/scripts/daemon_smoke.py smoke-bin > reversed.log 2>&1
+          code=$?
+          tail -5 reversed.log
+          if [ "$code" -eq 0 ]; then echo "expected the reversed check to fail"; exit 1; fi
+          grep -q "symlink_capable is True, expected False" reversed.log || { echo "it failed somewhere else"; cat reversed.log; exit 1; }
+          echo "red at the symlink check, as it should be"
