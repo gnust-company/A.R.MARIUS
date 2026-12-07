@@ -189,7 +189,8 @@ func (o Options) withDefaults() Options {
 	if o.LookPath == nil {
 		o.LookPath = exec.LookPath
 		if o.Elsewhere == nil {
-			o.Elsewhere = askLoginShell
+			// The login shell outside Windows; the registry's `Path` on it (path_windows.go).
+			o.Elsewhere = elsewhere
 		}
 	}
 	if o.Run == nil {
