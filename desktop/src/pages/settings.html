@@ -38,6 +38,14 @@
       <label class="switch"><input type="checkbox" id="opt-stopDaemonOnQuit" /><span data-i18n="settings.stopDaemonOnQuit"></span></label>
       <label class="switch"><input type="checkbox" id="opt-autoUpdate" /><span data-i18n="settings.autoUpdate"></span></label>
 
+      <h2 data-i18n="update.heading"></h2>
+      <p id="update-status" role="status" aria-live="polite"></p>
+      <div class="actions">
+        <button id="update-check" type="button" class="ghost" data-i18n="update.check"></button>
+        <button id="update-install" type="button" hidden></button>
+        <button id="update-download" type="button" class="ghost" data-i18n="update.openDownloads" hidden></button>
+      </div>
+
       <h2 data-i18n="settings.serverHeading"></h2>
       <p id="server"></p>
       <div class="actions">

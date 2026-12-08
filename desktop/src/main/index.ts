@@ -45,7 +45,8 @@ import { logTail } from './daemon/supervise'
 import { resolveLocale, setLocale, t } from './i18n'
 import { decideNavigation } from './navigation'
 import { probeServer } from './server-probe'
-import { createWindow, guard } from './window'
+import { installKind, updateChannel, Updater, type UpdaterEngine } from './updater'
+import { createWindow, guard, openOutside } from './window'
 
 // Research R14: no menu to build, and the name the desktop entry's StartupWMClass matches.
 Menu.setApplicationMenu(null)
@@ -91,6 +92,7 @@ function main(): void {
   let service: OsService | null = null
   /** Set once the person has answered how to quit (or there was nothing to ask). */
   let quitDecided = false
+  let updater: Updater | null = null
   const links = new LinkQueue()
   const pagesDir = join(__dirname, '..', 'pages')
   const pagesUrl = pathToFileURL(pagesDir + sep).href
@@ -217,6 +219,47 @@ function main(): void {
     })
     settingsWindow = win
     loadPage(win, 'settings')
+  }
+
+  /**
+   * The app's own updates (T047). electron-updater is loaded only here, after the window is up
+   * (research R14). `ARMARIUS_DESKTOP_UPDATE_URL` points a throwaway home at a test feed.
+   */
+  function startUpdater(): void {
+    const kind = installKind({ platform: process.platform, packaged: app.isPackaged, appImage: process.env.APPIMAGE })
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { autoUpdater } = require('electron-updater') as typeof import('electron-updater')
+    const testFeed = desktopHomeOverride() ? process.env.ARMARIUS_DESKTOP_UPDATE_URL : undefined
+    if (testFeed) autoUpdater.setFeedURL({ provider: 'generic', url: testFeed })
+    updater = new Updater({
+      engine: autoUpdater as unknown as UpdaterEngine,
+      kind,
+      channel: updateChannel(process.platform, process.arch),
+      autoUpdate: () => config?.autoUpdate ?? true,
+      onStatus: (status) => {
+        if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send(LOCAL.updateStatus, status)
+      },
+      askToRestart: async (version) => {
+        const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+        const options = {
+          type: 'info' as const,
+          buttons: [t('update.restartNow'), t('update.later')],
+          defaultId: 0,
+          cancelId: 1,
+          title: t('app.name'),
+          message: t('update.ready', { version }),
+          detail: t('update.readyDetail'),
+        }
+        const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+        return response === 0
+      },
+      // Installing an update quits the app but leaves the daemon alone (research R12), whatever
+      // *stop the daemon when the app quits* says: the daemon moves to the new binary when idle.
+      beforeInstall: () => {
+        quitDecided = true
+      },
+    })
+    updater.start()
   }
 
   /** After linking: the OS service first (it may be the one to run the daemon), then the daemon. */
@@ -384,6 +427,19 @@ function main(): void {
   ipcMain.handle(LOCAL.restartDaemon, async (event) => {
     if (fromLocal(event)) await control.restartNow()
   })
+  ipcMain.on(LOCAL.updateStatusHello, (event) => {
+    if (fromLocal(event) && updater) event.sender.send(LOCAL.updateStatus, updater.current())
+  })
+  ipcMain.handle(LOCAL.checkUpdate, async (event) => {
+    if (fromLocal(event)) await updater?.checkNow()
+  })
+  ipcMain.on(LOCAL.installUpdate, (event) => {
+    if (fromLocal(event)) updater?.installNow()
+  })
+  ipcMain.on(LOCAL.openDownloadPage, (event) => {
+    const url = updater?.current().downloadUrl
+    if (fromLocal(event) && url) openOutside(url)
+  })
   ipcMain.on(LOCAL.openLogFolder, (event) => {
     if (fromLocal(event)) void shell.openPath(paths.dir)
   })
@@ -445,6 +501,7 @@ function main(): void {
     })
     if (installed.kind !== 'missing') ensureDaemonConfig(paths)
     watcher.start()
+    startUpdater()
     // Linked before: the OS service as the person wants it, then the daemon up if nothing holds it.
     await control.syncService().catch((error: unknown) => console.error('OS service', error))
     if (watcher.look().phase === 'stopped') void control.start(false)

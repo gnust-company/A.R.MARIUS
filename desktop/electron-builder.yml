@@ -16,6 +16,13 @@ files:
 # to be a real file on disk to be copied, not an entry inside the asar.
 asarUnpack:
   - resources/bin/**
+# Updates (research R12): electron-updater reads the GitHub Releases of this repo; the build
+# writes the `latest-linux*.yml` it looks for beside the packages.
+publish:
+  provider: github
+  owner: gnust-company
+  repo: A.R.MARIUS
+  releaseType: release
 linux:
   target:
     - AppImage

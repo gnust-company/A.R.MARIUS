@@ -48,7 +48,31 @@ export const LOCAL = {
   setOption: 'armarius-local:set-option',
   restartDaemon: 'armarius-local:restart-daemon',
   openLogFolder: 'armarius-local:open-log-folder',
+  updateStatus: 'armarius-local:update-status',
+  updateStatusHello: 'armarius-local:update-status-hello',
+  checkUpdate: 'armarius-local:check-update',
+  installUpdate: 'armarius-local:install-update',
+  openDownloadPage: 'armarius-local:open-download-page',
 } as const
+
+/** Where the app's own update stands (FR-018, FR-019), pushed to the settings page. */
+export interface UpdateStatus {
+  state:
+    | 'idle'
+    | 'checking'
+    | 'up_to_date'
+    | 'downloading'
+    | 'downloaded'
+    /** deb or rpm: a new version exists, installed by hand (FR-019). */
+    | 'manual'
+    | 'error'
+    /** A development run: nothing to update. */
+    | 'unavailable'
+  version?: string
+  percent?: number
+  downloadUrl?: string
+  error?: string
+}
 
 /** The three switches of the settings page (data-model §2). */
 export type AppOption = 'runAtLogin' | 'stopDaemonOnQuit' | 'autoUpdate'

@@ -266,7 +266,9 @@ Armarius server plus a bundled daemon for the machine it runs on
 the web UI from that server, and links this machine by itself when you sign in — no terminal.
 Its daemon keeps running after the app quits; a systemd user service
 (`armarius-desktop-daemon`) restarts it when it dies and starts it at login, even with the app
-closed (switch it off in the app's settings). Updates and Windows come next.
+closed (switch it off in the app's settings). An AppImage updates itself from this repo's
+GitHub Releases; a deb or rpm is told about the new version and installed the same way it was.
+The app's daemon moves to the new version once it has no runs going. Windows comes next.
 
 ```bash
 cd desktop && npm ci

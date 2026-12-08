@@ -20,6 +20,7 @@ import {
   type DaemonDetails,
   type DaemonState,
   type LocalContext,
+  type UpdateStatus,
 } from '../shared/bridge'
 
 function argument(prefix: string): string | null {
@@ -80,6 +81,17 @@ if (serverOrigin && location.origin === serverOrigin) {
       ipcRenderer.invoke(LOCAL.setOption, String(option), value === true),
     restartDaemon: (): Promise<void> => ipcRenderer.invoke(LOCAL.restartDaemon),
     openLogFolder: (): void => ipcRenderer.send(LOCAL.openLogFolder),
+    onUpdateStatus: (listener: (status: UpdateStatus) => void): (() => void) => {
+      const handler = (_event: unknown, status: UpdateStatus) => listener(status)
+      ipcRenderer.on(LOCAL.updateStatus, handler)
+      ipcRenderer.send(LOCAL.updateStatusHello)
+      return () => {
+        ipcRenderer.removeListener(LOCAL.updateStatus, handler)
+      }
+    },
+    checkUpdate: (): Promise<void> => ipcRenderer.invoke(LOCAL.checkUpdate),
+    installUpdate: (): void => ipcRenderer.send(LOCAL.installUpdate),
+    openDownloadPage: (): void => ipcRenderer.send(LOCAL.openDownloadPage),
     onDaemonState,
   })
 }

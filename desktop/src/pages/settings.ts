@@ -60,6 +60,23 @@ async function main(): Promise<void> {
     await refreshDetails()
   })
 
+  // Updates (FR-018, FR-019): what the updater says, pushed; the buttons for what can be done.
+  const check = byId<HTMLButtonElement>('update-check')
+  const install = byId<HTMLButtonElement>('update-install')
+  const download = byId<HTMLButtonElement>('update-download')
+  check.addEventListener('click', () => void local.checkUpdate())
+  install.addEventListener('click', () => local.installUpdate())
+  download.addEventListener('click', () => local.openDownloadPage())
+  local.onUpdateStatus((status) => {
+    const params = { version: status.version ?? '', percent: status.percent ?? 0, error: status.error ?? '' }
+    set('update-status', t(`update.${status.state}` as MessageKey, params))
+    check.disabled = status.state === 'checking' || status.state === 'downloading'
+    check.hidden = status.state === 'unavailable'
+    install.hidden = status.state !== 'downloaded'
+    install.textContent = t('update.install', params)
+    download.hidden = status.state !== 'manual'
+  })
+
   local.onDaemonState((state: DaemonState) => {
     set('phase', t(`phase.${state.phase}` as MessageKey))
     byId('phase').dataset.phase = state.phase
