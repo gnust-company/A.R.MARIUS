@@ -48,3 +48,73 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The desktop app carries the daemon of this very release (FR-009): hand the binaries
+      # goreleaser just built to the job below rather than building them a second time.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daemon-binaries
+          path: |
+            dist/*/armarius-daemon
+            dist/*/armarius-daemon.exe
+            dist/*/armarius
+            dist/*/armarius.exe
+          retention-days: 7
+
+  # The desktop app, on the same tag and the same Release as the daemon (spec 004 T049, research
+  # R13). Built on a machine of each architecture rather than cross-built. Windows is off until a
+  # real Windows machine has run US3 (FR-020, T046); setting the repository variable
+  # DESKTOP_WINDOWS_RELEASE to `true` turns it on.
+  desktop:
+    needs: goreleaser
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(vars.DESKTOP_WINDOWS_RELEASE == 'true' && '[{"runner":"ubuntu-latest","os":"linux","arch":"x64"},{"runner":"ubuntu-24.04-arm","os":"linux","arch":"arm64"},{"runner":"windows-latest","os":"win","arch":"x64"},{"runner":"windows-11-arm","os":"win","arch":"arm64"}]' || '[{"runner":"ubuntu-latest","os":"linux","arch":"x64"},{"runner":"ubuntu-24.04-arm","os":"linux","arch":"arm64"}]') }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The app's version comes from this tag (scripts/version.mjs).
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: daemon-binaries
+          path: dist
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: rpm tooling
+        if: matrix.os == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+
+      - name: Package, with the daemon of this release
+        working-directory: desktop
+        run: npm run package -- --${{ matrix.os }} --${{ matrix.arch }} --from-dist --require-rpm
+
+      - name: Checksums
+        working-directory: desktop/dist
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(*.AppImage *.deb *.rpm *.exe)
+          sha256sum "${files[@]}" > "armarius-desktop-${GITHUB_REF_NAME#v}-${{ matrix.os }}-${{ matrix.arch }}-checksums.txt"
+          cat ./*-checksums.txt
+
+      - name: Upload to the Release of this tag
+        working-directory: desktop/dist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$GITHUB_REF_NAME" *.AppImage *.deb *.rpm *.exe *.blockmap latest*.yml ./*-checksums.txt --clobber
