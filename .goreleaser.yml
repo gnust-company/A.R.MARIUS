@@ -97,3 +97,9 @@ changelog:
       - '^docs:'
       - '^test:'
       - '^chore:'
+
+release:
+  # A tag with a pre-release suffix (`v0.3.0-rc1`, `v0.0.0-desktop-test`) is published as a
+  # pre-release, which GitHub never names `latest`: daemons pulling updates and the desktop app's
+  # updater only ever see real releases.
+  prerelease: auto
