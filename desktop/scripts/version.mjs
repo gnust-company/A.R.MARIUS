@@ -7,6 +7,10 @@
 import { execFileSync } from 'node:child_process'
 
 export function releaseVersion(cwd) {
+  // Set by hand only to build two versions side by side and update one into the other
+  // (quickstart D14); a real release always comes from its tag.
+  const forced = process.env.ARMARIUS_RELEASE_VERSION?.trim()
+  if (forced) return forced.replace(/^v/, '')
   try {
     const tag = execFileSync('git', ['describe', '--tags', '--match', 'v[0-9]*'], {
       cwd,
