@@ -704,7 +704,19 @@ export interface MachineDTO {
   /** Who linked it: their machine, their CLI accounts (spec 005 FR-025). */
   owner_user_id?: string | null
   owner_name?: string
+  /** `desktop` when the desktop app linked it, `manual` when somebody ran the daemon by hand
+   *  (spec 004 FR-008). */
+  linked_by?: 'manual' | 'desktop'
   workplaces: MachineWorkplaceDTO[]
+}
+
+/** One of the signed-in person's own machines, wherever it serves (spec 004 FR-006b). */
+export interface OwnedMachineDTO {
+  id: string
+  display_name: string
+  platform: string
+  linked_by: 'manual' | 'desktop'
+  reachable: boolean
 }
 
 /**
@@ -731,6 +743,22 @@ export async function listMachines(workspaceId: string): Promise<MachineDTO[]> {
  *  meaning and a way back. */
 export async function removeMachine(workspaceId: string, machineId: string): Promise<void> {
   await del(`/v1/workspaces/${workspaceId}/machines/${machineId}`)
+}
+
+/** Take a machine out of this workspace only: it keeps its token and its other workspaces
+ *  (spec 004 FR-006e). Its owner or an owner of the workspace may. */
+export async function takeMachineOut(workspaceId: string, machineId: string): Promise<void> {
+  await del(`/v1/workspaces/${workspaceId}/machines/${machineId}/membership`)
+}
+
+/** Every machine the signed-in person owns (spec 004 FR-006b). */
+export async function myMachines(): Promise<OwnedMachineDTO[]> {
+  return get<OwnedMachineDTO[]>('/v1/me/machines')
+}
+
+/** The owner brings their own machine into a workspace they belong to (spec 004 FR-006b). */
+export async function bringMachineIn(workspaceId: string, machineId: string): Promise<void> {
+  await put<unknown>(`/v1/workspaces/${workspaceId}/machines/${machineId}/membership`, {})
 }
 
 export async function updateMachine(
