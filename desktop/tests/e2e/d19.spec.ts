@@ -3,7 +3,9 @@
 // when the machine was removed outright. Runs on the home a US1 run left behind (E2E_HOME): an
 // app already linked and signed in.
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 
@@ -59,6 +61,32 @@ async function myMachines(token: string): Promise<{ id: string }[]> {
   const response = await fetch(`${SERVER}/v1/me/machines`, { headers: { Authorization: `Bearer ${token}` } })
   return (await response.json()) as { id: string }[]
 }
+
+// The last test on this home (us1.spec.ts leaves it linked for this one): nothing of it stays on
+// the machine — not its OS service, not its daemon.
+test.afterAll(() => {
+  if (!process.env.E2E_HOME) return
+  const unit = `armarius-desktop-daemon-test-${createHash('sha256').update(HOME).digest('hex').slice(0, 8)}.service`
+  const systemctl = (...args: string[]) => {
+    try {
+      execFileSync('systemctl', ['--user', ...args], { stdio: 'ignore' })
+    } catch {
+      // not there
+    }
+  }
+  systemctl('disable', '--now', unit)
+  rmSync(join(homedir(), '.config', 'systemd', 'user', unit), { force: true })
+  systemctl('daemon-reload')
+  systemctl('reset-failed', unit)
+  const binary = join(HOME, 'daemon', 'bin', 'armarius-daemon')
+  if (existsSync(binary)) {
+    try {
+      execFileSync(binary, ['stop', '-config', join(HOME, 'daemon', 'daemon.json')], { env: { HOME: homedir(), PATH: '/usr/bin:/bin' }, stdio: 'ignore' })
+    } catch {
+      // already stopped
+    }
+  }
+})
 
 test('D19: an expired token comes back for the same machine; a removed machine comes back as a new one', async () => {
   test.skip(!process.env.E2E_HOME || !process.env.E2E_APP || !process.env.E2E_SHELL, 'set E2E_HOME, E2E_APP, E2E_SHELL')

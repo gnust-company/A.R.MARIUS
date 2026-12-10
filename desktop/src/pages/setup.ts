@@ -28,6 +28,9 @@ async function main(): Promise<void> {
     else notice.textContent = t('setup.notArmarius', { url })
     input.focus()
   })
+  // Usable only now: a press before the handler above is attached would submit the form the
+  // browser's own way and reload the page, losing what was typed.
+  button.disabled = false
 }
 
 void main()
