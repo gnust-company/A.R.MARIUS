@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
+  AppWindow,
   Bot,
   CloudOff,
   Cpu,
@@ -29,18 +30,24 @@ import {
   Minus,
   Plug,
   Plus,
+  PlusCircle,
   RefreshCw,
   Terminal,
   Trash2,
   WifiOff,
 } from 'lucide-react';
 import {
+  bringMachineIn,
   listMachines,
+  myMachines,
   removeMachine,
+  takeMachineOut,
   updateMachine,
   type MachineDTO,
   type MachineWorkplaceDTO,
+  type OwnedMachineDTO,
 } from '@/lib/api';
+import { machineRights, machinesToBringIn } from '@/lib/machineRights';
 import PageTitle from '@/components/PageTitle';
 import StatusChip from '@/components/StatusChip';
 import { DOCS } from '@/lib/docs';
@@ -235,29 +242,32 @@ function Machine({
   onRemoved: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  // Removing a machine withdraws its credential, and nothing brings it back — the daemon has
-  // to link again. So it asks first, and the question names the machine rather than saying
-  // "are you sure": a person with four machines on screen needs to know which one this is.
+  // Two ways to remove a machine, and they do very different things (spec 004 FR-006e): out of
+  // this workspace only, where it keeps its token and every other workspace; or outright, where
+  // its token stops working and the daemon has to link again. So it asks which, and the question
+  // names the machine: a person with four machines on screen needs to know which one this is.
   const [confirming, setConfirming] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const [removing, setRemoving] = useState<'leave' | 'remove' | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const { workspaceId } = useParams();
   const online = machine.reachable;
-  // Its owner manages their machine; an owner of the workspace manages any (spec 005 FR-028).
   const me = useAppStore((s) => s.currentUser?.id);
   const myRole = useAppStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.myRole);
   const mine = Boolean(machine.owner_user_id && machine.owner_user_id === me);
-  const mayManage = mine || myRole === 'owner';
+  // Out of this workspace: its owner or an owner of the workspace. Outright, and the ceiling,
+  // which counts across every workspace it serves: its owner only (FR-006f).
+  const rights = machineRights(machine, me, myRole);
 
-  function remove() {
+  function remove(how: 'leave' | 'remove') {
     if (!workspaceId) return;
-    setRemoving(true);
+    setRemoving(how);
     setRemoveError(null);
-    removeMachine(workspaceId, machine.id)
+    const call = how === 'leave' ? takeMachineOut(workspaceId, machine.id) : removeMachine(workspaceId, machine.id);
+    call
       .then(() => onRemoved(machine.id))
       .catch((e) => {
         setRemoveError(errorText(e, t));
-        setRemoving(false);
+        setRemoving(null);
         setConfirming(false);
       });
   }
@@ -280,9 +290,21 @@ function Machine({
             <p className={cn('eyebrow', online && 'text-success')}>
               {online ? t('machines.online') : t('machines.offline')}
             </p>
-            <h2 className="mt-[3px] mb-px truncate font-display text-[22px] font-normal leading-tight tracking-[-0.015em] text-ink-strong sm:text-[24px]">
-              {machine.display_name || t('machines.unnamed')}
-            </h2>
+            <div className="mt-[3px] mb-px flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+              <h2 className="min-w-0 truncate font-display text-[22px] font-normal leading-tight tracking-[-0.015em] text-ink-strong sm:text-[24px]">
+                {machine.display_name || t('machines.unnamed')}
+              </h2>
+              {/* Linked by the desktop app rather than by hand (spec 004 FR-008). */}
+              {machine.linked_by === 'desktop' && (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-sapphire/30 bg-sapphire-soft px-1.5 py-0.5 font-body text-[11px] font-medium text-sapphire-strong"
+                  data-testid="machine-desktop-badge"
+                >
+                  <AppWindow className="h-3.5 w-3.5" aria-hidden />
+                  {t('machines.desktopBadge')}
+                </span>
+              )}
+            </div>
             {machine.owner_name && (
               <p className="truncate font-body text-[12px] text-ink" data-testid="machine-owner">
                 {mine ? t('machines.yours') : t('machines.ownedBy', { name: machine.owner_name })}
@@ -314,7 +336,7 @@ function Machine({
           </div>
         </div>
 
-        {mayManage ? (
+        {rights.mayTune ? (
           <CeilingStepper machine={machine} onChanged={onChanged} />
         ) : (
           <p className="self-center font-body text-[12px] text-ink-light">
@@ -367,12 +389,12 @@ function Machine({
         </p>
       )}
 
-      {/* Removing a machine is the only way to take its token back, and there is no undo:
-          the daemon has to link again. So it asks, and the question names the machine. */}
-      {mayManage && (
+      {rights.mayLeave && (
       <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line px-[19px] py-3 md:px-6">
-        <p className="min-w-0 flex-[1_1_240px] font-body text-[12px] text-ink-muted">{t('machines.ceilingHint')}</p>
-        {!confirming && mayManage && (
+        <p className="min-w-0 flex-[1_1_240px] font-body text-[12px] text-ink-muted">
+          {rights.mayTune ? t('machines.ceilingHint') : t('machines.notYoursHint')}
+        </p>
+        {!confirming && (
           <button type="button" onClick={() => setConfirming(true)} className="btn btn-ghost btn-sm text-danger hover:enabled:text-danger">
             <Trash2 className="h-4 w-4" aria-hidden /> {t('machines.remove')}
           </button>
@@ -381,16 +403,30 @@ function Machine({
       )}
 
       {confirming && (
-        <div className="mx-[18px] mb-4 flex flex-wrap items-center gap-2 rounded-md border border-danger/30 bg-danger-soft px-4 py-3 md:mx-6">
-          <span className="min-w-0 flex-[1_1_260px] font-body text-body-sm text-ink">
-            {t('machines.removeConfirm', { name: machine.display_name || machine.id })}
-          </span>
-          <button type="button" onClick={() => setConfirming(false)} disabled={removing} className="btn btn-secondary btn-sm">
+        <div className="mx-[18px] mb-4 rounded-md border border-danger/30 bg-danger-soft px-4 py-3 md:mx-6" data-testid="machine-remove-choice">
+          <p className="font-body text-body-sm font-medium text-ink-strong">
+            {t('machines.removeAsk', { name: machine.display_name || machine.id })}
+          </p>
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <div className="min-w-0 sm:flex-[1_1_240px]">
+              <button type="button" onClick={() => remove('leave')} disabled={removing !== null} className="btn btn-secondary btn-sm">
+                {removing === 'leave' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                {t('machines.leaveThis')}
+              </button>
+              <p className="mt-1.5 font-body text-[12px] leading-snug text-ink-light">{t('machines.leaveThisHint')}</p>
+            </div>
+            {rights.mayRemove && (
+              <div className="min-w-0 sm:flex-[1_1_240px]">
+                <button type="button" onClick={() => remove('remove')} disabled={removing !== null} className="btn btn-danger btn-sm">
+                  {removing === 'remove' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                  {t('machines.removeForGood')}
+                </button>
+                <p className="mt-1.5 font-body text-[12px] leading-snug text-ink-light">{t('machines.removeForGoodHint')}</p>
+              </div>
+            )}
+          </div>
+          <button type="button" onClick={() => setConfirming(false)} disabled={removing !== null} className="btn-text mt-3 text-[13px]">
             {t('machines.removeNo')}
-          </button>
-          <button type="button" onClick={remove} disabled={removing} className="btn btn-danger btn-sm">
-            {removing && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-            {t('machines.removeYes')}
           </button>
         </div>
       )}
@@ -409,14 +445,22 @@ export default function Machines() {
   const { workspaceId } = useParams();
   const { t } = useTranslation();
   const [machines, setMachines] = useState<MachineDTO[] | null>(null);
+  const [owned, setOwned] = useState<OwnedMachineDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
+  const [bringing, setBringing] = useState<string | null>(null);
+  const [bringError, setBringError] = useState<string | null>(null);
 
   // No state set on the way in, only on the way back: the first read is announced by
   // `machines` still being null, and the spinner on the button belongs to the person who
   // pressed it.
   const load = useCallback(() => {
     if (!workspaceId) return Promise.resolve();
+    // The person's own machines too: those not here yet are offered to bring in (FR-006b). A
+    // failure there only hides the offer; the list of this workspace's machines still shows.
+    void myMachines()
+      .then(setOwned)
+      .catch(() => setOwned([]));
     return listMachines(workspaceId)
       .then((rows) => {
         setMachines(rows);
@@ -424,6 +468,57 @@ export default function Machines() {
       })
       .catch((e) => setError(errorText(e, t)));
   }, [workspaceId, t]);
+
+  function bringIn(machineId: string) {
+    if (!workspaceId) return;
+    setBringing(machineId);
+    setBringError(null);
+    bringMachineIn(workspaceId, machineId)
+      .then(() => load())
+      .catch((e) => setBringError(errorText(e, t)))
+      .finally(() => setBringing(null));
+  }
+
+  const toBringIn = machines ? machinesToBringIn(owned, machines) : [];
+  const bringInSection =
+    toBringIn.length > 0 ? (
+      <section className="surface flex flex-col gap-4 px-[18px] py-5 sm:px-[22px]" data-testid="machines-bring-in">
+        <div className="flex items-start gap-3">
+          <PlusCircle className="mt-0.5 h-[22px] w-[22px] shrink-0 text-sapphire-strong" aria-hidden />
+          <div className="min-w-0">
+            <h3 className="font-display text-[20px] font-normal text-ink-strong">{t('machines.bringInTitle')}</h3>
+            <p className="mt-1 font-body text-[13px] leading-relaxed text-ink-light">{t('machines.bringInBody')}</p>
+          </div>
+        </div>
+        <ul className="flex flex-col gap-2">
+          {toBringIn.map((machine) => (
+            <li
+              key={machine.id}
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md border border-line px-4 py-3"
+            >
+              <div className="min-w-0">
+                <p className="truncate font-body text-body-md font-medium text-ink-strong">
+                  {machine.display_name || t('machines.unnamed')}
+                </p>
+                <p className="truncate font-mono text-[11px] text-ink-muted">
+                  {machine.platform}
+                  {machine.linked_by === 'desktop' ? ` · ${t('machines.desktopBadge')}` : ''}
+                </p>
+              </div>
+              <button type="button" onClick={() => bringIn(machine.id)} disabled={bringing !== null} className="btn btn-primary btn-sm">
+                {bringing === machine.id && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                {t('machines.bringIn')}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {bringError && (
+          <p className="font-body text-body-sm text-danger" role="alert">
+            {bringError}
+          </p>
+        )}
+      </section>
+    ) : null;
 
   useEffect(() => {
     void load();
@@ -483,6 +578,7 @@ export default function Machines() {
           </span>
           <h2 className="font-display text-display-sm text-ink-strong">{t('machines.empty.title')}</h2>
           <p className="mt-2 max-w-xl font-body text-body-md text-ink-light">{t('machines.empty.description')}</p>
+          {bringInSection && <div className="mt-6 w-full max-w-2xl text-left">{bringInSection}</div>}
           {/* Two ways out, because the old screen offered none: it named a command and left the
               reader to work out what a daemon is and where to get one (FR-008h). */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
@@ -522,6 +618,8 @@ export default function Machines() {
               />
             ))}
           </div>
+
+          {bringInSection}
 
           <section className="flex flex-col gap-3 rounded-lg border border-dashed border-line-strong px-[18px] py-5 sm:flex-row sm:items-center sm:gap-[15px] sm:px-[22px]">
             <Terminal className="h-[23px] w-[23px] shrink-0 text-gold" aria-hidden />
