@@ -40,6 +40,7 @@ bị gọi.
 
 | Trang | Đọc khi |
 | --- | --- |
+| [App desktop](desktop-app.md) | Bạn muốn có một máy chạy agent mà không mở terminal: cài app, đăng nhập, xong |
 | [Máy và daemon](machines-and-daemon.md) | Bạn cần cài daemon, nối máy, hoặc máy đang báo *không nhận việc được* |
 
 ## Đội ngũ
