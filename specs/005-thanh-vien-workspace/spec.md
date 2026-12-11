@@ -331,6 +331,10 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
   - cho owner **nhận lại** các agent ấy (chuyển chủ sang mình), để giữ được chỉ dẫn, skill và lịch sử;
   - huỷ các lượt chạy chính người ấy khởi động;
   - chuyển thư đang chờ của người ấy theo FR-033.
+
+  *Ghi chú 2026-12-11 (đặc tả 004, FR-006b):* từ khi một máy phục vụ được nhiều workspace, *đóng runtime* ở
+  đây nghĩa là máy **rời workspace này**: nó **không** bị gỡ hẳn, vẫn giữ token và vẫn phục vụ các workspace
+  khác của người ấy.
 - **FR-017**: Agent chủ nhà của workspace (Livia) KHÔNG ĐƯỢC ngừng theo FR-016: chủ của nó chuyển sang một owner còn lại
   (như Multica chuyển Mika cho một admin).
 
@@ -360,6 +364,8 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
 - **FR-027**: Mọi ô chọn runtime PHẢI chỉ liệt kê runtime người đang xem được dùng theo FR-025; server PHẢI từ chối cả khi
   ô chọn bị bỏ qua, bằng đúng lỗi *chỗ đặt không dùng được* đang có, không lộ máy ấy của ai.
 - **FR-028**: Owner PHẢI đổi được tên và gỡ được máy của người khác trong workspace (để dọn máy của người đã đi).
+  *Thu hẹp bởi FR-006f của đặc tả 004 (2026-12-11):* với máy của người khác, owner chỉ gỡ được máy **khỏi
+  workspace này**; gỡ hẳn máy và đổi trần lượt chạy là việc của chủ máy, vì máy có thể phục vụ nhiều workspace.
 
 **Người duyệt (Patron) và Hộp thư**
 

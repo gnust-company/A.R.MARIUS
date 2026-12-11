@@ -429,6 +429,11 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
 - **FR-001d**: Một máy PHẢI **gỡ được** khỏi không gian làm việc, và gỡ nó PHẢI **thu lại giấy tờ
   của nó**. *Người chủ hỏi 2026-09-07: "tại sao thêm máy lại không xóa được máy?"*
 
+  *Ghi chú 2026-12-11 (đặc tả 004, FR-006e):* máy giờ thuộc một người và phục vụ được nhiều không gian làm
+  việc, nên gỡ máy tách làm hai: **gỡ khỏi một không gian làm việc** (máy giữ token và các nơi khác; chủ máy
+  hoặc Chủ workspace) và **gỡ hẳn máy** (như mô tả dưới đây; chỉ chủ máy). FR-001 *nối vào đúng một không
+  gian làm việc* đã được thay bằng FR-006 tới FR-006f của đặc tả 004.
+
   Đây không phải chuyện gọn gàng. Mỗi máy đã nối giữ một **token còn sống**, nên trước điều khoản
   này một cái máy cho nghỉ, bán đi hay mất đều giữ giấy tờ đi làm chừng nào hàng của nó còn đứng
   đó, và không ai thu lại được. FR-001 cho một đường vào mà không có đường ra.
@@ -995,6 +1000,9 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
   *Chốt 2026-09-07, người chủ: "click chọn runtime tôi đé hiểu sao lại gọi là Chỗ làm?"*
 - **FR-008m**: Daemon PHẢI **chạy nền** mà không cần giữ một terminal mở (chốt 2026-09-28, người chủ: *"chạy
   mỗi lần phải chạy lại thủ công rất phiền"*).
+  *Ghi chú 2026-12-11 (đặc tả 004, FR-011):* với daemon của app desktop, chính app cài dịch vụ hệ điều hành
+  (systemd `--user` tên `armarius-desktop-daemon`; Task Scheduler trên Windows), chạy `start -foreground`, tắt
+  được trong cài đặt của app. Daemon cài bằng tay vẫn theo tài liệu như dưới đây.
   - `armarius-daemon start` PHẢI chạy nền **mặc định**: tách khỏi terminal — đóng terminal không dừng daemon —
     và ghi mọi thứ nó nói ra `daemon.log` cạnh file cấu hình. `start` chỉ báo *đã chạy* khi daemon đã đăng ký
     xong runtime của máy; daemon chết ngay lúc khởi động (token hỏng, server không tới được…) thì `start`
@@ -1175,6 +1183,8 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
 - **FR-014d**: Token của daemon PHẢI gia hạn được. Daemon ĐƯỢC PHÉP hỏi gia hạn theo nhịp bất kỳ, và
   **server là bên quyết** đã tới lúc gia hạn hay chưa — daemon KHÔNG ĐƯỢC tự tính hạn dùng của token mình
   đang giữ.
+  *Ghi chú 2026-12-11:* FR-021 của đặc tả 004 đặt nhịp ấy: daemon hỏi lúc khởi động và mỗi 6 giờ, ghi lỗi gia
+  hạn vào `token_renew_error`, và `token_rejected` khi server trả 401 (app desktop đọc thành *phải đăng nhập lại*).
 - **FR-014e**: Token của daemon bị **thu hồi giữa lúc một lượt chạy đang diễn ra** thì xử **đúng như mọi
   kiểu agent tắt tiếng khác**: lượt chạy im, động cơ số 1 quá hạn, vòng quét nổi cờ, leo thang phục hồi.
   KHÔNG dựng đường xử riêng — Multica cũng không có đường nào cho ca này, và luật động cơ đẩy của ta đã bắt
