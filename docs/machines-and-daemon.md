@@ -117,7 +117,13 @@ armarius-daemon login -server <địa-chỉ-bạn-mở-Armarius>
 > cầu daemon vừa gọi, nên nó luôn là địa chỉ bạn tới được.
 
 Nó **tự mở trang phê duyệt** ra, với mã đã nằm sẵn trên địa chỉ. Trên trang ấy bạn thấy máy nào
-đang hỏi, chọn không gian làm việc, rồi bấm **Đồng ý**. Không phải chép mã sang đâu cả.
+đang hỏi rồi bấm **Đồng ý**. Không phải chép mã sang đâu cả, và cũng không phải chọn không gian
+làm việc: máy được nối **cho bạn**, và tự phục vụ mọi không gian làm việc bạn là **Chủ workspace**.
+Không gian làm việc bạn chỉ là thành viên thì bạn tự thêm máy vào ở màn **Máy** của nơi ấy (xem
+[Một máy, nhiều không gian làm việc](#một-máy-nhiều-không-gian-làm-việc)).
+
+> Dùng **app desktop** thì không có bước này: đăng nhập trong app là app tự nối máy, không mở
+> trang phê duyệt nào ([App desktop](desktop-app.md)).
 
 > ⚠️ **Agent chạy trên máy này được làm mọi việc nó xin làm — chạy lệnh, sửa tệp — không ai duyệt
 > từng bước.**
@@ -164,22 +170,21 @@ cầm là token đúc cho một lượt chạy.
 
 ### Chạy `login` trên một máy đã nối
 
-Mỗi máy nối vào **đúng một** không gian làm việc. Chạy `login` lần nữa — để chuyển máy sang không
-gian làm việc khác, hay sang tài khoản khác — là **thay** kết nối cũ. Nên trước khi làm gì, `login`
-nói máy đang nối với đâu, nói điều gì sẽ xảy ra, rồi hỏi:
+Mỗi máy được nối cho **đúng một** tài khoản. Chạy `login` lần nữa — để chuyển máy sang tài khoản
+khác, hay sang server khác — là **thay** kết nối cũ. Nên trước khi làm gì, `login` nói máy đang nối
+với đâu, nói điều gì sẽ xảy ra, rồi hỏi:
 
 ```
 This machine is already linked:
   Server:     https://armarius.example.com
-  Workspace:  …
   Machine:    … (tên-máy)
 Logging in again replaces that link in ~/.armarius/daemon.json. …
 Replace the current link? [y/N]
 ```
 
 - Mặc định là **không**: Enter, hay gõ bất cứ gì khác `y`, thì không đổi gì cả.
-- Máy cũ **vẫn nằm** trong không gian làm việc cũ cho tới khi bạn gỡ nó ở màn **Máy**; agent đặt
-  trên nó sẽ offline khi daemon chạy với kết nối mới.
+- Máy cũ **vẫn nằm** trong các không gian làm việc cũ cho tới khi bạn gỡ nó ở màn **Máy**; agent
+  đặt trên nó sẽ offline khi daemon chạy với kết nối mới.
 - **Daemon đang chạy vẫn dùng kết nối cũ** cho tới khi được khởi động lại. Nối xong thì chạy
   `armarius-daemon stop` rồi `armarius-daemon start`. Trong lúc chưa khởi động lại, `status` nói rõ
   daemon đang chạy với máy nào và file cấu hình đã trỏ sang máy nào.
@@ -202,13 +207,28 @@ log, rồi trả terminal lại cho bạn. Đóng terminal không làm daemon d�
 
 ```sh
 armarius-daemon stop                 # dừng — đợi các lượt đang chạy xong trước
-armarius-daemon status               # đang làm gì, log ở đâu
-armarius-daemon status -json         # như trên, cho script
+armarius-daemon status               # đang làm gì, log ở đâu, chỗ làm ở từng không gian làm việc
+armarius-daemon status -json         # như trên, cho script (in ra cả khi daemon không chạy)
 tail -f ~/.armarius/daemon.log       # daemon đang nói gì
 armarius-daemon start -foreground    # chạy ngay trong terminal này, Ctrl-C để dừng
 ```
 
+**Token của máy tự gia hạn.** Daemon hỏi server lúc khởi động và mỗi 6 giờ; server quyết lúc nào
+cấp hạn mới, nên máy không tự rơi ra sau 90 ngày. Gia hạn hỏng thì `status` nói lý do, và token cũ
+vẫn dùng tới khi hết hạn.
+
+**Nối bằng script.** Có sẵn token máy (ví dụ app desktop vừa xin từ server) thì đưa qua stdin, không
+mở trình duyệt, không hỏi gì; token không bao giờ nằm trên dòng lệnh, nên không hiện trong `ps`:
+
+```sh
+printf '%s' "$TOKEN" | armarius-daemon login -token-stdin -server <địa-chỉ> -machine <mã-máy> -config <tệp>
+```
+
 ### Tự bật lại khi máy khởi động lại
+
+> Dùng **app desktop** thì app tự cài dịch vụ này cho daemon của nó (tên
+> `armarius-desktop-daemon`, không đụng một dịch vụ `armarius-daemon` bạn tự cài), tắt được trong
+> cài đặt của app. Phần dưới đây là cho daemon cài bằng tay.
 
 Chạy nền không có nghĩa là tự bật lại sau khi máy khởi động lại — việc đó là của bộ quản dịch vụ
 của hệ điều hành. Trên Linux, cài daemon thành dịch vụ **của chính bạn**, không phải của `root`:
@@ -286,7 +306,8 @@ Một **runtime** là một cặp (agent CLI có trên máy đó × không gian 
 Nhận việc là **runtime**, không phải cái máy. Nên `claude` cạn hạn mức không kéo theo `codex`
 trên cùng máy ấy — hai runtime khác nhau, hai tài khoản khác nhau.
 
-Mỗi runtime có một **trần số lượt chạy đồng thời**, đổi được ngay trên màn hình Máy. Trần mới
+Mỗi **máy** có một **trần số lượt chạy đồng thời**, đếm chung cho mọi không gian làm việc máy
+phục vụ: một máy phục vụ ba nơi không chạy gấp ba. Chủ máy đổi được ngay trên màn hình Máy. Trần mới
 có hiệu lực **từ lần máy xin việc kế tiếp**: hạ trần là ngừng đưa thêm, không phải thu về thứ
 đã ra khỏi tay.
 
@@ -304,7 +325,9 @@ runtime:
 | --- | :---: | :---: | :---: |
 | Thấy máy trên màn **Máy** | ✓ | ✓ | ✓ |
 | Tạo agent, hay đặt agent, lên runtime của máy | ✓ | ✓ | — |
-| Đổi tên, đổi trần lượt chạy, gỡ máy | ✓ | ✓ | — |
+| Gỡ máy **khỏi không gian làm việc này** | ✓ | ✓ | — |
+| Gỡ hẳn máy, đổi trần lượt chạy | ✓ | — | — |
+| Thêm máy vào một không gian làm việc mình là thành viên | ✓ | — | — |
 
 Màn **Máy** ghi chủ của từng máy (*Máy của bạn*, *Máy của …*). Ô chọn runtime khi tạo agent chỉ liệt
 kê runtime bạn dùng được. Chủ workspace chọn runtime trên máy của người khác thì ô chọn ghi rõ agent sẽ
@@ -314,8 +337,40 @@ máy biết máy mình đang chạy agent của ai.
 Runtime **không chia sẻ** được cho thành viên khác. Muốn một đồng nghiệp chạy agent của họ thì họ nối
 máy của chính họ.
 
-Chủ máy rời workspace, hay bị gỡ, thì máy của họ rời theo, như khi gỡ máy ở màn Máy. Agent của người
-khác đặt trên máy ấy thành *chưa có chỗ làm*.
+Chủ máy rời workspace, hay bị gỡ, thì máy của họ rời **workspace ấy**, như khi gỡ máy khỏi một
+workspace ở màn Máy: agent của người khác đặt trên máy ở đó thành *chưa có chỗ làm*. Máy **không** bị
+gỡ hẳn: nó giữ token và vẫn phục vụ các workspace khác của chủ máy.
+
+---
+
+## Một máy, nhiều không gian làm việc
+
+Một máy thuộc về một người và phục vụ được nhiều không gian làm việc. Ở mỗi nơi, mỗi agent CLI trên
+máy là **một runtime riêng của nơi ấy**, nên màn Máy của nơi này không cho biết máy còn phục vụ nơi
+nào khác.
+
+Máy **tự vào** một không gian làm việc đúng hai lúc:
+
+- **lúc nối máy**: mọi nơi người nối là Chủ workspace;
+- **lúc chủ máy tạo không gian làm việc mới**: máy có runtime ở đó ngay, không phải nối lại.
+
+Ngoài hai lúc ấy, kể cả khi bạn nhận lời mời vào một nơi khác, máy **không** tự vào. Ở màn **Máy**
+của nơi ấy, mục *Máy của bạn chưa phục vụ workspace này* có nút **Thêm máy này vào workspace**. Bấm
+thì máy có runtime ở đó trong vòng một phút, không phải nối lại. Hãy biết trước điều này: Chủ
+workspace ở đó sẽ đặt được agent lên máy bạn, và agent ấy chạy bằng tài khoản agent CLI của bạn
+trên máy đó.
+
+**Gỡ máy** có hai kiểu, màn Máy hỏi bạn chọn kiểu nào:
+
+| | Gỡ khỏi workspace này | Gỡ hẳn máy |
+| --- | --- | --- |
+| Ai làm được | Chủ máy, Chủ workspace | Chỉ chủ máy |
+| Ở workspace này | Runtime đóng, agent đặt trên đó thành *chưa có chỗ làm* | Như bên trái |
+| Ở workspace khác | Không đổi gì | Máy rời mọi nơi |
+| Token của máy | Giữ nguyên | Ngừng dùng được; daemon phải nối lại |
+
+Máy do **app desktop** nối có dấu *Ứng dụng desktop* trên màn Máy, để phân biệt với máy cài daemon
+bằng tay.
 
 ---
 
@@ -339,6 +394,7 @@ Một runtime đóng thì **mọi agent ngồi ở đó** chuyển sang *mất l
 
 ## Đọc thêm
 
+- [App desktop](desktop-app.md) — cài app là có một máy chạy agent, không mở terminal
 - [`daemon/README.md`](../daemon/README.md) — bảng đầy đủ mọi thiết lập, chạy như dịch vụ hệ
   thống, nâng cấp không cắt ngang lượt chạy đang chạy
 - [Agent](agents.md) — vì sao một agent *đang nối* hay *mất liên lạc*

@@ -43,7 +43,7 @@ những cái người khác mời bạn vào.
 | Đặt agent lên máy của người khác | ✓ | — | — |
 | Sửa cấu hình agent của người khác | ✓ | — | — |
 | Nhận lại agent của người đã rời | ✓ | — | — |
-| Đổi tên, gỡ máy của người khác | ✓ | — | — |
+| Gỡ máy của người khác khỏi workspace này | ✓ | — | — |
 | Nhận mọi thư chờ duyệt của workspace | ✓ | — | — |
 
 *Người quản lý* chỉ hơn *Thành viên* ở bốn dòng quản lý. Họ không thấy thêm thư nào và không dùng được
@@ -92,6 +92,10 @@ máy**, nên không ai khác tự đặt agent lên máy của bạn được. C
 Chủ workspace đặt agent lên máy của người khác thì ô chọn runtime ghi rõ *Máy của …*, kèm lời nhắc agent sẽ
 chạy bằng tài khoản CLI của người ấy. Chủ máy vẫn thấy agent ấy trong danh sách agent trên máy mình.
 
+Chủ workspace chỉ gỡ được máy của người khác **khỏi workspace này**; gỡ hẳn máy và đổi trần lượt chạy
+là việc của chủ máy, vì một máy có thể phục vụ nhiều workspace. Máy cũng không tự vào workspace bạn
+được mời vào: bạn tự thêm nó ở màn **Máy** của nơi ấy.
+
 Chi tiết ở trang [Máy và daemon](machines-and-daemon.md#máy-thuộc-về-ai).
 
 ---
@@ -129,7 +133,7 @@ Những gì họ mang vào thì đi theo họ:
 
 | Thứ | Sau khi họ đi |
 | --- | --- |
-| **Máy của họ** | Rời workspace. Agent của người khác đặt trên máy ấy thành *chưa có chỗ làm* |
+| **Máy của họ** | Rời workspace này. Agent của người khác đặt trên máy ấy ở đây thành *chưa có chỗ làm*. Máy không bị gỡ hẳn: vẫn giữ token và vẫn phục vụ các workspace khác của họ |
 | **Agent của họ** | **Tạm ngừng**: ngoại tuyến, không nhận việc mới, không hiện trong ô chọn. Lượt chạy đang chạy bị dừng có ghi lý do |
 | **Đầu việc agent ấy đang giữ** | Đi đúng đường của đầu việc có agent mất liên lạc: chuyển sang *bị chặn*, rồi thang leo báo Trưởng dự án |
 | **Livia** | Không tạm ngừng. Chuyển sang một Chủ workspace còn lại |

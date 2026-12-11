@@ -51,6 +51,11 @@ có agent nào chạy được. Bước *nối máy* có ba phần — **cài**,
 từng phần khi hệ thống thấy nó xong, không cần tải lại trang. Phần *chạy* xong thì màn hình tự sang
 bước *agent đầu tiên*.
 
+> **Trên Linux, cách ngắn nhất là [app desktop](desktop-app.md):** cài app, nhập địa chỉ server, đăng
+> nhập trong app. App tự nối máy và tự chạy daemon; bước *nối máy* hiện tiến độ thay cho các lệnh
+> bên dưới và tự đi tiếp. Phần dưới đây là cho máy cài daemon bằng tay (server không màn hình, macOS,
+> hay khi bạn muốn tự quản daemon).
+
 **Linux / macOS** — một dòng:
 
 ```sh
