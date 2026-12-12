@@ -650,77 +650,64 @@ class DaemonWorkplaceService:
             for machine in machines
         ]
 
-    async def set_ceiling(
-        self, workspace_id: UUID, machine_id: UUID, ceiling: int
-    ) -> LinkedMachine | None:
-        """Set how many runs one machine may hold at once (FR-008). None if it is not here.
+    async def update(
+        self,
+        workspace_id: UUID,
+        machine_id: UUID,
+        *,
+        name: str | None = None,
+        ceiling: int | None = None,
+    ) -> tuple[LinkedMachine, list[UUID]] | None:
+        """Change what the machine's owner may change, in one go: its name (spec 005 FR-028,
+        T062), its ceiling (FR-008), or both. None if the machine is not here.
 
-        The number is the **server's**, which is the whole of FR-008d: a daemon reports the
-        slots it believes are free and the claim takes the smaller of the two, so this column
-        is the half that cannot be talked up by a machine reporting optimistically. Until it
-        could be written it was a constant 1 in a migration's default, and a constant is not
-        the adjustable ceiling FR-008 asks for — it is a ceiling nobody can reach.
+        Both values are checked **before** anything is written, and both are written in one
+        commit: a request that names the machine and sets an out-of-range ceiling changes
+        nothing, rather than renaming it and then refusing.
 
-        Scoped by workspace as well as by id, so a machine in somebody else's workspace
-        answers exactly like one that does not exist (Constitution I).
+        The ceiling is the **server's** half of FR-008d: a daemon reports the slots it believes
+        are free and the claim takes the smaller of the two. It takes effect on the **next** ask
+        for work; runs already out are not recalled.
 
-        Takes effect on the **next** ask for work. Runs already out are not recalled: the
-        claim is what reads this number, and a run past that point is being executed on a
-        machine that was told to have it.
+        The name is the machine's, one for every workspace it serves (decided 2026-12-12); the
+        caller has already been checked to be its owner. From then on the hostname the machine
+        reports when it is linked again no longer replaces it. Answers the machine as this
+        workspace sees it, and — when the name changed — every workspace it serves, so each can
+        be told to look again.
         """
-        if not MIN_CEILING <= ceiling <= MAX_CEILING:
+        given = None if name is None else name.strip()
+        if given is not None and not given:
+            raise BadRequest("machine_name_empty")
+        if ceiling is not None and not MIN_CEILING <= ceiling <= MAX_CEILING:
             raise BadRequest(
                 "machine_ceiling_out_of_range",
                 least=str(MIN_CEILING),
                 most=str(MAX_CEILING),
             )
+        renamed_in: list[UUID] = []
         async with self._sessions()() as session:
             row = await _serving(session, workspace_id, machine_id)
             if row is None:
                 return None
-            row.max_concurrent = ceiling
-            await session.commit()
-        # Read back through the one place that assembles this shape, rather than patching a
-        # copy here: the screen that made the change redraws from this answer, and a second
-        # assembly is a second chance for the two to disagree.
-        for machine in await self.list_machines(workspace_id):
-            if machine.id == machine_id:
-                return machine
-        return None  # pragma: no cover - unlinked between the write and the read
-
-    async def rename(
-        self, workspace_id: UUID, machine_id: UUID, name: str
-    ) -> tuple[LinkedMachine, list[UUID]] | None:
-        """Give a machine the name its owner chose (spec 005 FR-028, T062). None if not here.
-
-        One name for the machine, in every workspace it serves (decided 2026-12-12): the caller
-        has already been checked to be its owner. From now on the name the machine reports about
-        itself when it is linked again no longer replaces this one. Answers the machine as this
-        workspace sees it, and every workspace it serves, so each can be told to look again.
-        """
-        given = name.strip()
-        if not given:
-            raise BadRequest("machine_name_empty")
-        async with self._sessions()() as session:
-            row = await _serving(session, workspace_id, machine_id)
-            if row is None:
-                return None
-            row.display_name = given[:200]
-            row.name_given = True
-            row.updated_at = utcnow()
-            served = list(
-                (
-                    await session.execute(
-                        select(MachineWorkspaceModel.workspace_id).where(
-                            MachineWorkspaceModel.machine_id == machine_id
+            if given is not None:
+                row.display_name = given[:200]
+                row.name_given = True
+                row.updated_at = utcnow()
+                renamed_in = sorted(
+                    (
+                        await session.execute(
+                            select(MachineWorkspaceModel.workspace_id).where(
+                                MachineWorkspaceModel.machine_id == machine_id
+                            )
                         )
-                    )
-                ).scalars()
-            )
+                    ).scalars()
+                )
+            if ceiling is not None:
+                row.max_concurrent = ceiling
             await session.commit()
         for machine in await self.list_machines(workspace_id):
             if machine.id == machine_id:
-                return machine, sorted(served)
+                return machine, renamed_in
         return None  # pragma: no cover - unlinked between the write and the read
 
     async def owner_of(self, workspace_id: UUID, machine_id: UUID) -> UUID | None | bool:
