@@ -118,8 +118,6 @@ trong lịch sử, đúng nguồn kích hoạt, có log và chữ kết quả.
    ấy, và automation ở trạng thái *đang bật*.
 3. **Given** đến giờ chạy và runtime online, **When** lịch kích hoạt, **Then** một lượt chạy bắt đầu; An thấy trạng thái và
    log chạy theo thời gian thực mà không phải tải lại trang; xong thì chữ kết quả hiện trong chi tiết lượt chạy, và An nhận một thư trong Hộp thư; bấm thư thì mở đúng lượt chạy ấy.
-8. **Given** prompt bảo agent làm báo cáo PDF, **When** agent nộp tệp trong lượt chạy, **Then** chi tiết lượt chạy có tệp ấy
-   để tải, bên cạnh chữ kết quả.
 4. **Given** đến giờ chạy mà máy offline, **When** lịch kích hoạt, **Then** lượt chạy được ghi là *bỏ qua* với lý do
    *runtime offline*; không có gì xếp hàng chờ máy lên.
 5. **Given** automation đang bật, **When** An bấm *Chạy thử* và gõ thêm một dòng chữ đầu vào, **Then** một lượt chạy bắt đầu
@@ -128,6 +126,8 @@ trong lịch sử, đúng nguồn kích hoạt, có log và chữ kết quả.
    **Then** C không thấy automation ấy.
 7. **Given** An đổi mức hiển thị thành *cả workspace xem được*, **When** C mở trang Automation, **Then** C thấy automation,
    lịch sử, log và kết quả của nó, nhưng không có nút sửa, chạy, tạm dừng, và không thấy URL webhook hay khoá API.
+8. **Given** prompt bảo agent làm báo cáo PDF, **When** agent nộp tệp trong lượt chạy, **Then** chi tiết lượt chạy có tệp ấy
+   để tải, bên cạnh chữ kết quả.
 
 ---
 
