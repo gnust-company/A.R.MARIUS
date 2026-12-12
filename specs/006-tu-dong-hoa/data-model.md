@@ -119,13 +119,13 @@ queued ──► running ──► completed
 | `received_at` | timestamptz | |
 | `event`, `action` | text | suy theo FR-055; mặc định `webhook.received` |
 | `signature` | text CHECK `none` \| `valid` \| `invalid` | |
-| `idempotency_key` | text NULL | UNIQUE `(automation_id, idempotency_key)` khi có giá trị |
+| `idempotency_key` | text NULL | index duy nhất **một phần** `(automation_id, idempotency_key) WHERE idempotency_key IS NOT NULL`; lượt nhận phát lại **luôn để trống** cột này |
 | `response_status` | text CHECK `accepted` \| `skipped` \| `ignored` \| `duplicate` \| `rejected` \| `invalid` | |
 | `http_status` | int | |
 | `reason_code`, `reason_params` | | |
 | `automation_run_id` | UUID NULL | |
 | `duplicate_of` | UUID NULL | |
-| `replay_of` | UUID NULL | phát lại (FR-056) |
+| `replay_of` | UUID NULL | phát lại (FR-056); hàng có `replay_of` thì `idempotency_key` trống, khoá của bản gốc đọc qua `replay_of` |
 | `payload` | JSON NULL | trống khi thân không đọc được |
 | `headers` | JSON | chỉ các header trong danh sách cho phép (R10) |
 

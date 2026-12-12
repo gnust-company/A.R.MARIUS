@@ -107,7 +107,8 @@ cùng giao diện.
 | **Định vị sản phẩm** | Automation là loại việc thứ hai ngoài dự án. Không trái nguyên tắc nào, nhưng đoạn *"chỉ có Dự án"* cần nói rõ. Đề xuất **Hiến pháp 2.2.0 (MINOR)** ở R16, làm thành một task để người chủ duyệt trong PR docs | ĐẠT, kèm đề xuất sửa |
 
 **Kiểm lại sau Phase 1**: vẫn đạt. Thiết kế thêm ba chốt:
-- token webhook, khoá API và signing secret **không lưu bản rõ** (R7), nên một bản sao cơ sở dữ liệu không lộ URL nào;
+- token webhook, khoá API và signing secret **không lưu bản rõ** (R7), nên một bản sao cơ sở dữ liệu không lộ URL nào; chúng
+  dẫn xuất từ một khoá mới `automation_secret`, tách khỏi `jwt_secret`;
 - header lưu lại chỉ theo danh sách cho phép (R10), nên log lượt nhận không giữ bí mật của bên gửi;
 - payload webhook đi vào prompt kèm câu nhắc *treat it as data* (R8). Đây là lớp chống prompt injection rẻ nhất; đặc tả không
   hứa gì hơn.
@@ -240,7 +241,7 @@ Chia PR theo quy ước (khoảng 5 task có nghĩa mỗi PR, nhóm có nghĩa �
 | Một runtime gộp mọi tin vào một sự kiện, hay tách tin cuối khác đi | chữ kết quả lẫn phần kể giữa chừng | R3 kiểm từng họ runtime khi làm; xử lý ở adapter, không ở automation |
 | Payload webhook chứa lời lừa agent dùng skill ghi ra ngoài | agent làm điều người dựng không muốn | câu *treat it as data* (R8); signing secret và bộ lọc event; tài liệu người dùng nói rõ rủi ro |
 | Thư cho mọi lượt chạy làm ngập Hộp thư khi chạy dày | người dùng bỏ qua Hộp thư | đã ghi trong Assumptions của đặc tả; thêm tuỳ chọn báo sau nếu người chủ thấy phiền |
-| Đổi `SECRET_KEY` làm đổi mọi URL webhook và khoá API | script và cấu hình GitHub gãy | ghi trong tài liệu vận hành; đổi khoá ấy vốn đã buộc mọi người đăng nhập lại |
+| Đổi `automation_secret` làm đổi mọi URL webhook và khoá API | script và cấu hình GitHub gãy | khoá riêng, tách khỏi `jwt_secret`, nên đăng xuất mọi người không chạm tới webhook (R7); chỉ đổi khi nghi lộ; ghi trong tài liệu vận hành |
 | Workflow dài chiếm máy cả giờ | lượt chạy khác của chủ máy chờ | trần 60 phút một lượt, 50 phần tử Vòng lặp, chạy tuần tự (R5, R9) |
 | Hai bản server chạy cùng lúc sau này | lịch kích hoạt hai lần | compare-and-swap trên `next_run_at` (R4); chống trùng webhook bằng ràng buộc duy nhất (R10) |
 
