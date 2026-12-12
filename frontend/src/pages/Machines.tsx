@@ -28,6 +28,7 @@ import {
   Laptop,
   Loader2,
   Minus,
+  Pencil,
   Plug,
   Plus,
   PlusCircle,
@@ -232,6 +233,128 @@ function CeilingStepper({
 
 // ─── One machine ─────────────────────────────────────────────────────────────
 
+/**
+ * The machine's name, and for its owner a way to change it (spec 005 FR-028, T062). The name
+ * is the machine's, one for every workspace it serves, so only its owner sees the pencil; the
+ * hostname it reported is only where the name starts.
+ */
+function MachineName({
+  machine,
+  mayRename,
+  onChanged,
+}: {
+  machine: MachineDTO;
+  mayRename: boolean;
+  onChanged: (m: MachineDTO) => void;
+}) {
+  const { t } = useTranslation();
+  const { workspaceId } = useParams();
+  // The edit in progress, or null when not editing: the shown name always follows the server.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = machine.display_name || t('machines.unnamed');
+  const heading =
+    'min-w-0 truncate font-display text-[22px] font-normal leading-tight tracking-[-0.015em] text-ink-strong sm:text-[24px]';
+
+  function save() {
+    if (typed === null || !workspaceId) return;
+    const wanted = typed.trim();
+    if (!wanted) {
+      setError(t('errors.machine_name_empty'));
+      return;
+    }
+    if (wanted === machine.display_name) {
+      setTyped(null);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    updateMachine(workspaceId, machine.id, { name: wanted })
+      .then((m) => {
+        onChanged(m);
+        setTyped(null);
+      })
+      .catch((e) => setError(errorText(e, t)))
+      .finally(() => setSaving(false));
+  }
+
+  if (typed === null) {
+    return (
+      <>
+        <h2 className={heading}>{name}</h2>
+        {mayRename && (
+          <button
+            type="button"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink-strong"
+            aria-label={t('machines.rename', { name })}
+            title={t('machines.rename', { name })}
+            onClick={() => {
+              setError(null);
+              setTyped(machine.display_name);
+            }}
+          >
+            <Pencil className="h-4 w-4" aria-hidden />
+          </button>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <form
+      className="flex w-full min-w-0 flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <label htmlFor={`machine-name-${machine.id}`} className="sr-only">
+        {t('machines.nameLabel')}
+      </label>
+      <input
+        id={`machine-name-${machine.id}`}
+        className="field min-w-0 flex-[1_1_200px] w-auto"
+        value={typed}
+        maxLength={200}
+        autoFocus
+        disabled={saving}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          setError(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setTyped(null);
+            setError(null);
+          }
+        }}
+      />
+      <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+        {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+        {t('machines.renameSave')}
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        disabled={saving}
+        onClick={() => {
+          setTyped(null);
+          setError(null);
+        }}
+      >
+        {t('machines.renameCancel')}
+      </button>
+      <p className="basis-full font-body text-[12px] text-ink-light">{t('machines.renameHint')}</p>
+      {error && (
+        <p className="basis-full font-body text-[12px] text-danger" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 function Machine({
   machine,
   onChanged,
@@ -291,9 +414,7 @@ function Machine({
               {online ? t('machines.online') : t('machines.offline')}
             </p>
             <div className="mt-[3px] mb-px flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 className="min-w-0 truncate font-display text-[22px] font-normal leading-tight tracking-[-0.015em] text-ink-strong sm:text-[24px]">
-                {machine.display_name || t('machines.unnamed')}
-              </h2>
+              <MachineName machine={machine} mayRename={rights.mayTune} onChanged={onChanged} />
               {/* Linked by the desktop app rather than by hand (spec 004 FR-008). */}
               {machine.linked_by === 'desktop' && (
                 <span

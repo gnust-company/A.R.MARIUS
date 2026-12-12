@@ -367,7 +367,8 @@ class DaemonEnrollmentService:
                 token = f"{MACHINE_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
                 row.token_hash = _hash_token(token)
                 row.token_expires_at = now + timedelta(days=settings.daemon_token_ttl_days)
-                if display_name:
+                # A name its owner gave stays (spec 005 FR-028): the hostname is only a default.
+                if display_name and not row.name_given:
                     row.display_name = display_name[:200]
                 if platform:
                     row.platform = platform[:20]

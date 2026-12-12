@@ -17,6 +17,7 @@ from armarius.infrastructure.events.workspace_trace import (
     announce_machine_linked,
     announce_member_changed,
     announce_membership_revoked,
+    announce_workplaces_reported,
 )
 from armarius.presentation.api.access import caller_id, require_action, require_member
 from armarius.presentation.api.auth import CurrentUser
@@ -155,7 +156,7 @@ async def update_machine(
     container: ContainerDep,
     user: CurrentUser,
 ) -> MachineOut:
-    """Set how many runs this machine may hold at once (FR-008).
+    """Set how many runs this machine may hold at once (FR-008), or name it (spec 005 FR-028).
 
     The ceiling is the server's word, and the daemon's report of free slots is advice; the
     claim takes the smaller of the two (FR-008d). So this is the only number in that pair a
@@ -171,9 +172,27 @@ async def update_machine(
     exist (Constitution I).
     """
     await _may_manage_whole_machine(container, user, workspace_id, machine_id)
-    machine = await container.daemon_workplaces.set_ceiling(
-        workspace_id, machine_id, body.max_concurrent
-    )
+    machine: LinkedMachine | None = None
+    if body.name is not None:
+        # The machine's one name, in every workspace it serves (spec 005 FR-028, T062): only
+        # its owner gets this far, and each of those workspaces hears that it changed, so an
+        # open Machines screen or runtime picker reads it again.
+        renamed = await container.daemon_workplaces.rename(workspace_id, machine_id, body.name)
+        if renamed is None:
+            raise NotFound("machine_not_found")
+        machine, served = renamed
+        trace = ControlBusWorkspaceTrace(container.control_bus)
+        for served_id in served:
+            await announce_workplaces_reported(trace, served_id)
+    if body.max_concurrent is not None:
+        machine = await container.daemon_workplaces.set_ceiling(
+            workspace_id, machine_id, body.max_concurrent
+        )
+    if body.name is None and body.max_concurrent is None:
+        # Nothing asked: the machine as it is. Checked after the caller, so a stranger still
+        # meets the same *not found* as at every other door (Constitution I).
+        here = await container.daemon_workplaces.list_machines(workspace_id)
+        machine = next((m for m in here if m.id == machine_id), None)
     if machine is None:
         raise NotFound("machine_not_found")
     return _machine_out(machine)

@@ -47,9 +47,10 @@ ENGLISH: dict[str, str] = {
     "run_not_found": "Run not found.",
     "machine_not_found": "Machine not found.",
     "machine_owner_required": (
-        "Only the owner of this machine can remove it for good or change how many runs it "
-        "holds at once."
+        "Only the owner of this machine can rename it, remove it for good or change how many "
+        "runs it holds at once."
     ),
+    "machine_name_empty": "A machine needs a name.",
     # The bounds are parameters rather than baked into the sentence, so the screen can say
     # the numbers this server actually enforces instead of a copy that drifts from them.
     "machine_ceiling_out_of_range": (

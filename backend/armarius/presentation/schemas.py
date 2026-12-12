@@ -518,14 +518,16 @@ class MachineOut(_Out):
 
 
 class UpdateMachineIn(BaseModel):
-    """What the patron may change about a linked machine (FR-008).
+    """What the machine's owner may change about it: its ceiling (FR-008) and its name
+    (spec 005 FR-028, T062). Either or both; with neither, nothing changes.
 
-    Only the ceiling. Everything else on the row — the name, the platform, the version — is
-    the machine's own account of itself, refreshed on every beat, and a value typed over it
-    here would be overwritten by the next one.
+    The name is **the machine's**, the same in every workspace it serves (decided 2026-12-12).
+    Once given, the hostname the machine reports when it is linked again no longer replaces it.
+    The platform and the version stay the machine's own account of itself.
     """
 
-    max_concurrent: int
+    max_concurrent: int | None = None
+    name: str | None = Field(default=None, max_length=200)
 
 
 class PlacementOptionOut(_Out):
