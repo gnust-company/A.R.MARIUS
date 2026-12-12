@@ -83,6 +83,15 @@ Bước plan PHẢI xét có cần bản Hiến pháp MINOR thêm một dòng v�
   người chủ đưa: GitHub có PR thì gọi webhook cho agent làm việc.
 - Q: "Get plain text qua API" là kiểu nào? → A: **Như API chạy flow của Langflow**: gọi một lần, chờ chạy xong, nhận chữ
   đầu ra.
+- Q: Ngoài người tạo và owner, thành viên khác có xem được automation và kết quả không? → A: **Người tạo cấu hình mức
+  hiển thị** cho từng automation: *chỉ mình tôi* (mặc định) hoặc *cả workspace xem được*. Sửa, chạy, xem URL webhook và
+  khoá API vẫn chỉ người tạo và owner.
+- Q: Lượt chạy kết thúc thì người tạo có nhận thư trong Hộp thư không? → A: **Có, như thư Hộp thư bình thường, cho cả lượt
+  chạy xong lẫn lượt chạy hỏng**; bấm vào thì mở chi tiết của automation ấy.
+- Q: Kết quả lượt chạy chỉ là chữ, hay agent được nộp kèm tệp? → A: **Automation Basic được nộp kèm tệp** qua cơ chế nộp hiện
+  vật đang có; tệp hiện và tải được ở chi tiết lượt chạy. Workflow vẫn chỉ ra chữ.
+- Q: Khoá gọi API chạy là khoá riêng của từng workflow hay khoá cá nhân của người dùng? → A: **Khoá riêng của từng workflow**,
+  bật tắt và đổi được trên trang workflow; không có khoá cá nhân.
 
 ---
 
@@ -108,12 +117,17 @@ trong lịch sử, đúng nguồn kích hoạt, có log và chữ kết quả.
 2. **Given** lịch `0 8 * * 1-5` múi giờ `Asia/Ho_Chi_Minh`, **When** An lưu, **Then** trang hiện 5 lần chạy kế tiếp theo giờ
    ấy, và automation ở trạng thái *đang bật*.
 3. **Given** đến giờ chạy và runtime online, **When** lịch kích hoạt, **Then** một lượt chạy bắt đầu; An thấy trạng thái và
-   log chạy theo thời gian thực mà không phải tải lại trang; xong thì chữ kết quả hiện trong chi tiết lượt chạy.
+   log chạy theo thời gian thực mà không phải tải lại trang; xong thì chữ kết quả hiện trong chi tiết lượt chạy, và An nhận một thư trong Hộp thư; bấm thư thì mở đúng lượt chạy ấy.
+8. **Given** prompt bảo agent làm báo cáo PDF, **When** agent nộp tệp trong lượt chạy, **Then** chi tiết lượt chạy có tệp ấy
+   để tải, bên cạnh chữ kết quả.
 4. **Given** đến giờ chạy mà máy offline, **When** lịch kích hoạt, **Then** lượt chạy được ghi là *bỏ qua* với lý do
    *runtime offline*; không có gì xếp hàng chờ máy lên.
 5. **Given** automation đang bật, **When** An bấm *Chạy thử* và gõ thêm một dòng chữ đầu vào, **Then** một lượt chạy bắt đầu
    ngay với nguồn *chạy tay*, chữ đầu vào đi kèm prompt, và lịch không bị xê dịch.
-6. **Given** C là member khác trong workspace, **When** C mở trang Automation, **Then** C không thấy automation của An.
+6. **Given** C là member khác trong workspace và automation của An ở mức *chỉ mình tôi*, **When** C mở trang Automation,
+   **Then** C không thấy automation ấy.
+7. **Given** An đổi mức hiển thị thành *cả workspace xem được*, **When** C mở trang Automation, **Then** C thấy automation,
+   lịch sử, log và kết quả của nó, nhưng không có nút sửa, chạy, tạm dừng, và không thấy URL webhook hay khoá API.
 
 ---
 
@@ -238,8 +252,8 @@ lượt sau chạy.
 
 **Automation chung**
 
-- **FR-001**: Workspace PHẢI có trang **Automation**, nằm ngoài mọi dự án, liệt kê automation người đang xem quản được
-  (FR-060), mỗi dòng có tên, dạng (Basic hay Workflow), chế độ kích hoạt, trạng thái, lượt chạy gần nhất và kết quả của nó.
+- **FR-001**: Workspace PHẢI có trang **Automation**, nằm ngoài mọi dự án, liệt kê automation người đang xem quản hay xem
+  được (FR-060), mỗi dòng có tên, dạng (Basic hay Workflow), chế độ kích hoạt, trạng thái, lượt chạy gần nhất và kết quả của nó.
 - **FR-002**: Một automation PHẢI có đúng một **dạng** lúc tạo, *Basic* hoặc *Workflow*, và không đổi được sau đó.
 - **FR-003**: Một automation PHẢI có đúng một **chế độ kích hoạt**: *theo lịch* hoặc *theo webhook*. Đổi chế độ được. Đổi
   sang chế độ khác thì trigger cũ thôi hiệu lực ngay (URL webhook cũ thành *không tìm thấy*).
@@ -263,6 +277,13 @@ lượt sau chạy.
   bằng tiếng Anh (Hiến pháp VII).
 - **FR-014**: Lượt chạy Basic **xong** khi server đã nhận chữ kết quả cuối cùng của agent. Kết quả PHẢI nằm trên server, không
   chỉ ở máy chạy (tinh thần Hiến pháp II).
+- **FR-015**: Agent của automation Basic PHẢI nộp được **tệp kết quả** (ví dụ báo cáo PDF, bảng tính, ảnh) lên Armarius qua cơ
+  chế nộp hiện vật đang có, trong lúc lượt chạy còn chạy. Tệp gắn với đúng lượt chạy ấy, hiện và tải được ở chi tiết lượt chạy,
+  theo cùng giới hạn kích thước và kiểu tệp của kho hiện vật hiện nay. Ai xem được lượt chạy (FR-060, FR-060a) thì tải được tệp
+  của nó. Tệp chỉ nằm trên máy, không nộp lên, thì không thuộc kết quả. Nộp một tệp hỏng thì lượt chạy vẫn kết thúc theo kết
+  quả của agent, kèm cảnh báo nêu tệp nào nộp không được. Thư Hộp thư của lượt chạy (FR-076) nêu số tệp đã nộp.
+- **FR-016**: Khối Agent trong Workflow KHÔNG nộp tệp: kết quả của nó chỉ là chữ, để chữ chảy qua các khối sau và API chạy trả
+  plain text.
 
 **Dạng Workflow: khối và dây**
 
@@ -338,7 +359,8 @@ lượt sau chạy.
 **API chạy Workflow (lấy plain text)**
 
 - **FR-042**: Workflow PHẢI có công tắc **API chạy**, mặc định tắt, độc lập với chế độ kích hoạt. Bật thì sinh một **khoá API**
-  riêng của workflow ấy, che mặc định, đổi được (khoá cũ thôi dùng ngay). Tắt thì mọi lời gọi nhận *không tìm thấy*.
+  riêng của workflow ấy, che mặc định, đổi được (khoá cũ thôi dùng ngay). Khoá của workflow này KHÔNG gọi được workflow
+  khác; không có khoá cá nhân dùng chung cho nhiều workflow. Tắt thì mọi lời gọi nhận *không tìm thấy*.
 - **FR-043**: Một lời gọi API chạy PHẢI nhận chữ đầu vào, chạy workflow với chữ ấy vào khối Đầu vào, **chờ chạy xong** rồi
   trả chữ của khối Đầu ra; người gọi xin được dạng plain text (thân chỉ có chữ ấy) hoặc dạng có cấu trúc (chữ, mã lượt chạy,
   trạng thái). Chờ quá thời gian tối đa (bước plan chốt) thì trả mã lượt chạy và trạng thái *đang chạy*.
@@ -360,12 +382,21 @@ lượt sau chạy.
 - **FR-074**: Lịch sử lượt chạy và lượt nhận PHẢI được giữ, kể cả khi automation vào lưu trữ.
 - **FR-075**: Lượt chạy của automation PHẢI đi qua cùng hợp đồng adapter và cùng trần lượt chạy của máy như mọi lượt chạy
   khác; tầng nghiệp vụ không rẽ nhánh theo loại runtime (Hiến pháp III).
+- **FR-076**: Mỗi lượt chạy kết thúc ở trạng thái *xong*, *hỏng* hay *bỏ qua* PHẢI gửi **người tạo** automation một thư Hộp
+  thư bình thường, nêu tên automation, nguồn kích hoạt, trạng thái, và mã lý do kèm tham số khi hỏng hay bỏ qua (Hiến pháp
+  VII). Bấm vào thư PHẢI mở chi tiết của automation ấy, tại đúng lượt chạy đó. Lượt chạy do người dùng tự huỷ (FR-073) không
+  sinh thư. Sau khi owner nhận lại automation (FR-062), thư đi tới người tạo mới.
 
 **Quyền và vòng đời**
 
 - **FR-060**: Mọi thành viên workspace (owner, coordinator, member) PHẢI tạo được automation (y Multica). **Người quản** một
-  automation là người tạo nó và các owner của workspace: chỉ họ thấy, sửa, chạy, tạm dừng, lưu trữ, xem log, xem URL webhook
-  và khoá API. Người khác nhận *không tìm thấy*.
+  automation là người tạo nó và các owner của workspace: chỉ họ sửa, chạy, huỷ lượt chạy, tạm dừng, lưu trữ, xem URL
+  webhook và khoá API.
+- **FR-060a**: Mỗi automation PHẢI có **mức hiển thị** do **người tạo** đặt: *chỉ mình tôi* (mặc định) hoặc *cả workspace xem
+  được*. Ở mức *chỉ mình tôi*, ngoài người quản thì ai cũng nhận *không tìm thấy*. Ở mức *cả workspace xem được*, mọi thành
+  viên thấy automation trong danh sách và xem được cấu hình (trừ URL webhook, khoá API, signing secret), lịch sử lượt chạy,
+  lượt nhận, log và kết quả; mọi thao tác ở FR-060 vẫn chỉ người quản làm được, server từ chối cả khi giao diện bị bỏ qua.
+  Đổi về *chỉ mình tôi* có hiệu lực ngay, kể cả với luồng sự kiện đang mở của người xem.
 - **FR-061**: Mọi truy cập chéo workspace (trang, lượt chạy, URL webhook, khoá API) PHẢI nhận *không tìm thấy* (Hiến pháp I).
 - **FR-062**: Khi người tạo bị gỡ khỏi workspace hay tự rời (FR-016 của đặc tả 005): automation của họ PHẢI tạm dừng, lượt chạy
   đang chạy bị huỷ có lý do, URL webhook và khoá API thôi dùng được; owner PHẢI **nhận lại** được (chuyển người tạo sang mình,
@@ -385,7 +416,7 @@ lượt sau chạy.
 ### Key Entities
 
 - **Automation**: một việc tự chạy của workspace. Có tên, dạng (Basic hay Workflow), người tạo, chế độ kích hoạt, trạng thái
-  (*đang bật*, *tạm dừng*, *lưu trữ*), múi giờ. Không thuộc dự án nào.
+  (*đang bật*, *tạm dừng*, *lưu trữ*), mức hiển thị (*chỉ mình tôi*, *cả workspace xem được*), múi giờ. Không thuộc dự án nào.
 - **Agent ảo**: runtime, danh sách skill, prompt. Thuộc đúng một automation Basic hay một khối Agent của Workflow; không phải
   agent trong đội.
 - **Đồ thị Workflow**: các khối (loại, cấu hình, vị trí trên canvas) và các dây nối cửa ra với cửa vào; có bản nháp và bản đang
@@ -394,7 +425,8 @@ lượt sau chạy.
 - **Trigger webhook**: token (đổi được), signing secret không bắt buộc, bộ lọc event.
 - **Khoá API chạy**: thuộc một Workflow; bật tắt và đổi được.
 - **Lượt nhận webhook**: một yêu cầu bên ngoài gửi vào, với event suy ra, kết quả kiểm, phản hồi, lượt chạy sinh ra.
-- **Lượt chạy**: một lần automation chạy, với nguồn, dữ liệu kích hoạt, trạng thái, mã lý do, chữ kết quả; với Workflow thêm
+- **Tệp kết quả**: tệp agent của automation Basic nộp lên trong một lượt chạy; thuộc đúng lượt chạy ấy, nằm trong kho hiện vật.
+- **Lượt chạy**: một lần automation chạy, với nguồn, dữ liệu kích hoạt, trạng thái, mã lý do, chữ kết quả, tệp kết quả (Basic); với Workflow thêm
   kết quả từng khối.
 
 ## Success Criteria *(mandatory)*
@@ -411,7 +443,8 @@ lượt sau chạy.
   FR-036 bị chặn bật và chỉ ra đúng chỗ lỗi.
 - **SC-007**: Chữ API chạy trả về giống hệt từng ký tự với chữ giao diện hiện ở cùng lượt chạy.
 - **SC-008**: Ở mọi đường (giao diện, API), coordinator hay member không đặt được automation lên runtime trên máy của người
-  khác; người không quản automation không thấy nó, không xem được log, URL hay khoá của nó.
+  khác; người không quản automation không sửa, chạy hay xem được URL hay khoá của nó, và không thấy nó khi mức hiển thị là
+  *chỉ mình tôi*.
 - **SC-009**: Trạng thái lượt chạy và trạng thái từng khối trên giao diện đổi trong vòng 2 giây sau khi đổi trên server, không
   tải lại trang.
 
@@ -419,8 +452,8 @@ lượt sau chạy.
 
 - **Phạm vi người dùng**: tính năng cho người vận hành trong workspace; không có trang công khai cho người ngoài workspace,
   ngoài URL webhook và API chạy.
-- **Riêng tư mặc định**: automation chỉ người tạo và owner thấy (FR-060), giống mức *chỉ mình tôi* mặc định của agent. Chưa có
-  chia sẻ cho vài người cụ thể; thêm sau nếu cần.
+- **Mức hiển thị có hai nấc** (FR-060a), giống mức *chỉ mình tôi* / *cả workspace* của agent. Chưa có nấc *vài người cụ thể*;
+  thêm sau nếu cần.
 - **Một lịch mỗi automation**. Multica cho nhiều lịch; ở đây một biểu thức cron đủ cho việc nhỏ. Cần hai giờ khác nhau thì
   dùng cron phức hơn hoặc hai automation.
 - **API chạy chỉ cho Workflow** theo lời người chủ (*"Riêng với workflow..."*). Basic xem kết quả trên giao diện. Thêm API chạy
@@ -431,6 +464,8 @@ lượt sau chạy.
 - **Khối Agent là một lượt chạy agent CLI đầy đủ**, không phải một lời gọi LLM nhẹ: chậm và tốn quota hơn khối LLM của Langflow.
   Đây là cái giá của việc dùng runtime Armarius đã hỗ trợ làm bộ não.
 - **Lịch sử giữ mãi** trong bản đầu; chính sách dọn dẹp để sau.
+- **Thư cho mọi lượt chạy** (FR-076) không có công tắc tắt ở bản đầu. Automation chạy dày (webhook dồn dập, cron mỗi vài phút)
+  sẽ sinh nhiều thư; nếu thành phiền thì thêm tuỳ chọn báo sau.
 - **Phụ thuộc**: đặc tả 005 (vai trò, chủ máy, FR-025–027, gỡ thành viên); đặc tả 002 (daemon, runtime, trần lượt chạy của
   máy); Skill Shop đang có; kênh sự kiện đẩy đang có; Hộp thư đang có.
 - **Ngoài phạm vi**: khối gọi ra ngoài (HTTP, web, tệp, cơ sở dữ liệu, chạy mã), webhook chiều ra, chế độ tạo đầu việc trong
