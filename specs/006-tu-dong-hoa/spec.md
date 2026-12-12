@@ -279,7 +279,7 @@ lượt sau chạy.
   chỉ ở máy chạy (tinh thần Hiến pháp II).
 - **FR-015**: Agent của automation Basic PHẢI nộp được **tệp kết quả** (ví dụ báo cáo PDF, bảng tính, ảnh) lên Armarius qua cơ
   chế nộp hiện vật đang có, trong lúc lượt chạy còn chạy. Tệp gắn với đúng lượt chạy ấy, hiện và tải được ở chi tiết lượt chạy,
-  theo cùng giới hạn kích thước và kiểu tệp của kho hiện vật hiện nay. Ai xem được lượt chạy (FR-060, FR-060a) thì tải được tệp
+  tối đa 25 MiB một tệp và 10 tệp một lượt chạy (kho hiện vật hôm nay không có giới hạn nào để theo; chốt ở plan, R6). Ai xem được lượt chạy (FR-060, FR-060a) thì tải được tệp
   của nó. Tệp chỉ nằm trên máy, không nộp lên, thì không thuộc kết quả. Nộp một tệp hỏng thì lượt chạy vẫn kết thúc theo kết
   quả của agent, kèm cảnh báo nêu tệp nào nộp không được. Thư Hộp thư của lượt chạy (FR-076) nêu số tệp đã nộp.
 - **FR-016**: Khối Agent trong Workflow KHÔNG nộp tệp: kết quả của nó chỉ là chữ, để chữ chảy qua các khối sau và API chạy trả
