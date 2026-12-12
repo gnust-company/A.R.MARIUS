@@ -29,6 +29,23 @@ async function main(): Promise<void> {
       'service',
       t(details.service === 'systemd' ? 'settings.serviceSystemd' : details.service === 'autostart' ? 'settings.serviceAutostart' : 'settings.serviceNone'),
     )
+    // FR-014: the workspaces this machine serves, by name once the web UI has said them.
+    const served = byId('workspaces')
+    served.replaceChildren(
+      ...(details.workspaces.length
+        ? details.workspaces.map((workspace) => {
+            const item = document.createElement('li')
+            const name = document.createElement('span')
+            name.className = 'served-name'
+            name.textContent = workspace.name ?? t('settings.workspaceUnnamed', { id: workspace.id.slice(0, 8) })
+            const count = document.createElement('span')
+            count.className = 'served-count'
+            count.textContent = t('settings.workspaceRuntimes', { count: workspace.runtimes, ready: workspace.ready })
+            item.append(name, count)
+            return item
+          })
+        : [Object.assign(document.createElement('li'), { textContent: t('settings.workspacesNone') })]),
+    )
     for (const option of OPTIONS) byId<HTMLInputElement>(`opt-${option}`).checked = details.options[option]
     const log = byId('log')
     const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 4

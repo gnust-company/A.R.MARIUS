@@ -30,6 +30,10 @@ export const WEB = {
   signedOut: 'armarius:signed-out',
   setLanguage: 'armarius:set-language',
   openSettings: 'armarius:open-settings',
+  /** page → main: the workspaces the signed-in person can see, `{ id, name }`, for the settings
+   *  page to name the ones this machine serves (FR-014). Added after bridge version 1 shipped,
+   *  so the web UI calls it only when it is there. */
+  workspaces: 'armarius:workspaces',
   /** main → page: the daemon's state, pushed (constitution IV); the page never asks in a loop. */
   daemonState: 'armarius:daemon-state',
   /** page → main, once when the preload loads: send the current state. */
@@ -90,6 +94,17 @@ export interface DaemonDetails {
   options: Record<AppOption, boolean>
   /** `systemd`, `autostart`, or null when no OS service holds the daemon. */
   service: 'systemd' | 'autostart' | null
+  /** The workspaces this machine serves, as the server last told the daemon (FR-014). */
+  workspaces: ServedWorkspace[]
+}
+
+/** One workspace this machine serves. `name` is null until the web UI has told the app. */
+export interface ServedWorkspace {
+  id: string
+  name: string | null
+  /** This machine's runtimes there: one per agent CLI. */
+  runtimes: number
+  ready: number
 }
 
 /** What a local page is told about where it stands. */

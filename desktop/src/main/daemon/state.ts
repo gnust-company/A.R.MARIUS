@@ -17,6 +17,8 @@ export interface RawState {
   last_beat_ok_at?: string
   last_beat_error?: string
   token_renew_error?: string
+  /** The server's last answer about this machine's workplaces, one per CLI per workspace. */
+  workplaces?: unknown
 }
 
 export interface Observation {

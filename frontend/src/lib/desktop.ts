@@ -42,6 +42,8 @@ export interface ArmariusDesktop {
   setLanguage(lang: 'vi' | 'en'): void
   openSettings(): void
   onDaemonState(listener: (state: DaemonState) => void): () => void
+  /** Added after bridge version 1 shipped: an older app does not have it (T058). */
+  knownWorkspaces?(list: { id: string; name: string }[]): void
 }
 
 declare global {
@@ -119,6 +121,16 @@ export function openDesktopSettings(): void {
   quietly(() => found.openSettings())
 }
 
+/** Tell the app the workspaces this person can see, so its settings page can name the ones this
+ *  computer serves (FR-014). Only names this person already sees; an app too old to take them
+ *  is left alone. */
+export function desktopKnownWorkspaces(list: readonly { id: string; name: string }[]): void {
+  const found = bridge()
+  if (!found || typeof found.knownWorkspaces !== 'function') return
+  const plain = list.map(({ id, name }) => ({ id, name }))
+  quietly(() => found.knownWorkspaces?.(plain))
+}
+
 /** Listen to the daemon state the app pushes (Constitution IV: pushed, never polled).
  *  Returns the function that stops listening; outside the app both do nothing. */
 export function onDesktopDaemonState(listener: (state: DaemonState) => void): () => void {
@@ -179,4 +191,51 @@ export function desktopConnectProgress(
       ? (phase as DaemonTroublePhase)
       : null
   return { linked: linked || reported, running: running || reported, reported, trouble }
+}
+
+/** What a button on the main window's daemon notice does (spec 004 T057):
+ *  `relink` asks the app to link this same computer again from the session already open
+ *  (FR-007a); `settings` opens the app's settings window, where the log and *restart* are;
+ *  null when only the person can fix it outside the app (reinstall). */
+export type DesktopNoticeAction = 'relink' | 'settings' | null
+
+export interface DesktopNotice {
+  phase: DaemonTroublePhase
+  action: DesktopNoticeAction
+}
+
+/** How long a plain `stopped` must last before the main window calls it trouble. A daemon that
+ *  died is restarted by the OS service or the app well within a minute (SC-002); saying so in
+ *  the meantime would only alarm. The other trouble phases are news at once. */
+export const STOPPED_GRACE_MS = 60_000
+
+const NOTICE_ACTION: Record<DaemonTroublePhase, DesktopNoticeAction> = {
+  signed_out: 'relink',
+  recovery_paused: 'settings',
+  stopped: 'settings',
+  needs_developer_mode: 'settings',
+  binary_missing: null,
+}
+
+/** The notice the main window shows for the app's daemon, or null when there is nothing to say
+ *  (FR-007a, FR-013). `stoppedForMs` is how long the daemon has been `stopped` without a break. */
+export function desktopNotice(state: DaemonState | null, stoppedForMs: number): DesktopNotice | null {
+  const phase = state?.phase
+  if (!phase || !(DAEMON_TROUBLE_PHASES as readonly string[]).includes(phase)) return null
+  if (phase === 'stopped' && stoppedForMs < STOPPED_GRACE_MS) return null
+  const trouble = phase as DaemonTroublePhase
+  return { phase: trouble, action: NOTICE_ACTION[trouble] }
+}
+
+/** The latest pushed state, and since when the daemon has been `stopped` without a break. */
+export interface SeenDaemonState {
+  state: DaemonState
+  stoppedSince: number | null
+}
+
+/** Fold one push into what has been seen: a run of `stopped` keeps the moment it began. */
+export function foldDaemonState(prev: SeenDaemonState | null, state: DaemonState, now: number): SeenDaemonState {
+  if (state.phase !== 'stopped') return { state, stoppedSince: null }
+  const since = prev?.state.phase === 'stopped' && prev.stoppedSince !== null ? prev.stoppedSince : now
+  return { state, stoppedSince: since }
 }
