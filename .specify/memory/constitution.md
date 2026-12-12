@@ -1,5 +1,19 @@
 <!--
 Sync Impact Report
+- Phiên bản: 2.1.0 → 2.2.0
+- Loại bump: MINOR — mở rộng phần **Định vị sản phẩm** bằng một đoạn về Automation. Không nguyên
+  tắc nào bị thêm, bỏ hay định nghĩa lại.
+- Phần sửa: **Định vị sản phẩm** — thêm đoạn *Ngoài dự án, một workspace có Automation…*.
+- Lý do: đặc tả 006 (2026-12-12) thêm việc nhỏ lặp lại theo lịch hay theo webhook, do một agent ảo
+  hay một workflow làm, nằm ngoài mọi dự án. Câu *"chỉ có Dự án, các agent được thêm vào dự án"*
+  đọc theo nghĩa hẹp sẽ chặn tính năng ấy. Đoạn mới nói rõ đây là ngoại lệ có chủ ý, và giữ Cổng
+  Done ở tinh thần của nó: kết quả automation phải nằm trên server.
+- Phần thêm: không có nguyên tắc mới. Phần bớt: không có. TODO: không có.
+- Template phụ thuộc: không phải sửa. Các template đọc Hiến pháp lúc chạy.
+-->
+
+<!--
+Sync Impact Report
 - Phiên bản: 2.0.0 → 2.1.0
 - Loại bump: MINOR — mở rộng hướng dẫn thực chất của Nguyên tắc VII bằng một ngoại lệ hẹp, và thêm
   một câu ở Nguyên tắc VI cho hai điều khớp nhau. Không nguyên tắc nào bị bỏ hay định nghĩa lại:
@@ -158,6 +172,10 @@ Armarius KHÔNG phải công cụ vận hành cả công ty: không có CEO/Goal
 agent được thêm vào dự án, và một **Trưởng dự án** cho mỗi dự án. Armarius tự sở hữu vòng đánh thức (wake)
 và cơ chế sống/chết (liveness) — không phụ thuộc heartbeat của runtime ngoài.
 
+Ngoài dự án, một workspace có **Automation**: việc nhỏ lặp lại theo lịch hay theo webhook, do một agent ảo
+hay một workflow làm, không có người duyệt. Automation không có Trưởng dự án, không có đầu việc, và kết quả
+của nó phải nằm trên server như mọi kết quả khác.
+
 ## Governance
 
 - Hiến pháp này là tầng **bất biến**: mọi đặc tả chi tiết, mọi quyết định kỹ thuật PHẢI tuân. Một tính năng
@@ -171,4 +189,4 @@ và cơ chế sống/chết (liveness) — không phụ thuộc heartbeat của 
   Nguyên tắc: **đặc tả đi trước, mã theo sau và phải chứng minh khớp đặc tả.**
 - Mọi PR PHẢI xác nhận tuân Hiến pháp; thay đổi phức tạp PHẢI giải trình lý do.
 
-**Version**: 2.1.0 | **Ratified**: 2026-07-29 | **Last Amended**: 2026-10-12
+**Version**: 2.2.0 | **Ratified**: 2026-07-29 | **Last Amended**: 2026-12-12
