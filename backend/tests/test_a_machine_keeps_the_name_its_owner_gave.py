@@ -165,3 +165,32 @@ async def test_relinking_a_machine_nobody_named_still_takes_its_reported_name():
         )
         assert relinked.status_code == 200, relinked.text
         assert await _name_in(c, p["B"], p["B"].personal_workspace_id, machine_id) == "hostname-moi"
+
+
+async def test_a_name_and_a_ceiling_in_one_request_change_together_or_not_at_all():
+    async with _client() as c:
+        p = await team(c)
+        machine_id = await _b_machine(p)
+        ws_b = p["B"].personal_workspace_id
+        url = f"/v1/workspaces/{ws_b}/machines/{machine_id}"
+
+        # An out-of-range ceiling refuses the whole request: the name is not changed either.
+        refused = await c.patch(
+            url, headers=p["B"].headers, json={"name": "Tên mới", "max_concurrent": 999}
+        )
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["code"] == "machine_ceiling_out_of_range"
+        assert await _name_in(c, p["B"], ws_b, machine_id) == "hostname-cua-b"
+
+        # So does an empty name: the ceiling is not changed either.
+        blank = await c.patch(url, headers=p["B"].headers, json={"name": " ", "max_concurrent": 3})
+        assert blank.status_code == 400, blank.text
+        machines = (await c.get(f"/v1/workspaces/{ws_b}/machines", headers=p["B"].headers)).json()
+        assert next(m for m in machines if m["id"] == str(machine_id))["max_concurrent"] == 1
+
+        both = await c.patch(
+            url, headers=p["B"].headers, json={"name": "Tên mới", "max_concurrent": 3}
+        )
+        assert both.status_code == 200, both.text
+        assert both.json()["display_name"] == "Tên mới"
+        assert both.json()["max_concurrent"] == 3

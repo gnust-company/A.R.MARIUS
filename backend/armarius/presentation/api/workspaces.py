@@ -172,29 +172,20 @@ async def update_machine(
     exist (Constitution I).
     """
     await _may_manage_whole_machine(container, user, workspace_id, machine_id)
-    machine: LinkedMachine | None = None
-    if body.name is not None:
-        # The machine's one name, in every workspace it serves (spec 005 FR-028, T062): only
-        # its owner gets this far, and each of those workspaces hears that it changed, so an
-        # open Machines screen or runtime picker reads it again.
-        renamed = await container.daemon_workplaces.rename(workspace_id, machine_id, body.name)
-        if renamed is None:
-            raise NotFound("machine_not_found")
-        machine, served = renamed
-        trace = ControlBusWorkspaceTrace(container.control_bus)
-        for served_id in served:
-            await announce_workplaces_reported(trace, served_id)
-    if body.max_concurrent is not None:
-        machine = await container.daemon_workplaces.set_ceiling(
-            workspace_id, machine_id, body.max_concurrent
-        )
-    if body.name is None and body.max_concurrent is None:
-        # Nothing asked: the machine as it is. Checked after the caller, so a stranger still
-        # meets the same *not found* as at every other door (Constitution I).
-        here = await container.daemon_workplaces.list_machines(workspace_id)
-        machine = next((m for m in here if m.id == machine_id), None)
-    if machine is None:
+    # One write for both fields, each checked before anything changes (spec 005 T062). With
+    # neither, nothing changes: checked after the caller, so a stranger still meets the same
+    # *not found* as at every other door (Constitution I).
+    updated = await container.daemon_workplaces.update(
+        workspace_id, machine_id, name=body.name, ceiling=body.max_concurrent
+    )
+    if updated is None:
         raise NotFound("machine_not_found")
+    machine, renamed_in = updated
+    # The machine's one name, in every workspace it serves: each hears that it changed, so a
+    # runtime picker open there reads it again.
+    trace = ControlBusWorkspaceTrace(container.control_bus)
+    for served_id in renamed_in:
+        await announce_workplaces_reported(trace, served_id)
     return _machine_out(machine)
 
 
