@@ -40,6 +40,7 @@ import { ensureDaemonConfig, installDaemon } from './daemon/install'
 import { linkOnSignIn, LinkQueue, selfLink, signOutOfMachine } from './daemon/link'
 import { hasSystemdUser, osService, serviceName, type OsService } from './daemon/os-service'
 import { daemonPaths, type DaemonPaths } from './daemon/paths'
+import { knownWorkspaceNames, servedWorkspaces } from './daemon/served'
 import { DaemonStateWatcher, isDaemonAlive, readRawState } from './daemon/state'
 import { logTail } from './daemon/supervise'
 import { resolveLocale, setLocale, t } from './i18n'
@@ -85,6 +86,8 @@ function main(): void {
   let config: DesktopConfig | null = null
   let mainWindow: BrowserWindow | null = null
   let settingsWindow: BrowserWindow | null = null
+  /** Names of the workspaces the signed-in person can see, from the web UI; memory only (T058). */
+  let workspaceNames: ReadonlyMap<string, string> = new Map()
   let replacingMainWindow = false
   let paths: DaemonPaths
   let watcher: DaemonStateWatcher
@@ -288,6 +291,7 @@ function main(): void {
         autoUpdate: config?.autoUpdate ?? true,
       },
       service: service?.installed() ? service.kind : null,
+      workspaces: servedWorkspaces(raw.workplaces, workspaceNames),
     }
   }
 
@@ -359,6 +363,7 @@ function main(): void {
       signOutOfMachine(paths)
       watcher.refresh()
     })
+    workspaceNames = new Map()
     if (origin) await session.defaultSession.clearStorageData({ origin })
   })
   ipcMain.on(WEB.setLanguage, (event, lang: unknown) => {
@@ -370,6 +375,16 @@ function main(): void {
   })
   ipcMain.on(WEB.openSettings, (event) => {
     if (fromWeb(event)) openSettings()
+  })
+  ipcMain.on(WEB.workspaces, (event, list: unknown) => {
+    if (!fromWeb(event)) return
+    const names = knownWorkspaceNames(list)
+    if (!names) return
+    workspaceNames = names
+    // The settings page reads its details again on every pushed state.
+    if (settingsWindow && !settingsWindow.isDestroyed()) {
+      settingsWindow.webContents.send(LOCAL.daemonState, watcher.current())
+    }
   })
   ipcMain.on(WEB.daemonStateHello, (event) => {
     if (fromWeb(event)) event.sender.send(WEB.daemonState, watcher.current())

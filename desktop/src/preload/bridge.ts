@@ -67,6 +67,13 @@ if (serverOrigin && location.origin === serverOrigin) {
       if (lang === 'vi' || lang === 'en') ipcRenderer.send(WEB.setLanguage, lang)
     },
     openSettings: (): void => ipcRenderer.send(WEB.openSettings),
+    knownWorkspaces: (list: { id: string; name: string }[]): void => {
+      if (!Array.isArray(list)) return
+      ipcRenderer.send(
+        WEB.workspaces,
+        list.map((item) => ({ id: String(item?.id ?? ''), name: String(item?.name ?? '') })),
+      )
+    },
     onDaemonState,
   })
 } else if (pagesUrl && location.protocol === 'file:' && here.startsWith(pagesUrl)) {

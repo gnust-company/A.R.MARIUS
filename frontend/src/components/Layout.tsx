@@ -3,6 +3,7 @@ import { Outlet, Navigate, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import CommandPalette from './CommandPalette';
+import DesktopNotice from './DesktopNotice';
 import MobileNav from './MobileNav';
 import Navbar from './Navbar';
 import TopBar from './TopBar';
@@ -121,6 +122,10 @@ export default function Layout() {
         <TopBar onOpenCommand={() => setCommandOpen(true)} />
         {/* On a phone the bottom bar sits over the page, so the page keeps clear of it. */}
         <main className={cn('px-4 py-6 sm:px-6 sm:py-8 xl:px-9', viewport === 'phone' && 'pb-28')}>
+          {/* Inside the desktop app only: this computer's daemon has stopped taking work (T057). */}
+          <div className="empty:hidden mb-6">
+            <DesktopNotice />
+          </div>
           {/* Each screen is its own chunk. While one loads, only this area waits: the shell
               around it stays, and the reserved height keeps the footer from jumping up. */}
           <Suspense fallback={<div className="min-h-[60vh]" aria-busy="true" />}>

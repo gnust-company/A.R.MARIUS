@@ -157,6 +157,16 @@ export const en = {
     back: 'Back',
     backToFirstSteps: 'Back to your first steps',
   },
+  desktopNotice: {
+    signed_out: 'This computer has stopped taking work: the server no longer accepts its credentials. Agents placed on it are offline.',
+    recovery_paused: 'The daemon on this computer stopped several times in a row, so the app stopped restarting it. Agents placed on it are offline; the log is in the app’s settings.',
+    stopped: 'The daemon on this computer has been stopped for over a minute. Agents placed on it are offline.',
+    binary_missing: 'The daemon that comes with the app is missing, so this computer cannot take work. Reinstall the Armarius app, then open it again.',
+    needs_developer_mode: 'Windows needs Developer Mode turned on before the daemon can run. Turn it on in Settings → System → For developers, then restart the daemon from the app’s settings.',
+    relink: 'Link this computer again',
+    relinking: 'Linking again…',
+    openSettings: 'Open app settings',
+  },
   theme: {
     label: 'Appearance',
     light: 'Light',

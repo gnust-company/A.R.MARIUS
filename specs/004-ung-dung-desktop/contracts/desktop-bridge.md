@@ -30,6 +30,11 @@ interface ArmariusDesktop {
 
   /** Trạng thái daemon do main process đẩy sang. Trả về hàm huỷ đăng ký. Không hỏi vòng (Hiến pháp IV). */
   onDaemonState(listener: (state: DaemonState) => void): () => void;
+
+  /** Thêm sau khi bản 1 đã phát hành (T058), nên có thể vắng: giao diện kiểm có hàm rồi mới gọi.
+   *  Danh sách workspace người đang đăng nhập thấy, chỉ `id` và `name`, để trang cài đặt gọi tên các
+   *  workspace máy này phục vụ (FR-014). App chỉ giữ trong bộ nhớ, xoá khi `signedOut` (FR-007). */
+  knownWorkspaces?(list: { id: string; name: string }[]): void;
 }
 
 interface DaemonState {

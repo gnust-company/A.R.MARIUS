@@ -6,6 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   desktopAppVersion,
   desktopConnectProgress,
+  desktopKnownWorkspaces,
+  desktopNotice,
+  foldDaemonState,
+  STOPPED_GRACE_MS,
   desktopSetLanguage,
   desktopSignedIn,
   desktopSignedOut,
@@ -217,5 +221,71 @@ describe('desktopConnectProgress', () => {
     for (const phase of ['not_linked', 'starting', 'running', 'recovering'] as const) {
       expect(desktopConnectProgress(state(phase, 'm1'), false).trouble).toBeNull()
     }
+  })
+})
+
+describe('desktopNotice (T057)', () => {
+  const at = (phase: DaemonState['phase']): DaemonState => ({
+    phase,
+    machineId: 'm-1',
+    runningRuns: 0,
+    lastBeatOkAt: null,
+    lastError: null,
+  })
+
+  it('says nothing before the first push or while things are fine', () => {
+    expect(desktopNotice(null, 0)).toBeNull()
+    for (const phase of ['running', 'starting', 'recovering', 'not_linked'] as const) {
+      expect(desktopNotice(at(phase), 0)).toBeNull()
+    }
+  })
+
+  it('offers to link again when the server turned the daemon away', () => {
+    expect(desktopNotice(at('signed_out'), 0)).toEqual({ phase: 'signed_out', action: 'relink' })
+  })
+
+  it('points to the app settings when the app gave up restarting', () => {
+    expect(desktopNotice(at('recovery_paused'), 0)).toEqual({ phase: 'recovery_paused', action: 'settings' })
+  })
+
+  it('has no button for a missing daemon: only reinstalling helps', () => {
+    expect(desktopNotice(at('binary_missing'), 0)).toEqual({ phase: 'binary_missing', action: null })
+  })
+
+  it('waits out a short stop, which the app or the OS service restarts on its own', () => {
+    expect(desktopNotice(at('stopped'), STOPPED_GRACE_MS - 1)).toBeNull()
+    expect(desktopNotice(at('stopped'), STOPPED_GRACE_MS)).toEqual({ phase: 'stopped', action: 'settings' })
+  })
+
+  it('keeps the moment a run of stopped began, and forgets it once the daemon is back', () => {
+    const first = foldDaemonState(null, at('stopped'), 1_000)
+    expect(first.stoppedSince).toBe(1_000)
+    const again = foldDaemonState(first, at('stopped'), 9_000)
+    expect(again.stoppedSince).toBe(1_000)
+    const back = foldDaemonState(again, at('running'), 10_000)
+    expect(back.stoppedSince).toBeNull()
+    expect(foldDaemonState(back, at('stopped'), 20_000).stoppedSince).toBe(20_000)
+  })
+})
+
+describe('desktopKnownWorkspaces (T058)', () => {
+  afterEach(() => {
+    delete (globalThis as Holder).armariusDesktop
+  })
+
+  it('hands the app only id and name', () => {
+    const knownWorkspaces = vi.fn()
+    ;(globalThis as Holder).armariusDesktop = { bridgeVersion: 1, appVersion: '0.3.0', knownWorkspaces }
+    desktopKnownWorkspaces([{ id: 'a', name: 'Nhà', ownerNames: ['x'] } as { id: string; name: string }])
+    expect(knownWorkspaces).toHaveBeenCalledWith([{ id: 'a', name: 'Nhà' }])
+  })
+
+  it('leaves an app too old to take the list alone', () => {
+    ;(globalThis as Holder).armariusDesktop = { bridgeVersion: 1, appVersion: '0.2.0' }
+    expect(() => desktopKnownWorkspaces([{ id: 'a', name: 'Nhà' }])).not.toThrow()
+  })
+
+  it('does nothing outside the app', () => {
+    expect(() => desktopKnownWorkspaces([{ id: 'a', name: 'Nhà' }])).not.toThrow()
   })
 })

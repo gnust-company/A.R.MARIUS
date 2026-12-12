@@ -4,6 +4,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import Layout from './components/Layout'
 import { useAppStore } from './store/appStore'
 import { notifyLoadFailed } from '@/lib/notify'
+import { desktopKnownWorkspaces } from '@/lib/desktop'
 import { screenLoader } from '@/lib/chunkReload'
 
 // Every screen is its own chunk, so opening the app downloads the shell and the one screen
@@ -127,6 +128,15 @@ function useBootSession() {
   return booted
 }
 
+/** Inside the desktop app, keep it told which workspaces this person sees, so its settings page
+ *  can name the ones this computer serves (spec 004 FR-014). Outside the app it does nothing. */
+function useTellDesktopWorkspaces(enabled: boolean) {
+  const workspaces = useAppStore((s) => s.workspaces)
+  useEffect(() => {
+    if (enabled) desktopKnownWorkspaces(workspaces)
+  }, [enabled, workspaces])
+}
+
 /** Gate every authenticated route: a missing session redirects to /login. */
 function RequireAuth() {
   const currentUser = useAppStore((s) => s.currentUser)
@@ -138,6 +148,7 @@ export default function App() {
   const booted = useBootSession()
   const signedIn = useAppStore((s) => Boolean(s.currentUser))
   useWarmPages(booted && signedIn)
+  useTellDesktopWorkspaces(booted && signedIn)
 
   if (!booted) {
     return <div className="min-h-[100dvh] bg-canvas" />

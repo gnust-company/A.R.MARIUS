@@ -157,6 +157,16 @@ export const vi = {
     back: 'Quay lại',
     backToFirstSteps: 'Quay lại các bước đầu',
   },
+  desktopNotice: {
+    signed_out: 'Máy này đã ngừng nhận việc: server không còn nhận giấy tờ của nó. Agent đặt trên máy này đang ngoại tuyến.',
+    recovery_paused: 'Daemon trên máy này dừng mấy lần liền nên app đã thôi bật lại. Agent đặt trên máy này đang ngoại tuyến; xem log trong cài đặt của app.',
+    stopped: 'Daemon trên máy này đã dừng hơn một phút. Agent đặt trên máy này đang ngoại tuyến.',
+    binary_missing: 'Không thấy daemon đi kèm app, nên máy này không nhận việc được. Bạn cài lại app Armarius rồi mở lại.',
+    needs_developer_mode: 'Windows cần bật Developer Mode thì daemon mới chạy được. Bật nó trong Settings → System → For developers, rồi bật lại daemon trong cài đặt của app.',
+    relink: 'Nối lại máy này',
+    relinking: 'Đang nối lại…',
+    openSettings: 'Mở cài đặt của app',
+  },
   theme: {
     label: 'Giao diện',
     light: 'Sáng',
