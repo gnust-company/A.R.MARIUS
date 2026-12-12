@@ -764,7 +764,8 @@ export async function bringMachineIn(workspaceId: string, machineId: string): Pr
 export async function updateMachine(
   workspaceId: string,
   machineId: string,
-  body: { max_concurrent: number },
+  // Either or both; the name is the machine's, the same in every workspace it serves.
+  body: { max_concurrent?: number; name?: string },
 ): Promise<MachineDTO> {
   return patch<MachineDTO>(`/v1/workspaces/${workspaceId}/machines/${machineId}`, body)
 }

@@ -109,6 +109,13 @@ viết thì giữ lại.
 - Q: Ai chat được với một agent **không phải** Trưởng dự án? → A: người chủ đồng ý (2026-12-05, PR #302): những người
   chạy được agent ấy (FR-021), dùng chung một khung có ghi tên người nói (FR-040).
 
+### Session 2026-12-12 (sau `/speckit-converge`, khi đặc tả 004 cho một máy phục vụ nhiều workspace)
+
+- Q: FR-028 cho owner **đổi tên** máy của người khác. Một máy giờ phục vụ nhiều workspace (FR-006 của đặc tả 004), vậy
+  tên do người đặt là của ai? → A: người chủ chọn: **tên của máy**. Một tên chung ở mọi workspace máy phục vụ, và
+  **chỉ chủ máy** đổi được, cùng lý do với FR-006f của đặc tả 004: owner của một workspace không được đổi thứ hiện ra ở
+  workspace khác. Phần *đổi tên* của FR-028 vì thế không còn là quyền của owner với máy của người khác (T062).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Mời một người vào workspace và cùng làm việc (Priority: P1)
@@ -313,7 +320,7 @@ tác giả là A bằng phiên của B: bình luận vẫn ghi B.
   | Đặt agent lên máy của người khác (FR-025) | ✓ | — | — |
   | Sửa cấu hình agent của người khác (FR-022) | ✓ | — | — |
   | Nhận lại agent của người đã bị gỡ (FR-016) | ✓ | — | — |
-  | Đổi tên, gỡ máy của người khác (FR-028) | ✓ | — | — |
+  | Gỡ máy của người khác khỏi workspace này (FR-028; đổi tên máy chỉ chủ máy làm, xem Clarifications 2026-12-12) | ✓ | — | — |
   | Nhận mọi thư chờ duyệt của workspace (FR-031) | ✓ | — | — |
 
 - **FR-011**: Workspace PHẢI luôn còn ít nhất một `owner`. Owner cuối cùng KHÔNG ĐƯỢC tự hạ vai, rời đi, hay bị gỡ.

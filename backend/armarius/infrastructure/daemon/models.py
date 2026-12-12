@@ -48,6 +48,9 @@ class MachineModel(Base):
     # workspaces it can be brought into, who may remove it outright or change its ceiling.
     owner_user_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
     display_name: Mapped[str] = mapped_column(String(200), default="")
+    # True once the owner has named the machine (spec 005 FR-028, T062): the name it reports
+    # about itself when linked again no longer overwrites the one they gave.
+    name_given: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # Only ever the hash. The token itself is shown to the daemon once, at link time.
     token_hash: Mapped[str] = mapped_column(String(128), index=True)
     token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

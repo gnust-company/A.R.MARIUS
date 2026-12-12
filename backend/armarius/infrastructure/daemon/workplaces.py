@@ -688,6 +688,41 @@ class DaemonWorkplaceService:
                 return machine
         return None  # pragma: no cover - unlinked between the write and the read
 
+    async def rename(
+        self, workspace_id: UUID, machine_id: UUID, name: str
+    ) -> tuple[LinkedMachine, list[UUID]] | None:
+        """Give a machine the name its owner chose (spec 005 FR-028, T062). None if not here.
+
+        One name for the machine, in every workspace it serves (decided 2026-12-12): the caller
+        has already been checked to be its owner. From now on the name the machine reports about
+        itself when it is linked again no longer replaces this one. Answers the machine as this
+        workspace sees it, and every workspace it serves, so each can be told to look again.
+        """
+        given = name.strip()
+        if not given:
+            raise BadRequest("machine_name_empty")
+        async with self._sessions()() as session:
+            row = await _serving(session, workspace_id, machine_id)
+            if row is None:
+                return None
+            row.display_name = given[:200]
+            row.name_given = True
+            row.updated_at = utcnow()
+            served = list(
+                (
+                    await session.execute(
+                        select(MachineWorkspaceModel.workspace_id).where(
+                            MachineWorkspaceModel.machine_id == machine_id
+                        )
+                    )
+                ).scalars()
+            )
+            await session.commit()
+        for machine in await self.list_machines(workspace_id):
+            if machine.id == machine_id:
+                return machine, sorted(served)
+        return None  # pragma: no cover - unlinked between the write and the read
+
     async def owner_of(self, workspace_id: UUID, machine_id: UUID) -> UUID | None | bool:
         """Who linked this machine; `False` when it is not in this workspace at all."""
         async with self._sessions()() as session:
