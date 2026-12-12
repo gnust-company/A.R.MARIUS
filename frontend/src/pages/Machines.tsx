@@ -54,6 +54,8 @@ import StatusChip from '@/components/StatusChip';
 import { DOCS } from '@/lib/docs';
 import { cn } from '@/lib/utils';
 import { errorText } from '@/lib/errors';
+import { onWorkspaceEvent } from '@/hooks/use-workspace-events';
+import { MACHINE_LINKED, WORKPLACES_REPORTED } from '@/lib/sse';
 
 /** The server's bounds for the per-machine ceiling (MIN_CEILING / MAX_CEILING, FR-008). The
  *  server still has the last word — an out-of-range number comes back as its own error. */
@@ -562,6 +564,13 @@ function Machine({
 
 // ─── The screen ──────────────────────────────────────────────────────────────
 
+/** What makes this screen read its machines again (spec 005 T063, Constitution IV): a machine
+ *  linked or brought in here; one that reported its runtimes, stopped, was renamed, retuned,
+ *  taken out or removed; and a person leaving, whose machines leave with them. */
+const REREAD_ON = new Set([MACHINE_LINKED, WORKPLACES_REPORTED, 'member.changed']);
+/** A daemon starting in one workspace is heard in every one it serves, often back to back. */
+const REREAD_DEBOUNCE_MS = 300;
+
 export default function Machines() {
   const { workspaceId } = useParams();
   const { t } = useTranslation();
@@ -643,6 +652,22 @@ export default function Machines() {
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // Pushed, never polled: the event is a reason to read again, not the state (T063).
+  useEffect(() => {
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    const off = onWorkspaceEvent((event) => {
+      if (!REREAD_ON.has(event.type) || pending) return;
+      pending = setTimeout(() => {
+        pending = null;
+        void load();
+      }, REREAD_DEBOUNCE_MS);
+    });
+    return () => {
+      off();
+      if (pending) clearTimeout(pending);
+    };
   }, [load]);
 
   const reload = () => {

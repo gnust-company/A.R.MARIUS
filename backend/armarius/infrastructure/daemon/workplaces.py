@@ -672,8 +672,8 @@ class DaemonWorkplaceService:
         The name is the machine's, one for every workspace it serves (decided 2026-12-12); the
         caller has already been checked to be its owner. From then on the hostname the machine
         reports when it is linked again no longer replaces it. Answers the machine as this
-        workspace sees it, and — when the name changed — every workspace it serves, so each can
-        be told to look again.
+        workspace sees it, and — when anything changed — every workspace it serves, so each can
+        be told to look again (T063).
         """
         given = None if name is None else name.strip()
         if given is not None and not given:
@@ -684,7 +684,7 @@ class DaemonWorkplaceService:
                 least=str(MIN_CEILING),
                 most=str(MAX_CEILING),
             )
-        renamed_in: list[UUID] = []
+        changed_in: list[UUID] = []
         async with self._sessions()() as session:
             row = await _serving(session, workspace_id, machine_id)
             if row is None:
@@ -693,21 +693,14 @@ class DaemonWorkplaceService:
                 row.display_name = given[:200]
                 row.name_given = True
                 row.updated_at = utcnow()
-                renamed_in = sorted(
-                    (
-                        await session.execute(
-                            select(MachineWorkspaceModel.workspace_id).where(
-                                MachineWorkspaceModel.machine_id == machine_id
-                            )
-                        )
-                    ).scalars()
-                )
             if ceiling is not None:
                 row.max_concurrent = ceiling
+            if given is not None or ceiling is not None:
+                changed_in = await _workspaces_served(session, machine_id)
             await session.commit()
         for machine in await self.list_machines(workspace_id):
             if machine.id == machine_id:
-                return machine, renamed_in
+                return machine, changed_in
         return None  # pragma: no cover - unlinked between the write and the read
 
     async def owner_of(self, workspace_id: UUID, machine_id: UUID) -> UUID | None | bool:
@@ -823,12 +816,15 @@ class DaemonWorkplaceService:
         await self._resync(machine_id)
         return unplaced
 
-    async def remove(self, workspace_id: UUID, machine_id: UUID) -> list[UUID] | None:
-        """Take a machine out of its workspace (FR-001d).
+    async def remove(
+        self, workspace_id: UUID, machine_id: UUID
+    ) -> tuple[list[UUID], list[UUID]] | None:
+        """Take a machine out of every workspace it serves, and its token with it (FR-001d).
 
         Answers with the agents that lived here and are now unplaced, so the caller can have
-        them measured at once (FR-006e) — or `None` if the machine is not here at all. An
-        empty list is a machine nobody was put on, which is a successful removal.
+        them measured at once (FR-006e), and the workspaces it served, so each can be told to
+        look again (T063) — or `None` if the machine is not here at all. No agents is a machine
+        nobody was put on, which is a successful removal.
 
         **This is a credential withdrawal first and a tidy-up second.** Every linked machine
         holds a live token, and until this door existed there was no way to take one back:
@@ -865,9 +861,10 @@ class DaemonWorkplaceService:
                     )
                 ).scalars()
             )
+            served = await _workspaces_served(session, machine_id)
             await forget_machine(session, machine_id)
             await session.commit()
-        return unplaced
+        return unplaced, served
 
     async def _workplaces_of(
         self, session: AsyncSession, machine: MachineIdentity
@@ -887,6 +884,19 @@ class DaemonWorkplaceService:
             .order_by(WorkplaceModel.cli_kind, WorkplaceModel.workspace_id)
         )
         return list(rows.scalars())
+
+
+async def _workspaces_served(session: AsyncSession, machine_id: UUID) -> list[UUID]:
+    """Every workspace one machine serves, in a stable order."""
+    return sorted(
+        (
+            await session.execute(
+                select(MachineWorkspaceModel.workspace_id).where(
+                    MachineWorkspaceModel.machine_id == machine_id
+                )
+            )
+        ).scalars()
+    )
 
 
 async def _serving(
