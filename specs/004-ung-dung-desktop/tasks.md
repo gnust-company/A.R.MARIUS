@@ -161,6 +161,7 @@ token.
 - [x] T053 [P] Sửa đặc tả 002 và 005 cho khớp: `specs/005-thanh-vien-workspace/spec.md` ghi chú ở FR-016 (máy rời workspace, không bị gỡ hẳn: FR-006b của 004) và FR-028 (thu hẹp bởi FR-006f của 004); `specs/002-daemon-acp-runtime/spec.md` FR-001d (gỡ hai kiểu, trỏ FR-006e của 004), FR-008m (dịch vụ hệ điều hành do app cài), thêm FR-021 của 004 vào chỗ nói về token; `specs/002-daemon-acp-runtime/tasks.md` ghi chú T156 gộp với T046.
 - [ ] T054 Migration dọn `daemon_link_codes.workspace_id` (data-model, *`daemon_link_codes`*) ở `backend/armarius/infrastructure/alembic/versions/`, sau khi T012 đã chạy trên mọi môi trường đủ lâu để mã cũ hết hạn (mã sống vài phút; một bản phát hành sau là đủ). *Đo*: migration lên xuống trên SQLite và Postgres thật. **Chưa làm (2026-12-11):** bản phát hành mới nhất (v0.2.0) ra trước T012, nên mã nối máy kiểu cũ vẫn có thể còn trên môi trường đang chạy bản ấy; làm sau bản phát hành đầu tiên có T012.
 - [x] T055 Đo hiệu năng theo research R14 trên máy dev và ghi vào PR: thời gian mở app tới cửa sổ hiện; giao diện vẽ lần đầu khi mở lại (cache ấm); RAM của daemon sau 1 giờ rảnh; số tiến trình Electron sau khi đóng cửa sổ (phải là 0); Đài quan sát với `--disable-gpu` hiện đường dự phòng (quickstart D17). Vượt ngân sách thì mở task sửa ngay trong file này.
+  - *Kết quả 2026-12-11* (bản `linux-unpacked`, chi tiết ở PR #320): cửa sổ hiện sau 0,89 s lần đầu, 0,48–0,66 s khi mở lại; giao diện vẽ lần đầu khi mở lại 1,09–1,23 s; daemon 11,7 MB RSS sau 1 giờ rảnh; 0 tiến trình Electron sau khi đóng; `--disable-gpu` hiện màn dự phòng của Đài quan sát. Riêng AppImage trên máy dev mất 2,2 s, vượt ngân sách, vì máy thiếu `libfuse2` nên phải giải nén mỗi lần mở; máy có FUSE thì không. Không mở task sửa.
 - [x] T056 `/speckit-analyze` trên đặc tả 004 sau khi tasks xong; sửa mọi chỗ lệch giữa spec, plan, tasks trước khi bắt đầu Phase 3. **Đã làm 2026-12-06** (đối chiếu với đặc tả 005, sửa trong PR #311).
 
 ---
@@ -202,7 +203,7 @@ Chia PR theo quy ước (khoảng 5 task có nghĩa mỗi PR):
 - **PR H**: Windows trên máy thật (T042, T044–T046);
 - **PR I**: tài liệu và dọn dẹp (T052–T055); T056 chạy trước khi bắt đầu.
 
-Tổng: **59 task** (Setup 3, Foundational 19, US1 13, US2 7, US3 7, US4 3, US5 2, Polish 5). T028a thêm sau `/speckit-analyze` 2026-12-05; T010a, T010b thêm sau `/speckit-analyze` 2026-12-06 (đối chiếu với đặc tả 005), T008 thu về chỉ còn bài kiểm.
+Tổng: **62 task** (Setup 3, Foundational 19, US1 14, US2 9, US3 7, US4 3, US5 2, Polish 5). T028a thêm sau `/speckit-analyze` 2026-12-05; T010a, T010b thêm sau `/speckit-analyze` 2026-12-06 (đối chiếu với đặc tả 005), T008 thu về chỉ còn bài kiểm; T027a thêm khi chạy T032 (2026-12-06); T057, T058 (US2) thêm sau `/speckit-converge` 2026-12-12.
 
 ---
 
