@@ -180,12 +180,10 @@ async def update_machine(
     )
     if updated is None:
         raise NotFound("machine_not_found")
-    machine, renamed_in = updated
-    # The machine's one name, in every workspace it serves: each hears that it changed, so a
-    # runtime picker open there reads it again.
-    trace = ControlBusWorkspaceTrace(container.control_bus)
-    for served_id in renamed_in:
-        await announce_workplaces_reported(trace, served_id)
+    machine, changed_in = updated
+    # The machine's name and ceiling are one for every workspace it serves: each hears that
+    # they changed, so a Machines screen or runtime picker open there reads them again (T063).
+    await _announce_machine_changed(container, changed_in)
     return _machine_out(machine)
 
 
@@ -218,6 +216,17 @@ async def _may_manage_whole_machine(
         raise NotFound("machine_not_found")
     if owner != caller_id(user):
         raise Forbidden("machine_owner_required")
+
+
+async def _announce_machine_changed(container: Container, workspace_ids: Sequence[UUID]) -> None:
+    """Tell each workspace that a machine there changed (spec 005 T063, Constitution IV).
+
+    The same signal a daemon's own report sends: a Machines screen or runtime picker open there
+    reads again. A signal, never the state: nothing about the machine rides along.
+    """
+    trace = ControlBusWorkspaceTrace(container.control_bus)
+    for workspace_id in workspace_ids:
+        await announce_workplaces_reported(trace, workspace_id)
 
 
 def _machine_out(machine: LinkedMachine) -> MachineOut:
@@ -277,9 +286,12 @@ async def remove_machine(
     exist (Constitution I).
     """
     await _may_manage_whole_machine(container, user, workspace_id, machine_id)
-    unplaced = await container.daemon_workplaces.remove(workspace_id, machine_id)
-    if unplaced is None:
+    removed = await container.daemon_workplaces.remove(workspace_id, machine_id)
+    if removed is None:
         raise NotFound("machine_not_found")
+    unplaced, served = removed
+    # Gone from every workspace it served: each hears it, so a screen open there drops it (T063).
+    await _announce_machine_changed(container, served)
     # Losing a place is a change of place too: without this, an agent that answered a moment
     # ago is believed online for another ninety seconds on a machine that no longer exists
     # (FR-006e).
@@ -329,6 +341,8 @@ async def take_machine_out_of_workspace(
     unplaced = await container.daemon_workplaces.leave_workspace(workspace_id, machine_id)
     if unplaced is None:
         raise NotFound("machine_not_found")
+    # The workspace it left hears it; the others hear the daemon's own resync (T063).
+    await _announce_machine_changed(container, [workspace_id])
     await container.liveness.placement_changed(unplaced)
     return Response(status_code=204)
 
