@@ -1183,8 +1183,9 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
 - **FR-014d**: Token của daemon PHẢI gia hạn được. Daemon ĐƯỢC PHÉP hỏi gia hạn theo nhịp bất kỳ, và
   **server là bên quyết** đã tới lúc gia hạn hay chưa — daemon KHÔNG ĐƯỢC tự tính hạn dùng của token mình
   đang giữ.
-  *Ghi chú 2026-12-11:* FR-021 của đặc tả 004 đặt nhịp ấy: daemon hỏi lúc khởi động và mỗi 6 giờ, ghi lỗi gia
-  hạn vào `token_renew_error`, và `token_rejected` khi server trả 401 (app desktop đọc thành *phải đăng nhập lại*).
+  *Ghi chú 2026-12-11:* FR-021 của đặc tả 004 bắt daemon tự gia hạn; chi tiết ở T017, T018 trong
+  `specs/004-ung-dung-desktop/tasks.md`: daemon hỏi lúc khởi động và mỗi 6 giờ, ghi lỗi gia hạn vào
+  `token_renew_error`, và `token_rejected` khi server trả 401 (app desktop đọc thành *phải đăng nhập lại*).
 - **FR-014e**: Token của daemon bị **thu hồi giữa lúc một lượt chạy đang diễn ra** thì xử **đúng như mọi
   kiểu agent tắt tiếng khác**: lượt chạy im, động cơ số 1 quá hạn, vòng quét nổi cờ, leo thang phục hồi.
   KHÔNG dựng đường xử riêng — Multica cũng không có đường nào cho ca này, và luật động cơ đẩy của ta đã bắt
