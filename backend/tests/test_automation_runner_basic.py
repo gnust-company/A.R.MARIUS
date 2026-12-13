@@ -171,3 +171,18 @@ async def test_cancelling_a_running_run_stops_it_and_starts_the_next():
     assert cancelled.status is AutomationRunStatus.CANCELLED
     assert cancelled.reason_code == "cancelled_by_user"
     assert (await _status(second.id)).status is AutomationRunStatus.RUNNING
+
+
+async def test_triggers_landing_together_never_overfill_the_queue():
+    """Review PR #326: the queue count and the insert happen under one lock (FR-052)."""
+    import asyncio
+
+    automation_id, _mb = await _one_automation()
+    runner = _runner(queue_limit=2)
+    await runner.enqueue(automation_id, Trigger(source=RunSource.WEBHOOK))  # running
+    landed = await asyncio.gather(
+        *(runner.enqueue(automation_id, Trigger(source=RunSource.WEBHOOK)) for _ in range(5))
+    )
+    statuses = sorted(r.status.value for r in landed)
+    assert statuses == ["queued", "queued", "skipped", "skipped", "skipped"]
+    assert all(r.reason_code == "queue_full" for r in landed if r.status.value == "skipped")
