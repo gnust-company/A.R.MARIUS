@@ -48,6 +48,10 @@ class ExecContext:
     marius_id: UUID | None = None
     task_id: UUID | None = None
     run_id: UUID | None = None
+    # Where a run with no agent goes (spec 006, R1): an automation names its place itself,
+    # where an agent's run is placed through the agent. Opaque ids, as everywhere above infra.
+    place_id: UUID | None = None
+    workspace_id: UUID | None = None
     timeout_seconds: int = 900
     on_event: EventCallback | None = None
 

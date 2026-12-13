@@ -384,6 +384,8 @@ ENGLISH: dict[str, str] = {
     "automation_name_too_long": "An automation's name can be at most {most} characters.",
     "automation_prompt_required": "A Basic automation needs a prompt.",
     "automation_place_required": "A Basic automation needs a workplace to run on.",
+    "automation_paused": "This automation is paused, so it cannot run.",
+    "input_text_too_long": "Input text can be at most {max} characters.",
     "cron_invalid": "That schedule cannot be read. Use five cron fields, e.g. 0 8 * * 1-5.",
     "timezone_unknown": "That timezone is not a known IANA name, e.g. Asia/Ho_Chi_Minh.",
     "skill_not_in_workspace": "One of those skills is not in this workspace.",

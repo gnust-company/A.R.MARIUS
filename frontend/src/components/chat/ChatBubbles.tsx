@@ -3,6 +3,7 @@
 // cannot drift into looking like two products.
 import {
   MessagePrimitive,
+  TextMessagePartProvider,
   useMessage,
   type TextMessagePartComponent,
 } from '@assistant-ui/react';
@@ -10,6 +11,8 @@ import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import remarkGfm from 'remark-gfm';
 import { cn } from '@/lib/utils';
+
+import { MARKDOWN_PROSE } from './markdownProse';
 
 // The row one message sits in. A plain element, deliberately not `MessagePrimitive.Root`.
 //
@@ -47,6 +50,18 @@ function ScrollingTable(props: ComponentPropsWithoutRef<'table'>) {
 }
 
 const MARKDOWN_COMPONENTS = { table: ScrollingTable };
+
+/** Markdown shown outside a chat thread — an automation run's result (spec 006). Same renderer
+ *  and plugins as a bubble, fed one fixed text instead of a streaming message part. */
+export function StaticMarkdown({ text, className }: { text: string; className?: string }) {
+  return (
+    <div className={cn('break-words font-body text-[14px] leading-[1.7] text-ink', MARKDOWN_PROSE, className)}>
+      <TextMessagePartProvider text={text}>
+        <MarkdownTextPrimitive remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS} />
+      </TextMessagePartProvider>
+    </div>
+  );
+}
 
 const MarkdownText: TextMessagePartComponent = () => (
   <MarkdownTextPrimitive smooth remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS} />
@@ -94,19 +109,7 @@ export function AgentBubble() {
       <div
         className={cn(
           'max-w-[90%] rounded-[13px] rounded-tl-[4px] px-4 py-2.5 bg-field border border-line text-ink font-body text-[14px] leading-[1.7] break-words',
-          '[&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0',
-          '[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5',
-          '[&_code]:font-mono [&_code]:text-[0.85em] [&_code]:bg-canvas-deep [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded',
-          '[&_pre]:my-1 [&_pre]:bg-canvas-deep [&_pre]:border [&_pre]:border-line [&_pre]:rounded-md [&_pre]:p-2 [&_pre]:overflow-x-auto [&_pre_code]:bg-transparent [&_pre_code]:p-0',
-          '[&_a]:text-sapphire-strong [&_a]:underline [&_h1]:font-display [&_h1]:text-body-md [&_h1]:my-1',
-          '[&_h2]:font-display [&_h2]:text-body-sm [&_h3]:font-display [&_h3]:text-body-sm [&_h4]:font-display [&_h4]:text-body-sm',
-          '[&_blockquote]:my-1 [&_blockquote]:border-l-2 [&_blockquote]:border-line-strong [&_blockquote]:pl-2 [&_blockquote]:text-ink-light',
-          '[&_strong]:font-semibold [&_em]:italic [&_hr]:my-2 [&_hr]:border-line',
-          '[&_table]:w-full [&_table]:border-collapse [&_table]:text-[13px] [&_table]:leading-[1.5]',
-          '[&_th]:bg-canvas-deep [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_th]:align-bottom',
-          '[&_td]:px-2.5 [&_td]:py-1.5 [&_td]:align-top [&_td]:border-t [&_td]:border-line',
-          '[&_th+th]:border-l [&_th+th]:border-line [&_td+td]:border-l',
-          '[&_del]:text-ink-muted [&_input[type=checkbox]]:mr-1.5 [&_input[type=checkbox]]:align-middle',
+          MARKDOWN_PROSE,
         )}
       >
         <MessagePrimitive.Parts components={{ Text: MarkdownText }} />

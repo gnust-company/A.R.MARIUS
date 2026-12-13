@@ -389,3 +389,28 @@ function parseData(data: unknown): unknown {
   }
   return data
 }
+
+export const AUTOMATION_RUN_CHANGED = 'automation.run_changed'
+export const AUTOMATION_ACCESS_REVOKED = 'automation.access_revoked'
+
+/**
+ * Subscribe to one automation's channel (`/v1/automations/{id}/events`, spec 006 R13).
+ *
+ * `automation.run_changed` says a run moved; the page re-reads it. `automation.access_revoked`
+ * is the last thing a viewer hears when the automation is made private again: the server closes
+ * the stream right after, so the reconnect loop is stopped here too.
+ */
+export function subscribeAutomationEvents(
+  automationId: string,
+  onEvent: (event: { type: string; data: Record<string, unknown> }) => void,
+  onError?: (error: Error) => void,
+): () => void {
+  const url = `${API_BASE}/v1/automations/${automationId}/events`
+  return subscribeSSE(
+    url,
+    (msg) => {
+      onEvent({ type: msg.type, data: (parseData(msg.data) ?? {}) as Record<string, unknown> })
+    },
+    onError,
+  )
+}

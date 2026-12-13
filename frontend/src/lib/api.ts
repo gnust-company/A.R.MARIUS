@@ -1738,3 +1738,60 @@ export async function previewSchedule(
     timezone,
   })
 }
+
+// ── Spec 006: automation runs (US1) ──────────────────────────────────────────────────────
+
+export type AutomationRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'skipped' | 'cancelled'
+export type AutomationRunSource = 'schedule' | 'webhook' | 'manual' | 'replay' | 'api'
+
+/** One run. In a list `output_text` is left out and `excerpt` carries its opening. */
+export interface AutomationRunDTO {
+  id: string
+  automation_id: string
+  source: AutomationRunSource
+  status: AutomationRunStatus
+  reason_code?: string | null
+  reason_params?: Record<string, string | number> | null
+  started_by_user_id?: string | null
+  trigger_at?: string | null
+  input_text?: string | null
+  input_payload?: unknown
+  output_text?: string | null
+  excerpt?: string | null
+  missed_count?: number | null
+  created_at?: string | null
+  started_at?: string | null
+  finished_at?: string | null
+  agent_run_ids: string[]
+  files: { id: string; name: string; byte_size: number }[]
+  blocks: Record<string, unknown>[]
+  can_manage: boolean
+}
+
+export async function runAutomation(automationId: string, inputText?: string): Promise<AutomationRunDTO> {
+  return post<AutomationRunDTO>(`/v1/automations/${automationId}/runs`, {
+    input_text: inputText?.trim() ? inputText : null,
+  })
+}
+
+export async function listAutomationRuns(
+  automationId: string,
+  { before, limit = 50 }: { before?: string; limit?: number } = {},
+): Promise<AutomationRunDTO[]> {
+  const q = new URLSearchParams({ limit: String(limit) })
+  if (before) q.set('before', before)
+  return get<AutomationRunDTO[]>(`/v1/automations/${automationId}/runs?${q.toString()}`)
+}
+
+export async function getAutomationRun(runId: string): Promise<AutomationRunDTO> {
+  return get<AutomationRunDTO>(`/v1/automation-runs/${runId}`)
+}
+
+export async function cancelAutomationRun(runId: string): Promise<AutomationRunDTO> {
+  return post<AutomationRunDTO>(`/v1/automation-runs/${runId}/cancel`, {})
+}
+
+/** The message a manual run would send to the agent now: the prompt and the English frame. */
+export async function previewAutomationPrompt(automationId: string): Promise<{ prompt: string }> {
+  return get<{ prompt: string }>(`/v1/automations/${automationId}/prompt-preview`)
+}

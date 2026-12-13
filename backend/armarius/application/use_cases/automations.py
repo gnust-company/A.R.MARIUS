@@ -26,6 +26,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from croniter import croniter
 
 from armarius.application.ports.unit_of_work import UnitOfWork
+from armarius.application.use_cases.automation_runner import (
+    BASIC_CAN_PUBLISH_FILES,
+    AutomationRunner,
+    Trigger,
+)
 from armarius.application.use_cases.enrollment import PlacementNotReady
 from armarius.application.use_cases.types import UowFactory
 from armarius.domain.entities.automation import (
@@ -35,14 +40,16 @@ from armarius.domain.entities.automation import (
     AutomationKind,
     AutomationRun,
     AutomationStatus,
+    RunSource,
     TriggerMode,
     Visibility,
     new_status_for,
 )
 from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.entities.placement import PLACEMENT_CARRIES_NOTHING
+from armarius.domain.services import automation_prompt
 from armarius.shared.clock import utcnow
-from armarius.shared.errors import BadRequest, Forbidden, NotFound
+from armarius.shared.errors import BadRequest, Conflict, Forbidden, NotFound
 
 #: How many upcoming runs a schedule preview shows (FR-040).
 PREVIEW_COUNT = 5
@@ -50,6 +57,11 @@ PREVIEW_COUNT = 5
 #: Called after an automation is made or changed, with its workspace and id. The container wires
 #: it to the workspace's event channel; the list screens re-read on it (Constitution IV).
 Announce = Callable[[UUID, UUID], Awaitable[None]]
+#: Called with an automation's id when it stops being open to the workspace: streams held open
+#: by people who may no longer see it close (R13).
+Revoke = Callable[[UUID], Awaitable[None]]
+#: Longest input text a manual run takes.
+INPUT_TEXT_MAX = 20_000
 
 
 class InvalidSchedule(BadRequest):
@@ -71,6 +83,16 @@ class AutomationView:
     skill_ids: list[str] = field(default_factory=list)
     options: dict[str, str] = field(default_factory=dict)
     last_run: AutomationRun | None = None
+
+
+@dataclass
+class RunDetail:
+    """One run as a viewer sees it (FR-071)."""
+
+    run: AutomationRun
+    automation: Automation
+    can_manage: bool
+    agent_run_ids: list[UUID] = field(default_factory=list)
 
 
 @dataclass
@@ -136,10 +158,14 @@ class AutomationService:
         uow_factory: UowFactory,
         *,
         announce: Announce | None = None,
+        revoke: Revoke | None = None,
+        runner: AutomationRunner | None = None,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self._uow = uow_factory
         self._announce = announce
+        self._revoke = revoke
+        self._runner = runner
         self._now = clock
 
     # ── reads ────────────────────────────────────────────────────────────────
@@ -273,11 +299,13 @@ class AutomationService:
         self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None, spec: BasicSpec
     ) -> AutomationView:
         now = self._now()
+        closed_to_workspace = False
         async with self._uow() as uow:
             a = await self._managed(uow, automation_id, user_id, role)
             if spec.visibility is not None and spec.visibility is not a.visibility:
                 if not a.may_set_visibility(user_id):
                     raise Forbidden("automation_visibility_creator_only")
+                closed_to_workspace = spec.visibility is Visibility.PRIVATE
                 a.visibility = spec.visibility
             if spec.name is not None:
                 a.name = _name(spec.name)
@@ -303,8 +331,97 @@ class AutomationService:
             a.updated_at = now
             await uow.automations.update(a)
             await uow.commit()
+        if closed_to_workspace and self._revoke is not None:
+            await self._revoke(a.id)
         await self._changed(a)
         return await self.view(automation_id, user_id, role)
+
+    # ── runs ─────────────────────────────────────────────────────────────────
+
+    async def prompt_preview(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None
+    ) -> str:
+        """The message a manual run would send now, frame and all (R8)."""
+        async with self._uow() as uow:
+            a = await self._visible(uow, automation_id, user_id, role)
+        return automation_prompt.compose(
+            a.prompt or "",
+            source=RunSource.MANUAL,
+            at=self._now(),
+            timezone=a.timezone,
+            can_publish_files=a.kind is AutomationKind.BASIC and BASIC_CAN_PUBLISH_FILES,
+        )
+
+    async def run_now(
+        self,
+        automation_id: UUID,
+        user_id: UUID,
+        role: WorkspaceRole | None,
+        *,
+        input_text: str | None = None,
+    ) -> AutomationRun:
+        """A manual run (FR-004). Queued behind an open run; refused while paused."""
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+        if a.status is AutomationStatus.PAUSED:
+            raise Conflict("automation_paused")
+        text = (input_text or "").strip() or None
+        if text is not None and len(text) > INPUT_TEXT_MAX:
+            raise AutomationInvalid("input_text_too_long", max=INPUT_TEXT_MAX)
+        assert self._runner is not None, "the runner is wired in the container"
+        return await self._runner.enqueue(
+            a.id,
+            Trigger(source=RunSource.MANUAL, started_by_user_id=user_id, input_text=text),
+        )
+
+    async def runs_of(
+        self,
+        automation_id: UUID,
+        user_id: UUID,
+        role: WorkspaceRole | None,
+        *,
+        before: datetime | None = None,
+        limit: int = 50,
+    ) -> list[AutomationRun]:
+        async with self._uow() as uow:
+            a = await self._visible(uow, automation_id, user_id, role)
+            return list(
+                await uow.automation_runs.list_by_automation(
+                    a.id, before=before, limit=max(1, min(limit, 200))
+                )
+            )
+
+    async def workspace_of_run(self, automation_run_id: UUID) -> UUID | None:
+        async with self._uow() as uow:
+            run = await uow.automation_runs.get(automation_run_id)
+        return run.workspace_id if run else None
+
+    async def run_detail(
+        self, automation_run_id: UUID, user_id: UUID, role: WorkspaceRole | None
+    ) -> RunDetail:
+        async with self._uow() as uow:
+            run = await uow.automation_runs.get(automation_run_id)
+            if run is None or run.automation_id is None:
+                raise NotFound("automation_run_not_found")
+            a = await uow.automations.get(run.automation_id)
+            if a is None or not a.may_view(user_id, role):
+                raise NotFound("automation_run_not_found")
+            agent_runs = await uow.runs.list_by_automation_run(run.id)
+        return RunDetail(
+            run=run,
+            automation=a,
+            can_manage=a.may_manage(user_id, role),
+            agent_run_ids=[r.id for r in agent_runs],
+        )
+
+    async def cancel_run(
+        self, automation_run_id: UUID, user_id: UUID, role: WorkspaceRole | None
+    ) -> AutomationRun:
+        detail = await self.run_detail(automation_run_id, user_id, role)
+        if not detail.can_manage:
+            raise Forbidden("automation_manage_required")
+        assert self._runner is not None, "the runner is wired in the container"
+        return await self._runner.cancel(automation_run_id)
 
     # ── helpers ──────────────────────────────────────────────────────────────
 

@@ -68,8 +68,20 @@ class DaemonAdapter(MariusAdapter):
         task" hangs off the difference between work that has been taken and work that has
         only been put out.
         """
-        if ctx.run_id is None or ctx.marius_id is None:
+        if ctx.run_id is None:
             return ExecResult(status=RunStatus.FAILED, error="run_or_agent_missing_on_dispatch")
+        if ctx.marius_id is None:
+            # A run with no agent names its place itself — an automation's (spec 006, R1).
+            if ctx.place_id is None or ctx.workspace_id is None:
+                return ExecResult(
+                    status=RunStatus.FAILED, error="run_or_agent_missing_on_dispatch"
+                )
+            await self._claims.offer(
+                run_id=ctx.run_id,
+                workspace_id=ctx.workspace_id,
+                workplace_id=ctx.place_id,
+            )
+            return ExecResult(status=RunStatus.QUEUED)
         placed = await self._placed_at(ctx.marius_id)
         if placed is None:
             # An agent with nowhere to work cannot be given work, and this is not an

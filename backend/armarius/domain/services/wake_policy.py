@@ -77,8 +77,11 @@ WORKER_WAKE_CAUSES: frozenset[WakeSource] = (
 #: self-wake policy resuming its own dropped work, the safety net calling a task back, and
 #: the manual "wake now" button. Whoever holds the work is who they reach, so they are
 #: allowed for both roles.
+#:
+#: An automation's run is filed here too (spec 006): it reaches no agent and no role at all — it
+#: is sent straight to the place its automation chose — so no role's list could own it.
 SYSTEM_WAKE_CAUSES: frozenset[WakeSource] = frozenset(
-    {WakeSource.CONTINUATION, WakeSource.NUDGE, WakeSource.ON_DEMAND}
+    {WakeSource.CONTINUATION, WakeSource.NUDGE, WakeSource.ON_DEMAND, WakeSource.AUTOMATION}
 )
 
 

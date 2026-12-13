@@ -6,14 +6,16 @@
 // who sees it is its creator alone, not even an owner.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, ArrowLeft, Check, Loader2, Lock } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, History, Loader2, Lock, Settings2 } from 'lucide-react'
+import { toast } from 'sonner'
 
 import PageTitle from '@/components/PageTitle'
 import RuntimeOptionFields from '@/components/RuntimeOptionFields'
 import StatusChip from '@/components/StatusChip'
 import RuntimePicker from '@/components/agent/RuntimePicker'
+import RunsPanel from '@/components/automation/RunsPanel'
 import ScheduleEditor from '@/components/automation/ScheduleEditor'
 import { AUTOMATION_CHANGED } from '@/components/automation/scheduleText'
 import SkillChips from '@/components/skills/SkillChips'
@@ -86,6 +88,30 @@ export default function AutomationDetail() {
   const myRole = useAppStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.myRole)
   const skills = useAppStore((s) => s.skills)
   const offer = useRuntimeOffer(workspaceId)
+  const [params, setParams] = useSearchParams()
+  const tab: 'runs' | 'settings' = creating || params.get('tab') === 'settings' ? 'settings' : 'runs'
+  const chosenRun = params.get('run')
+  const showTab = (next: 'runs' | 'settings') =>
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev)
+        if (next === 'runs') out.delete('tab')
+        else out.set('tab', next)
+        return out
+      },
+      { replace: true },
+    )
+  const chooseRun = useCallback(
+    (runId: string | null) =>
+      setParams((prev) => {
+        const out = new URLSearchParams(prev)
+        out.delete('tab')
+        if (runId) out.set('run', runId)
+        else out.delete('run')
+        return out
+      }),
+    [setParams],
+  )
 
   const [automation, setAutomation] = useState<AutomationDTO | null>(null)
   const [draft, setDraft] = useState<Draft>(EMPTY)
@@ -133,6 +159,12 @@ export default function AutomationDetail() {
       }),
     [offer, creating, id, saving],
   )
+
+  // Made private while a viewer had it open (R13): say why, and take them back to the list.
+  const onRevoked = useCallback(() => {
+    toast.info(t('automation.runs.revoked'))
+    navigate(wsHref(workspaceId, '/automation'), { replace: true })
+  }, [navigate, t, workspaceId])
 
   const canEdit = creating || Boolean(automation?.can_manage)
   const canSetVisibility = creating || Boolean(automation?.can_set_visibility)
@@ -210,6 +242,8 @@ export default function AutomationDetail() {
   const creator = automation
     ? whoDid(people, automation.created_by, me, { you: t('automation.you'), departed: t('people.departed') })
     : null
+  const personName = (userId?: string | null) =>
+    userId ? whoDid(people, userId, me, { you: t('automation.you'), departed: t('people.departed') }) : null
 
   return (
     <div className="mx-auto flex w-full max-w-[900px] flex-col gap-6 pb-10">
@@ -232,13 +266,53 @@ export default function AutomationDetail() {
         }
       />
 
-      {!canEdit && (
+      {!creating && (
+        <div role="tablist" aria-label={t('automation.tabs.label')} className="no-scrollbar -mb-2 flex gap-0.5 overflow-x-auto border-b border-line sm:gap-1">
+          {([
+            ['runs', History],
+            ['settings', Settings2],
+          ] as const).map(([tabId, Icon]) => {
+            const active = tab === tabId
+            return (
+              <button
+                key={tabId}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-tab={tabId}
+                onClick={() => showTab(tabId)}
+                className={cn(
+                  '-mb-px inline-flex min-h-[48px] shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-2.5 font-body text-[14px] transition-colors sm:px-3.5',
+                  active ? 'border-sapphire text-ink-strong' : 'border-transparent text-ink-light hover:text-ink-strong',
+                )}
+              >
+                <Icon className="h-[17px] w-[17px]" aria-hidden />
+                {t(`automation.tabs.${tabId}`)}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {!creating && tab === 'runs' && automation && (
+        <RunsPanel
+          automation={automation}
+          workspaceId={workspaceId}
+          chosen={chosenRun}
+          onChoose={chooseRun}
+          personName={personName}
+          onRevoked={onRevoked}
+        />
+      )}
+
+      {tab === 'settings' && !canEdit && (
         <p className="flex items-start gap-2 rounded-md border border-line bg-canvas-deep px-4 py-3 font-body text-body-sm text-ink-light">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {t('automation.form.readOnly')}
         </p>
       )}
 
+      {tab === 'settings' && (
       <section className="surface grid gap-6 px-4 py-5 sm:px-6" aria-label={t('automation.detail.settings')}>
         <h2 className="font-display text-[19px] font-normal text-ink-strong">{t('automation.detail.settings')}</h2>
 
@@ -427,6 +501,7 @@ export default function AutomationDetail() {
           </div>
         )}
       </section>
+      )}
     </div>
   )
 }

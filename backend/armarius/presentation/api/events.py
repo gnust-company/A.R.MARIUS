@@ -20,10 +20,15 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 from sse_starlette.sse import EventSourceResponse
 
-from armarius.infrastructure.events.topic_bus import patron_topic, project_topic
+from armarius.infrastructure.events.topic_bus import (
+    automation_topic,
+    patron_topic,
+    project_topic,
+)
 from armarius.infrastructure.events.workspace_trace import EVENT_MEMBERSHIP_REVOKED
 from armarius.presentation.api.access import require_member
 from armarius.presentation.api.auth import CurrentUser
+from armarius.presentation.container import EVENT_AUTOMATION_ACCESS_REVOKED
 from armarius.presentation.deps import ContainerDep
 from armarius.shared.errors import NotFound
 
@@ -82,6 +87,7 @@ async def _stream(
     topic: str,
     *,
     member: tuple[UUID, UUID] | None = None,
+    closes_on: str | None = None,
 ) -> EventSourceResponse:
     """Serve `topic` as server-sent events.
 
@@ -89,6 +95,9 @@ async def _stream(
     checks membership when it opens, and a person removed while one is open must not keep
     listening until they happen to reload (spec 005 FR-015, R9) — so the stream also listens
     on that person's own channel and closes when `membership.revoked` names its workspace.
+
+    `closes_on` names an event of the topic itself after which this listener's stream ends:
+    the event is delivered, so the screen knows why, and nothing after it is (spec 006, R13).
     """
     after = _resume_from(request)
     live = _is_live(request)
@@ -135,6 +144,8 @@ async def _stream(
                     continue
                 last = event.seq
                 yield _frame(event)
+                if closes_on is not None and event.type == closes_on:
+                    break
         finally:
             unregister()
             stop_watching()
@@ -242,3 +253,29 @@ async def inbox_events(
     """The caller's inbox channel (spec 001). Keyed by the authenticated user, so there
     is no id to tamper with and no way to subscribe to someone else's inbox."""
     return await _stream(container, request, patron_topic(user.id))
+
+
+@router.get("/automations/{automation_id}/events")
+async def automation_events(
+    automation_id: UUID,
+    request: Request,
+    container: ContainerDep,
+    user: CurrentUser,
+) -> EventSourceResponse:
+    """One automation's channel (spec 006, R13): its runs moving.
+
+    Opened only by someone who may see the automation. Someone who sees it only because it was
+    opened to the workspace has their stream closed the moment it is made private again.
+    """
+    workspace_id = await container.automations.workspace_of(automation_id)
+    if workspace_id is None:
+        raise NotFound("automation_not_found")
+    role = await require_member(container, user, workspace_id, not_found="automation_not_found")
+    view = await container.automations.view(automation_id, user.id, role)
+    return await _stream(
+        container,
+        request,
+        automation_topic(automation_id),
+        member=(user.id, workspace_id),
+        closes_on=None if view.can_manage else EVENT_AUTOMATION_ACCESS_REVOKED,
+    )

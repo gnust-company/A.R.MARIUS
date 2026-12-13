@@ -400,6 +400,9 @@ class RunRepository(ABC):
     async def list_by_task(self, task_id: UUID) -> Sequence[Run]: ...
     @abstractmethod
     async def list_by_marius(self, marius_id: UUID) -> Sequence[Run]: ...
+    @abstractmethod
+    async def list_by_automation_run(self, automation_run_id: UUID) -> Sequence[Run]:
+        """The runs that carried out one automation run (spec 006, R2), oldest first."""
 
     @abstractmethod
     async def get_active_for(self, marius_id: UUID, task_id: UUID) -> Run | None:
@@ -775,8 +778,12 @@ class PlacementRepository(ABC):
         placement_id: UUID,
         *,
         for_user_id: UUID | str | None = None,
+        reachable_now: bool = False,
     ) -> Placement | None:
         """One placement, or None when it is not there **or not this workspace's**.
+
+        With `reachable_now`, an open placement whose carrier has gone quiet comes back *not
+        ready* too — what an automation run checks the moment it starts (spec 006, R5).
 
         With `for_user_id`, a placement that person may not use comes back *not ready*
         (spec 005 FR-025): the rule of who may put an agent where lives behind this port,
@@ -947,6 +954,23 @@ class AutomationRepository(ABC):
     async def created_by_in(self, workspace_id: UUID, user_id: UUID) -> Sequence[Automation]:
         """Everything one person made in one workspace — for when they leave (FR-062)."""
 
+    @abstractmethod
+    async def get_for_update(self, automation_id: UUID) -> Automation | None:
+        """The automation, its row locked until the unit of work ends (R5: one run at a time)."""
+
+    @abstractmethod
+    async def swap_next_run(
+        self, automation_id: UUID, *, expected: datetime, new: datetime | None
+    ) -> bool:
+        """Move `next_run_at` from `expected` to `new` in one compare-and-swap (R4).
+
+        True when this call moved it — the only caller allowed to start that scheduled run.
+        """
+
+    @abstractmethod
+    async def placed_on(self, place_ids: Sequence[UUID]) -> Sequence[Automation]:
+        """Automations not archived whose Basic place is one of these (FR-011, R13)."""
+
 
 class AutomationRunRepository(ABC):
     """Runs of automations (spec 006, R5)."""
@@ -972,3 +996,7 @@ class AutomationRunRepository(ABC):
     @abstractmethod
     async def latest_of(self, automation_ids: Sequence[UUID]) -> Mapping[UUID, AutomationRun]:
         """The newest run of each automation, in one query."""
+
+    @abstractmethod
+    async def running_started_before(self, cutoff: datetime) -> Sequence[AutomationRun]:
+        """Runs still running that started before `cutoff` — past their time limit (R5)."""

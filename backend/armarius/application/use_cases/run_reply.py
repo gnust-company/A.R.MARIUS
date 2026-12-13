@@ -35,3 +35,22 @@ async def said_in(uow: UnitOfWork, run_id: UUID) -> str:
         if said:
             parts.append(said)
     return "".join(parts).strip()
+
+
+async def last_said_in(uow: UnitOfWork, run_id: UUID) -> str:
+    """The last thing the agent said in one run — an automation run's result (spec 006, R3).
+
+    Not everything it said: an agent that narrates *let me look that up* between tool calls
+    would otherwise put that narration into the report. Followed to the whole text when the
+    event carries only its opening (FR-049).
+    """
+    last = ""
+    for event in await uow.run_events.list_by_run(run_id, types=[SAID]):
+        said = str(event.payload.get("text") or "")
+        if event.full_field:
+            whole = await uow.run_events.full_text(run_id, event.seq)
+            if whole is not None:
+                said = whole[1]
+        if said.strip():
+            last = said
+    return last.strip()

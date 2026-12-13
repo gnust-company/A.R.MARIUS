@@ -1,8 +1,7 @@
-"""Bài mẫu cho dụng cụ kiểm automation (đặc tả 006 T003).
+"""The automation test helpers themselves (spec 006 T003).
 
-Dựng một automation Basic qua cửa thật, rồi cho adapter giả theo kịch bản chạy một lượt cho
-agent ảo của nó và nói đúng hai tin. Các bài của US1 dựng trên chính ba thứ này: automation, agent
-ảo, adapter giả. Thêm đồng hồ đặt được và payload GitHub mẫu.
+One Basic automation made through the real door, a scripted runtime that says exactly two things,
+a settable clock, and the GitHub sample payloads: what the US1 tests are built on.
 """
 
 from __future__ import annotations

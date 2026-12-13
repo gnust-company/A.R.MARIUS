@@ -71,6 +71,7 @@ class SqlPlacementRepository(PlacementRepository):
         placement_id: UUID,
         *,
         for_user_id: UUID | str | None = None,
+        reachable_now: bool = False,
     ) -> Placement | None:
         row = (
             await self._s.execute(
@@ -91,6 +92,12 @@ class SqlPlacementRepository(PlacementRepository):
             # (spec 005 FR-025). Told it is not usable, the same way a shut place is — never
             # whose it is (FR-027).
             ready, reason = False, REASON_NOT_YOURS
+        if ready and reachable_now:
+            machine = await self._s.get(MachineModel, row.machine_id)
+            cutoff = self._clock() - timedelta(seconds=settings.machine_unreachable_after_seconds)
+            beat = machine.last_heartbeat_at if machine is not None else None
+            if beat is None or _at_least(beat) <= cutoff:
+                ready, reason = False, REASON_MACHINE_UNREACHABLE
         return Placement(
             id=row.id,
             workspace_id=row.workspace_id,
