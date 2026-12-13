@@ -53,24 +53,27 @@ async def test_a_member_without_a_machine_cannot_put_one_on_somebody_elses():
         assert r.status_code == 400, r.text
         assert r.json()["code"] == "placement_not_ready"
         assert r.json()["params"]["reason"] == "not_on_your_machine"
-        # Nothing was left behind: no automation, no half-made agent.
+        # Nothing was left behind.
         listed = await c.get(f"/v1/workspaces/{ws}/automations", headers=p["K"].headers)
         assert listed.json() == []
 
 
-async def test_an_owner_may_use_a_members_machine_and_the_virtual_agent_is_made_with_it():
+async def test_an_owner_may_use_a_members_machine_and_no_agent_is_made():
+    """The automation holds its place itself; the workspace's agents are untouched."""
     async with _client() as c:
         p, ws, _ma, mb = await _setup(c)
+        async with SqlAlchemyUnitOfWork() as uow:
+            agents_before = len(await uow.mariuses.list_by_workspace(UUID(str(ws))))
         made = await a_basic_automation(c, p["A"].headers, ws, mb)
         assert made["status"] == "active"
         assert made["place_id"] == mb
         assert made["can_manage"] and made["can_set_visibility"]
         assert made["next_run_at"] is not None
         async with SqlAlchemyUnitOfWork() as uow:
-            agents = await uow.mariuses.for_automation(UUID(made["id"]))
-        assert len(agents) == 1
-        assert agents[0].owner_user_id == str(p["A"].user_id)
-        assert agents[0].automation_block_key is None
+            stored = await uow.automations.get(UUID(made["id"]))
+            agents_after = len(await uow.mariuses.list_by_workspace(UUID(str(ws))))
+        assert stored is not None and str(stored.place_id) == mb
+        assert agents_after == agents_before
 
 
 async def test_the_place_is_checked_only_when_it_changes():
@@ -180,7 +183,7 @@ async def test_a_skill_of_another_workspace_is_refused():
         assert r.json()["code"] == "skill_not_in_workspace"
 
 
-async def test_skills_of_the_workspace_are_kept_on_the_virtual_agent():
+async def test_skills_of_the_workspace_are_kept_on_the_automation():
     async with _client() as c:
         p, ws, _ma, mb = await _setup(c)
         skill = await c.post(

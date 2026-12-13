@@ -55,10 +55,8 @@ def may_run(
     The owner, or a member when it is open to the workspace, or someone it was granted to when
     it is open to a few. A suspended agent runs for nobody — its owner has left, and until an
     owner takes it over there is nobody to answer for what it does (FR-016).
-    A virtual agent runs for nobody either: it takes work from its automation only (spec 006,
-    R1), never from a person.
     """
-    if user_id is None or agent.suspended_at is not None or agent.automation_id is not None:
+    if user_id is None or agent.suspended_at is not None:
         return False
     if agent.owner_user_id is not None and _same_person(agent.owner_user_id, user_id):
         return is_member
@@ -145,12 +143,6 @@ class Marius:
     access: AgentAccess = AgentAccess.PRIVATE
     # When its owner left the workspace (FR-016); nobody runs it until an owner takes it over.
     suspended_at: datetime | None = None
-    # Spec 006 (R1): the automation this is the virtual agent of. Set means it belongs to that
-    # automation alone: it is never listed, seated, mentioned, chatted to or given work by
-    # anything but its automation.
-    automation_id: UUID | None = None
-    # The Workflow block it is the brain of; empty for a Basic automation's one agent.
-    automation_block_key: str | None = None
     # Liveness bookkeeping (LLD §10) — driven by LivenessEngine via liveness_fsm.
     liveness: Liveness = Liveness.OFFLINE
     last_seen_at: datetime | None = None
@@ -161,11 +153,6 @@ class Marius:
     turn_started_at: datetime | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
-
-    @property
-    def is_virtual(self) -> bool:
-        """The agent of an automation rather than a member of any team (spec 006, R1)."""
-        return self.automation_id is not None
 
     def has_skills(self, required: list[str]) -> bool:
         """True when this Marius covers every required skill."""

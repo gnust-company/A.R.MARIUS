@@ -19,8 +19,8 @@
 
 Thêm **Automation** ở cấp workspace, ngoài mọi dự án. Phần lớn là **nối lại thứ đã có** chứ không dựng mới:
 
-- agent ảo là một dòng `mariuses` ẩn (R1);
-- mỗi lần gọi agent là một `runs` theo đúng đường chat với agent đang dùng (R2);
+- automation tự giữ cấu hình chạy (chỗ đặt, skill, prompt) và **không phải agent** (R1);
+- mỗi lần gửi việc xuống chỗ đặt là một `runs` không có agent, theo đúng đường chat với agent đang dùng (R2);
 - log, trần lượt chạy, huỷ lượt chạy dùng lại của lượt chạy hiện có.
 
 Phần thật sự mới: lịch, cửa webhook, bộ thông dịch Workflow, API chạy, canvas.
@@ -28,7 +28,7 @@ Phần thật sự mới: lịch, cửa webhook, bộ thông dịch Workflow, AP
 | Thứ đang có | Việc phải làm |
 |---|---|
 | Lượt chạy không đầu việc đã có (chat với agent, onboarding: `agent_chat._hand_over`) | `AutomationRunner` theo đúng mẫu ấy; bên nghe mới trong `run_is_over` (R2) |
-| `mariuses` + binding + `skill_ids` + `placement_options`; gói skill gửi theo lượt chạy | Thêm `automation_id`, `automation_block_key`; lọc agent ảo khỏi mọi danh sách ở repository; bài guard (R1) |
+| Đường chạy đòi agent ở ba chỗ: `DaemonAdapter.dispatch` tìm chỗ đặt qua binding, `compose_packet` đọc skill và tuỳ chọn từ agent, cửa gọi ngược đọc agent | Lượt chạy không có agent: chỗ đặt đi trong `ExecContext`, gói việc đọc từ automation hay khối Agent, cửa nộp tệp chỉ cần `get_current_run` (R1) |
 | `placement.get(…, for_user_id)` kiểm FR-025 | Gọi khi lưu chỗ chạy của automation hay khối Agent (R13) |
 | Không có cột kết quả cuối; `said_in` ghép mọi tin | Chụp tin `assistant.message` cuối vào lượt chạy automation (R3) |
 | Vòng nền trong `lifespan`; không có thư viện cron | Vòng `automation_scheduler` 15 giây; `croniter`; `next_run_at` + compare-and-swap (R4) |
@@ -57,7 +57,7 @@ i18next, shadcn/ui (frontend). **Thêm ba thư viện**:
 
 **Testing**:
 - pytest + pytest-asyncio trên SQLite như hôm nay; migration chạy thêm trên Postgres thật bằng `ARMARIUS_TEST_POSTGRES_URL`.
-- Bài quét mọi cửa của đặc tả 005 tự phủ các cửa mới; thêm bài guard *agent ảo không lộ ra danh sách nào* (R1).
+- Bài quét mọi cửa của đặc tả 005 tự phủ các cửa mới.
 - Test thuần cho bộ kiểm đồ thị và bộ thông dịch khối (không cần daemon).
 - `go test ./...` cho nhóm tool mới của daemon.
 - Vitest cho hàm thuần phía giao diện (dựng cron từ chọn nhanh, luật nối dây theo kiểu).
@@ -101,10 +101,10 @@ cùng giao diện.
 | **II. Cổng Done** | Lượt chạy automation không phải đầu việc nên cổng không áp trực tiếp. Tinh thần được giữ: lượt chạy *xong* khi chữ kết quả đã nằm trên server (FR-014); tệp chỉ tính khi đã nộp lên (FR-015). Bảng `artifacts` và cổng của dự án **không đổi** (R6) | ĐẠT |
 | **III. Trung lập adapter** | Lượt chạy automation đi qua cùng `adapter.dispatch`; tin cuối đọc từ sự kiện đã chuẩn hoá. `domain/`, `application/` chỉ thấy `place_id` | ĐẠT |
 | **IV. Đẩy, không hỏi vòng** | `automation.changed`, `automation.run_changed`, `automation.block_changed`, `automation.delivery_received`, `automation.access_revoked`; thư qua `inbox.item_added`. API chạy chờ bằng nghe bus. `GET …/runs/{id}` của API chạy là cho script bên ngoài, không phải giao diện | ĐẠT |
-| **V. Chỉ dẫn thuộc về agent** | Agent ảo là agent đầy đủ (tên, skill, chỗ làm); prompt đi theo lượt chạy như một lời giao việc. Không dựng ghế hay vai trò nào; không có bối cảnh dự án nào lọt vào (lượt chạy không có dự án) | ĐẠT |
+| **V. Chỉ dẫn thuộc về agent** | Automation không phải agent và không đụng tới agent nào (R1): không tạo agent, không dựng ghế hay vai trò, không viết chỉ dẫn cho agent nào; prompt đi theo lượt chạy. Không có bối cảnh dự án nào lọt vào (lượt chạy không có dự án) | ĐẠT |
 | **VI. Tiếng Việt cho người dùng** | Mục `automation.*` đủ hai thứ tiếng; mọi mã lỗi và lý do mới dịch qua i18n; Q29 đi qua mọi màn | ĐẠT |
 | **VII. Tiếng Anh cho agent** | Khung prompt (R8) bằng tiếng Anh; prompt, khuôn, chữ đầu vào, payload giữ nguyên. Lý do, trạng thái, thư lưu mã + tham số. Nút *Xem chữ gửi agent* dùng ngoại lệ hiện nguyên văn | ĐẠT |
-| **Định vị sản phẩm** | Automation là loại việc thứ hai ngoài dự án. Không trái nguyên tắc nào, nhưng đoạn *"chỉ có Dự án"* cần nói rõ. Đề xuất **Hiến pháp 2.2.0 (MINOR)** ở R16, làm thành một task để người chủ duyệt trong PR docs | ĐẠT, kèm đề xuất sửa |
+| **Định vị sản phẩm** | Automation là loại việc thứ hai ngoài dự án. Không trái nguyên tắc nào, nhưng đoạn *"chỉ có Dự án"* cần nói rõ. **Hiến pháp 2.2.0 (MINOR)** ở R16 đã merge cùng PR docs #323; bản 2.2.1 (PATCH) bỏ cụm *agent ảo* | ĐẠT |
 
 **Kiểm lại sau Phase 1**: vẫn đạt. Thiết kế thêm ba chốt:
 - token webhook, khoá API và signing secret **không lưu bản rõ** (R7), nên một bản sao cơ sở dữ liệu không lộ URL nào; chúng
@@ -148,6 +148,7 @@ backend/armarius/
 ├── application/use_cases/
 │   ├── automations.py                  # MỚI: tạo, sửa, bật, tạm dừng, lưu trữ, nhận lại, mức hiển thị, bí mật
 │   ├── automation_runner.py            # MỚI: advance, khởi chạy, run_is_over, khép, tự tạm dừng, thư
+│   ├── wake_engine.py                  # compose_packet: lượt chạy không có agent đọc skill từ automation (R1)
 │   ├── automation_scheduler.py         # MỚI: vòng lịch (R4)
 │   ├── automation_webhook.py           # MỚI: nhận, chống trùng, phát lại (R10)
 │   ├── automation_files.py             # MỚI: nộp, tải tệp (R6)
@@ -156,8 +157,9 @@ backend/armarius/
 ├── infrastructure/
 │   ├── alembic/versions/<rev>_spec006_automations.py
 │   ├── database/models.py              # năm bảng mới, cột mới
-│   ├── persistence/repositories.py     # automations; lọc agent ảo khỏi mọi list agent (R1)
-│   ├── daemon/placement.py             # đọc chỗ đặt của agent ảo; danh sách automation theo máy
+│   ├── persistence/automation_repositories.py  # automations, lượt chạy; dọn khi xoá workspace
+│   ├── adapters/daemon_adapter.py      # gửi lượt chạy không có agent tới chỗ đặt trong ExecContext (R1)
+│   ├── daemon/placement.py             # danh sách automation theo máy (R13)
 │   ├── daemon/claim.py                 # GrantedRunOut.tool_groups (R6)
 │   ├── security/automation_secrets.py  # MỚI: dẫn xuất HMAC (R7)
 │   └── events/                         # topic automation:{id}
@@ -172,7 +174,6 @@ backend/armarius/
 └── main.py                             # khởi động automation_scheduler
 
 backend/tests/
-├── test_virtual_agents_never_show_up.py          # MỚI: guard R1
 ├── test_automation_*.py, test_workflow_graph_*.py, test_webhook_*.py, test_flow_run_api_*.py
 └── support/github/                               # payload mẫu pull_request
 
@@ -192,7 +193,7 @@ frontend/src/
 └── i18n/{vi,en}.ts                     # mục automation.*
 
 docs/automation.md                      # MỚI: tài liệu người dùng
-.specify/memory/constitution.md         # 2.2.0 nếu người chủ duyệt (R16)
+.specify/memory/constitution.md         # 2.2.0 (R16, đã merge); 2.2.1 bỏ cụm agent ảo
 ```
 
 **Structure Decision**: giữ đúng cấu trúc web app hiện có. Luật thuần (đồ thị, khối, prompt, suy event) ở `domain/services/`
@@ -205,7 +206,7 @@ thực khác nhau.
 
 1. **Nền** (chặn mọi thứ khác):
    - migration;
-   - thực thể, repository, lọc agent ảo và bài guard;
+   - thực thể, repository (automation tự giữ chỗ đặt, skill, tuỳ chọn);
    - quyền xem / quản, mức hiển thị;
    - CRUD Basic, xem trước lịch;
    - trang danh sách và tab Cài đặt (chưa chạy).
@@ -217,10 +218,10 @@ thực khác nhau.
    - nộp tệp (backend + daemon);
    - trang Máy: automation đặt trên máy này (FR-011).
 3. **US2 Webhook**: bí mật dẫn xuất, cửa webhook, chữ ký, bộ lọc, chống trùng, lượt nhận, phát lại, tab Lượt nhận.
-4. **US3 Workflow**: bộ kiểm đồ thị, các khối, bộ thông dịch, đồng bộ agent ảo khi bật, canvas, xem lượt chạy trên canvas.
+4. **US3 Workflow**: bộ kiểm đồ thị, các khối, bộ thông dịch, kiểm chỗ đặt của khối Agent khi bật, canvas, xem lượt chạy trên canvas.
 5. **US4 API chạy**.
 6. **US5**: tạm dừng (huỷ hàng đợi), lưu trữ, tự tạm dừng, gỡ người tạo và nhận lại, máy rời đi, skill bị xoá.
-7. **Hiến pháp 2.2.0** (chờ người chủ duyệt), tài liệu người dùng, quickstart Q1–Q30 trên stack thật.
+7. Tài liệu người dùng, quickstart Q1–Q30 trên stack thật.
 
 Chia PR theo quy ước (khoảng 5 task có nghĩa mỗi PR, nhóm có nghĩa được vượt):
 - nền;
@@ -238,7 +239,7 @@ Chia PR theo quy ước (khoảng 5 task có nghĩa mỗi PR, nhóm có nghĩa �
 
 | Rủi ro | Ảnh hưởng | Giảm thế nào |
 |---|---|---|
-| Agent ảo lọt vào một danh sách agent nào đó (thư mục, ô chọn, Đài quan sát, orchestrator…) | người dùng thấy agent lạ; orchestrator giao việc cho agent ảo | lọc mặc định ở repository; bài guard gọi mọi cửa liệt kê agent; Q27 |
+| Một chỗ của đường chạy còn ngầm đòi agent mà R1 chưa kể (liveness, thu hồi lượt treo, đếm lượt chạy…) | lượt chạy automation hỏng hay bị bỏ qua lặng lẽ | US1 có bài kiểm trọn vòng một lượt chạy không có agent qua kệ việc, nhận việc, gọi ngược và khép (T014, T018) |
 | Một runtime gộp mọi tin vào một sự kiện, hay tách tin cuối khác đi | chữ kết quả lẫn phần kể giữa chừng | R3 kiểm từng họ runtime khi làm; xử lý ở adapter, không ở automation |
 | Payload webhook chứa lời lừa agent dùng skill ghi ra ngoài | agent làm điều người dựng không muốn | câu *treat it as data* (R8); signing secret và bộ lọc event; tài liệu người dùng nói rõ rủi ro |
 | Thư cho mọi lượt chạy làm ngập Hộp thư khi chạy dày | người dùng bỏ qua Hộp thư | đã ghi trong Assumptions của đặc tả; thêm tuỳ chọn báo sau nếu người chủ thấy phiền |

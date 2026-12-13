@@ -45,7 +45,7 @@ bằng signing secret chép từ giao diện.
 | Q24 | A gỡ B khỏi workspace khi automation của B đang chạy | lượt chạy *huỷ*; automation *tạm dừng*, lý do *người tạo đã rời*; A *nhận lại*: cấu hình và lịch sử còn, URL webhook đã đổi, A bật lại được | FR-062 |
 | Q25 | Gỡ máy MB khỏi workspace | automation dùng MB hiện cảnh báo chọn chỗ chạy khác; lượt sau *bỏ qua*, lý do *runtime không còn* | FR-063 |
 | Q26 | Tài khoản X gọi mọi cửa automation, lượt chạy, lượt nhận, tệp, log bằng id thật | 100% trả 401 hoặc 404 (bài quét mọi cửa của đặc tả 005 tự phủ các cửa mới) | FR-061, Hiến pháp I |
-| Q27 | Mở thư mục agent, ô chọn agent khi giao việc, Đài quan sát, ghế dự án, chat với agent | không chỗ nào có agent ảo của automation | FR-010 |
+| Q27 | Đếm agent của workspace, tạo một automation Basic, đổi runtime của nó, đếm lại; mở thư mục agent, Đài quan sát | số agent không đổi; không chỗ nào có gì mới; đổi runtime không vấp luật chỗ làm của agent | FR-010, FR-011 |
 | Q28 | Tắt server 5 phút qua hai giờ lịch, bật lại | một dòng *đã lỡ* với số lần lỡ = 2, không chạy bù; lịch kế tiếp chạy đúng giờ | FR-041 |
 | Q29 | Chuyển giao diện sang tiếng Anh rồi tiếng Việt, đi qua mọi màn trên | không chuỗi nào lộ khoá i18n hay tiếng Việt không dấu | FR-080, Hiến pháp VI |
 | Q30 | Xoá trong Skill Shop một skill mà một automation Basic và một khối Agent của Workflow đang dùng, rồi chạy thử cả hai | cả hai mất skill ấy, tab Cài đặt và khối Agent hiện cảnh báo nêu tên skill; hai lượt chạy vẫn chạy với các skill còn lại; Workflow bật lại được; lưu lại cấu hình thì cảnh báo tắt | Edge Cases |

@@ -216,16 +216,12 @@ def test_nothing_in_the_port_can_move_an_agent() -> None:
     # no binding, so it moves nobody.
     # `open_for_new_workspace` adds places to a workspace its owner just made (spec 004
     # FR-006); new places have nobody on them, so it moves nobody either.
-    # `reattach_virtual` is the one deliberate exception (spec 006 FR-011): it moves only the
-    # virtual agent of an automation — nobody seated it, nobody mentions it, and where it runs is
-    # a setting of its automation — and refuses every other agent. The test below holds that.
     assert offered == {
         "get",
         "attach",
         "placed_at",
         "let_go_of_runs",
         "open_for_new_workspace",
-        "reattach_virtual",
     }, (
         "PlacementRepository grew a method. If it moves an agent between workplaces it "
         "breaks FR-007; if it does not, add it here on purpose."
@@ -243,23 +239,6 @@ async def test_a_second_attachment_for_the_same_agent_is_refused() -> None:
     async with app.state.container.uow_factory() as uow:
         with pytest.raises(Conflict):
             await uow.placements.attach(UUID(agent["id"]), UUID(ws), UUID(elsewhere))
-
-
-async def test_only_a_virtual_agent_can_be_moved_and_an_ordinary_one_never() -> None:
-    """The exception above is as narrow as it says (spec 006 FR-011): an agent a person made
-    keeps its place for life (FR-007), whatever calls the port."""
-    async with _client() as c:
-        h, ws = await _patron(c, "bind-move@armarius.dev")
-        elsewhere = await ready_workplace(ws, cli_kind="gemini", machine_name="other-box")
-        agent = await invite_agent(c, ws, h, name="Marin")
-
-    from armarius.shared.errors import Conflict
-
-    async with app.state.container.uow_factory() as uow:
-        with pytest.raises(Conflict):
-            await uow.placements.reattach_virtual(UUID(agent["id"]), UUID(ws), UUID(elsewhere))
-    kept = await _binding_of(agent["id"])
-    assert kept is not None and str(kept.workplace_id) != elsewhere
 
 
 async def test_the_attachment_survives_the_cli_being_uninstalled() -> None:

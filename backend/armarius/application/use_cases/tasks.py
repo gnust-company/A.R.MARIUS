@@ -266,9 +266,9 @@ class TaskService:
             # Mint "{KEY}-{seq}" — the seq is allocated atomically (UPDATE … RETURNING) so
             # concurrent creates never share a number and the number is never reused.
             if assigned_marius_id is not None:
-                # An assignee nobody can find — a made-up id, or an automation's virtual agent
-                # (spec 006, R1) — is refused the way `assign` refuses it. `require_runnable`
-                # leaves *not found* to its caller, and this caller used to forget.
+                # An assignee nobody can find — a made-up id, or an agent of another workspace —
+                # is refused the way `assign` refuses it. `require_runnable` leaves *not found*
+                # to its caller, and this caller used to forget.
                 agent = await uow.mariuses.get(assigned_marius_id)
                 if agent is None or agent.workspace_id != project.workspace_id:
                     raise NotFound("agent_not_found")

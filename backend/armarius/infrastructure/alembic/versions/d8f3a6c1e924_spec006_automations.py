@@ -1,11 +1,10 @@
 """spec006 — automations: jobs that run on a schedule or a webhook, outside any project.
 
 Five new tables (`automations`, `automation_runs`, `automation_block_results`,
-`automation_deliveries`, `automation_run_files`) and three tables widened:
+`automation_deliveries`, `automation_run_files`) and two tables widened:
 
-- `mariuses.automation_id`, `mariuses.automation_block_key`: a set `automation_id` marks the
-  virtual agent of an automation (R1);
-- `runs.automation_run_id`: the automation run an agent run is part of (R2);
+- `runs.automation_run_id`: the automation run a run is part of (R2). Such a run has no agent:
+  an automation holds its own place, skills and prompt (R1);
 - `inbox_items.automation_id`, `inbox_items.automation_run_id`: where a letter about an
   automation opens (R12).
 
@@ -41,6 +40,9 @@ def upgrade() -> None:
         sa.Column("timezone", sa.String(64), nullable=False),
         sa.Column("next_run_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("prompt", sa.Text(), nullable=True),
+        sa.Column("place_id", sa.Uuid(), nullable=True),
+        sa.Column("skill_ids", sa.JSON(), nullable=False, server_default="[]"),
+        sa.Column("place_options", sa.JSON(), nullable=False, server_default="{}"),
         sa.Column("draft_graph", sa.JSON(), nullable=True),
         sa.Column("live_graph", sa.JSON(), nullable=True),
         sa.Column("graph_version", sa.Integer(), nullable=False, server_default="0"),
@@ -74,11 +76,16 @@ def upgrade() -> None:
             name="ck_automations_basic_shape",
         ),
         sa.CheckConstraint(
-            "kind <> 'workflow' OR prompt IS NULL", name="ck_automations_workflow_shape"
+            "kind <> 'basic' OR place_id IS NOT NULL", name="ck_automations_basic_place"
+        ),
+        sa.CheckConstraint(
+            "kind <> 'workflow' OR (prompt IS NULL AND place_id IS NULL)",
+            name="ck_automations_workflow_shape",
         ),
     )
     op.create_index("ix_automations_workspace_id", "automations", ["workspace_id"])
     op.create_index("ix_automations_created_by_user_id", "automations", ["created_by_user_id"])
+    op.create_index("ix_automations_place_id", "automations", ["place_id"])
     op.create_index(
         "ix_automations_due", "automations", ["status", "trigger_mode", "next_run_at"]
     )
@@ -233,30 +240,6 @@ def upgrade() -> None:
         ["automation_run_id"],
     )
 
-    with op.batch_alter_table("mariuses") as batch:
-        batch.add_column(sa.Column("automation_id", sa.Uuid(), nullable=True))
-        batch.add_column(sa.Column("automation_block_key", sa.String(32), nullable=True))
-        batch.create_foreign_key(
-            "fk_mariuses_automation_id", "automations", ["automation_id"], ["id"]
-        )
-        batch.create_index("ix_mariuses_automation_id", ["automation_id"])
-    op.create_index(
-        "uq_mariuses_automation_basic",
-        "mariuses",
-        ["automation_id"],
-        unique=True,
-        sqlite_where=sa.text("automation_id IS NOT NULL AND automation_block_key IS NULL"),
-        postgresql_where=sa.text("automation_id IS NOT NULL AND automation_block_key IS NULL"),
-    )
-    op.create_index(
-        "uq_mariuses_automation_block",
-        "mariuses",
-        ["automation_id", "automation_block_key"],
-        unique=True,
-        sqlite_where=sa.text("automation_block_key IS NOT NULL"),
-        postgresql_where=sa.text("automation_block_key IS NOT NULL"),
-    )
-
     with op.batch_alter_table("runs") as batch:
         batch.add_column(sa.Column("automation_run_id", sa.Uuid(), nullable=True))
         batch.create_foreign_key(
@@ -281,14 +264,6 @@ def downgrade() -> None:
         batch.drop_constraint("fk_runs_automation_run_id", type_="foreignkey")
         batch.drop_column("automation_run_id")
 
-    op.drop_index("uq_mariuses_automation_block", table_name="mariuses")
-    op.drop_index("uq_mariuses_automation_basic", table_name="mariuses")
-    with op.batch_alter_table("mariuses") as batch:
-        batch.drop_index("ix_mariuses_automation_id")
-        batch.drop_constraint("fk_mariuses_automation_id", type_="foreignkey")
-        batch.drop_column("automation_block_key")
-        batch.drop_column("automation_id")
-
     op.drop_index("ix_automation_run_files_automation_run_id", table_name="automation_run_files")
     op.drop_table("automation_run_files")
     op.drop_table("automation_block_results")
@@ -300,6 +275,7 @@ def downgrade() -> None:
     op.drop_index("ix_automation_deliveries_received", table_name="automation_deliveries")
     op.drop_table("automation_deliveries")
     op.drop_index("ix_automations_due", table_name="automations")
+    op.drop_index("ix_automations_place_id", table_name="automations")
     op.drop_index("ix_automations_created_by_user_id", table_name="automations")
     op.drop_index("ix_automations_workspace_id", table_name="automations")
     op.drop_table("automations")

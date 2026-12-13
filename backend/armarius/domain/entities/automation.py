@@ -1,7 +1,8 @@
 """Automation — a small job of a workspace that runs by itself, outside any project (spec 006).
 
-An automation has one **kind**, chosen when it is made and never changed (FR-002): *basic* (one
-virtual agent: a place, skills, a prompt) or *workflow* (a graph of internal blocks). It has one
+An automation has one **kind**, chosen when it is made and never changed (FR-002): *basic* (a
+place to run on, skills, a prompt — held by the automation itself, not by any agent) or *workflow*
+(a graph of internal blocks). It has one
 **trigger mode** (FR-003): a schedule or a webhook; a manual run is always possible on top.
 
 Two rules live here and nowhere else, so that every door asks them rather than re-deriving them:
@@ -110,6 +111,14 @@ class Automation:
     next_run_at: datetime | None = None
     # Basic: the person's own words, sent as written (FR-013). Empty for a Workflow.
     prompt: str | None = None
+    # Basic: where each run goes (FR-011), an opaque place id as agent creation uses (R13); the
+    # automation holds it directly and may change it. Empty for a Workflow, whose Agent blocks
+    # each carry their own in the graph.
+    place_id: UUID | None = None
+    # Basic: the workspace skills each run is handed (FR-012), and what the place offers to
+    # choose, such as a model (FR-007k of spec 002).
+    skill_ids: list[str] = field(default_factory=list)
+    place_options: dict[str, str] = field(default_factory=dict)
     draft_graph: dict[str, Any] | None = None
     live_graph: dict[str, Any] | None = None
     graph_version: int = 0
@@ -226,7 +235,7 @@ class Delivery:
 
 @dataclass
 class RunFile:
-    """A file the agent of a Basic automation handed in during a run (FR-015)."""
+    """A file handed in during a run of a Basic automation (FR-015)."""
 
     id: UUID = field(default_factory=uuid4)
     automation_run_id: UUID | None = None

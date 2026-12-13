@@ -267,7 +267,7 @@ export default function AutomationDetail() {
               // Only machines this person may put work on (FR-011 = spec 005 FR-025): somebody
               // else's machine is not "down" for them, it is simply not theirs to pick.
               machines={offer.machines.filter((m) => myRole === 'owner' || m.owner_user_id === me)}
-              forLife={false}
+              purpose="automation"
               chosen={draft.placeId}
               loading={offer.loading}
               onChoose={(placeId) => set({ placeId, options: placeId === draft.placeId ? draft.options : {} })}

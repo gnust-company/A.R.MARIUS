@@ -29,6 +29,9 @@ Quy ước theo code hôm nay: khoá chính UUID; cột người dùng là UUID 
 | `timezone` | text NOT NULL | tên IANA, mặc định `Asia/Ho_Chi_Minh` |
 | `next_run_at` | timestamptz NULL | chỉ có khi `active` + `schedule`; index `(status, trigger_mode, next_run_at)` |
 | `prompt` | text NULL | Basic; chữ người viết, giữ nguyên (FR-013) |
+| `place_id` | UUID NULL, index | Basic; chỗ đặt các lượt chạy gửi tới (FR-011, R1). Mã trơn, **không** khoá ngoại: chỗ đặt mất theo máy, automation vẫn còn |
+| `skill_ids` | JSON NOT NULL default `[]` | Basic; skill của workspace mỗi lượt chạy được giao (FR-012) |
+| `place_options` | JSON NOT NULL default `{}` | Basic; thứ chỗ đặt cho chọn, ví dụ model |
 | `draft_graph` | JSON NULL | Workflow; bản nháp, lưu mọi lúc |
 | `live_graph` | JSON NULL | Workflow; bản đã qua kiểm FR-036 |
 | `graph_version` | int NOT NULL default 0 | tăng mỗi lần thay `live_graph` |
@@ -43,8 +46,9 @@ Quy ước theo code hôm nay: khoá chính UUID; cột người dùng là UUID 
 | `created_at`, `updated_at`, `archived_at` | timestamptz | |
 
 Ràng buộc kiểm:
-- `kind = basic` ⇒ `draft_graph`, `live_graph` trống; `api_enabled = false`.
-- `kind = workflow` ⇒ `prompt` trống.
+- `kind = basic` ⇒ `draft_graph`, `live_graph` trống; `api_enabled = false`; `place_id` có giá trị.
+- `kind = workflow` ⇒ `prompt`, `place_id` trống (chỗ đặt nằm trong từng khối Agent).
+- Automation không phải agent: không có dòng `mariuses` nào gắn với nó (R1).
 - `trigger_mode = schedule` ⇒ `cron` có giá trị.
 
 **Chuyển trạng thái**:
@@ -154,22 +158,10 @@ Tối đa 10 hàng một `automation_run_id` (kiểm ở use case, R6).
 
 ## Bảng sửa
 
-### `mariuses` (+2 cột)
-
-| Cột | Kiểu | Ghi chú |
-|---|---|---|
-| `automation_id` | UUID FK `automations` NULL | có giá trị = agent ảo (R1); index |
-| `automation_block_key` | text NULL | khối Agent của Workflow; trống với Basic |
-
-UNIQUE `(automation_id, automation_block_key)` (coi trống là một giá trị: Basic có đúng một agent ảo).
-
-Agent ảo luôn: `owner_user_id = automations.created_by_user_id`, `access = private`, không có lời cấp quyền, `instructions`
-trống (prompt đi theo lượt chạy, R8). Khi `live_graph` đổi: thêm agent ảo cho khối mới, `suspended_at` cho khối đã bỏ (giữ
-lịch sử các `runs` cũ).
-
 ### `runs` (+1 cột, +1 giá trị)
 
-- `automation_run_id` UUID FK `automation_runs` NULL, index.
+- `automation_run_id` UUID FK `automation_runs` NULL, index. Hàng có cột này thì `marius_id` trống: lượt chạy gửi thẳng
+  xuống chỗ đặt của automation, không qua agent nào (R1).
 - `wake_source` thêm giá trị `automation`.
 
 ### `inbox_items` (+2 cột, +2 loại)
@@ -197,9 +189,9 @@ lịch sử các `runs` cũ).
 }
 ```
 
-- `key`: duy nhất trong đồ thị, `[a-z0-9_]{1,32}`, không đổi khi kéo khối (khoá cho `automation_block_results` và agent ảo).
+- `key`: duy nhất trong đồ thị, `[a-z0-9_]{1,32}`, không đổi khi kéo khối (khoá cho `automation_block_results`).
 - Cửa, kiểu cửa, cấu hình, luật kiểm của từng loại khối: [contracts/workflow-blocks.md](contracts/workflow-blocks.md).
-- `place_id` của khối Agent là mã chỗ đặt mờ (R13); khi bật, server đồng bộ thành agent ảo.
+- `place_id` của khối Agent là mã chỗ đặt mờ (R13), kiểm theo người bật khi nó đổi; lượt chạy của khối gửi thẳng xuống đó (R1).
 
 ---
 

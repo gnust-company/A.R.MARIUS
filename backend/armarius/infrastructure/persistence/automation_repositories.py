@@ -57,6 +57,9 @@ def _to_entity(m: AutomationModel) -> Automation:
         timezone=m.timezone,
         next_run_at=as_utc(m.next_run_at),
         prompt=m.prompt,
+        place_id=m.place_id,
+        skill_ids=[str(x) for x in (m.skill_ids or [])],
+        place_options={str(k): str(v) for k, v in (m.place_options or {}).items()},
         draft_graph=m.draft_graph,
         live_graph=m.live_graph,
         graph_version=m.graph_version or 0,
@@ -87,6 +90,9 @@ def _write(m: AutomationModel, a: Automation) -> None:
     m.timezone = a.timezone
     m.next_run_at = a.next_run_at
     m.prompt = a.prompt
+    m.place_id = a.place_id
+    m.skill_ids = list(a.skill_ids)
+    m.place_options = dict(a.place_options)
     m.draft_graph = a.draft_graph
     m.live_graph = a.live_graph
     m.graph_version = a.graph_version
@@ -302,18 +308,32 @@ class SqlAutomationRunRepository(AutomationRunRepository):
         return {m.automation_id: _run_to_entity(m) for m in rows}
 
 
-async def purge_automation_results(session: AsyncSession, workspace_id: UUID) -> None:
-    """What points at agent runs, removed before the runs themselves go (workspace delete)."""
-    run_ids = select(AutomationRunModel.id).where(AutomationRunModel.workspace_id == workspace_id)
-    await session.execute(
-        delete(AutomationBlockResultModel).where(
-            AutomationBlockResultModel.automation_run_id.in_(run_ids)
-        )
+async def purge_automation_results(session: AsyncSession, workspace_id: UUID) -> list[UUID]:
+    """What points at `runs`, removed before those runs go (workspace delete).
+
+    Returns the workspace's automation run ids, so the caller can gather the `runs` that belong
+    to them: those carry no agent, task or project to be found by.
+    """
+    run_ids = list(
+        (
+            await session.execute(
+                select(AutomationRunModel.id).where(
+                    AutomationRunModel.workspace_id == workspace_id
+                )
+            )
+        ).scalars()
     )
+    if run_ids:
+        await session.execute(
+            delete(AutomationBlockResultModel).where(
+                AutomationBlockResultModel.automation_run_id.in_(run_ids)
+            )
+        )
+    return run_ids
 
 
 async def purge_automation_runs(session: AsyncSession, workspace_id: UUID) -> None:
-    """Runs, files and deliveries of a workspace's automations; agent runs are gone by now."""
+    """Runs, files and deliveries of a workspace's automations; their `runs` are gone by now."""
     run_ids = select(AutomationRunModel.id).where(AutomationRunModel.workspace_id == workspace_id)
     await session.execute(
         delete(AutomationRunFileModel).where(AutomationRunFileModel.automation_run_id.in_(run_ids))
@@ -330,7 +350,7 @@ async def purge_automation_runs(session: AsyncSession, workspace_id: UUID) -> No
 
 
 async def purge_automations(session: AsyncSession, workspace_id: UUID) -> None:
-    """The automations themselves — after their virtual agents, which point at them."""
+    """The automations themselves — last, since their runs and deliveries point at them."""
     await session.execute(
         delete(AutomationModel).where(AutomationModel.workspace_id == workspace_id)
     )

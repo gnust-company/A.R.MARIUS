@@ -136,6 +136,25 @@ async def test_an_agent_of_another_workspace_is_not_found_not_named():
             "assign": await c.post(
                 f"/v1/tasks/{task}/assign", headers=p["A"].headers, json={"marius_id": foreign["id"]}
             ),
+            # Creating a task with an assignee used to skip the lookup `assign` does.
+            "create_with_assignee": await c.post(
+                f"/v1/projects/{project}/tasks",
+                headers=p["A"].headers,
+                json={
+                    "title": "Việc mới",
+                    "description": "Thử.",
+                    "assigned_marius_id": foreign["id"],
+                },
+            ),
+            "create_with_made_up_assignee": await c.post(
+                f"/v1/projects/{project}/tasks",
+                headers=p["A"].headers,
+                json={
+                    "title": "Việc mới hai",
+                    "description": "Thử.",
+                    "assigned_marius_id": "00000000-0000-4000-8000-000000000001",
+                },
+            ),
         }
         after = await _wakes_for(foreign["id"])
 
