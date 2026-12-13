@@ -13,6 +13,7 @@ skipped run, not a run that hangs.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -100,6 +101,14 @@ class AutomationRunner:
         self._on_change: list[RunListener] = []
         # Told once, when a run reaches an ending a person should hear about (T020).
         self._on_end: list[RunListener] = []
+        # One lock per automation for what must read and write as one step: counting the queue
+        # before adding to it, and checking nothing runs before starting. The row lock does this
+        # on Postgres; this does it on SQLite, which ignores FOR UPDATE, and costs nothing on a
+        # single server process (review of PR #326).
+        self._locks: dict[UUID, asyncio.Lock] = {}
+
+    def _lock(self, automation_id: UUID) -> asyncio.Lock:
+        return self._locks.setdefault(automation_id, asyncio.Lock())
 
     def when_a_run_changes(self, listener: RunListener) -> None:
         self._on_change.append(listener)
@@ -112,8 +121,10 @@ class AutomationRunner:
     async def enqueue(self, automation_id: UUID, trigger: Trigger) -> AutomationRun:
         """Record a trigger as a run — queued, or skipped with its reason — then try to start it."""
         now = self._now()
-        async with self._uow() as uow:
-            a = await uow.automations.get(automation_id)
+        async with self._lock(automation_id), self._uow() as uow:
+            # Locked like `_start_next`: two triggers landing together must not both count the
+            # queue as having room, then both join it (FR-052).
+            a = await uow.automations.get_for_update(automation_id)
             if a is None:
                 raise NotFound("automation_not_found")
             open_runs = await uow.automation_runs.open_runs(automation_id)
@@ -196,7 +207,7 @@ class AutomationRunner:
         self, automation_id: UUID
     ) -> tuple[AutomationRun, tuple[str, ExecContext] | None] | None:
         now = self._now()
-        async with self._uow() as uow:
+        async with self._lock(automation_id), self._uow() as uow:
             a = await uow.automations.get_for_update(automation_id)
             if a is None or a.status is not AutomationStatus.ACTIVE:
                 await uow.commit()
