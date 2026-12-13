@@ -718,6 +718,9 @@ binary đang cài (kimi 2.5.3) trước khi khai. Họ ACP có lại một CLI s
   báo chỗ làm dưới cùng khoá với lần báo, rồi báo lại. Test `TestTheCatalogIsAskedAgainAndOnlyAChangeIsSaid`
   (danh mục tên trần → danh mục có phiên bản là *đổi*; giống nhau hay không hỏi được là *không đổi*, giữ bản
   cũ) và `TestACLIWithoutACatalogIsNotAskedAgain`.
+  *Theo review PR #327*: vòng hỏi lại tách thành `supervisor.RunCatalogLoop`; một thay đổi chỉ coi là đã
+  gửi khi server nhận, lần báo lỗi thì nhịp sau gửi lại dù danh mục không đổi thêm. Test
+  `TestACatalogChangeThatFailedToReachTheServerIsSentAgainNextBeat` đỏ với cách cũ, xanh sau khi sửa.
 
 **Xong 2026-11-15** (T207–T212). `make check` và `go test -race ./...` sạch. **Đo trên máy thật**, kimi 2.5.3
 đã đăng nhập:
