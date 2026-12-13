@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import {
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   FileQuestion,
   GitBranch,
@@ -26,7 +27,30 @@ const KIND_ICON: Record<string, LucideIcon> = {
   phase_decision: GitBranch,
   escalation: AlertTriangle,
   question: FileQuestion,
+  automation_run_ended: CalendarClock,
 };
+
+/** What a letter about an automation run carries (spec 006, R12): codes and values only. */
+export interface AutomationRunNews {
+  source: string
+  status: string
+  reason_code?: string | null
+  reason_params?: Record<string, string | number> | null
+  file_count: number
+}
+
+export function automationRunOf(item: InboxItemDTO): AutomationRunNews | null {
+  const raw = item.attempt_dossier?.automation_run
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  return {
+    source: String(r.source ?? ''),
+    status: String(r.status ?? ''),
+    reason_code: typeof r.reason_code === 'string' ? r.reason_code : null,
+    reason_params: r.reason_params && typeof r.reason_params === 'object' ? (r.reason_params as Record<string, string | number>) : null,
+    file_count: typeof r.file_count === 'number' ? r.file_count : 0,
+  }
+}
 
 export function kindIcon(kind: string): LucideIcon {
   return KIND_ICON[kind] ?? FileQuestion;
@@ -41,6 +65,10 @@ const DIRECTION_KINDS = new Set(['plan_approval', 'major_change_approval', 'phas
 export function kindTone(item: InboxItemDTO): string {
   if (item.status !== 'pending') return 'text-ink-muted';
   if (item.kind === 'escalation') return 'text-danger';
+  if (item.kind === 'automation_run_ended') {
+    const status = automationRunOf(item)?.status;
+    return status === 'failed' ? 'text-danger' : status === 'skipped' ? 'text-warning' : 'text-success';
+  }
   if (DIRECTION_KINDS.has(item.kind)) return 'text-gold';
   return 'text-sapphire-strong';
 }

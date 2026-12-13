@@ -33,6 +33,7 @@ from armarius.domain.repositories.repositories import (
     ProjectRepository,
     RoleRepository,
     RunEventRepository,
+    RunFileRepository,
     RunRepository,
     SeatGrantRepository,
     SessionRepository,
@@ -82,6 +83,7 @@ class UnitOfWork(ABC):
     skills: SkillRepository
     automations: AutomationRepository
     automation_runs: AutomationRunRepository
+    automation_run_files: RunFileRepository
 
     @abstractmethod
     async def __aenter__(self) -> UnitOfWork: ...

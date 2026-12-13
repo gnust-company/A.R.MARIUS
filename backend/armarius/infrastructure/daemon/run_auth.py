@@ -81,6 +81,10 @@ class RunTokenAuthenticator:
     ) -> None:
         self._sessions = sessions or get_sessionmaker
 
+    async def authenticate_automation(self, token: str) -> AutomationRunCaller | None:
+        """The automation run this token opens — for the one door that takes its files."""
+        return await _authenticate_automation(token, self._sessions)
+
     async def authenticate(self, token: str) -> RunCaller | None:
         """The run this token opens, or `None` for anything that opens nothing.
 
@@ -111,3 +115,44 @@ class RunTokenAuthenticator:
             task_id=run.task_id,
             project_id=run.project_id,
         )
+
+
+@dataclass(frozen=True)
+class AutomationRunCaller:
+    """A live run of an automation, seen from the one door it may use (spec 006, R6)."""
+
+    run_id: UUID
+    automation_run_id: UUID
+    workspace_id: UUID
+
+
+async def _authenticate_automation(
+    token: str,
+    sessions: Callable[[], async_sessionmaker[AsyncSession]] | None = None,
+) -> AutomationRunCaller | None:
+    """The automation run this token opens, or `None`.
+
+    Kept apart from `RunTokenAuthenticator.authenticate`, which refuses every run with no agent:
+    that refusal is what keeps every `/agent/*` door shut to an automation's run, and only the
+    door that takes an automation's files calls this one.
+    """
+    if not token:
+        return None
+    async with (sessions or get_sessionmaker)()() as session:
+        row = (
+            await session.execute(
+                select(RunClaimModel, RunModel)
+                .join(RunModel, RunModel.id == RunClaimModel.run_id)
+                .where(RunClaimModel.run_token_hash == hash_run_token(token))
+            )
+        ).first()
+    if row is None:
+        return None
+    claim, run = row
+    if run.marius_id is not None or run.automation_run_id is None:
+        return None
+    return AutomationRunCaller(
+        run_id=claim.run_id,
+        automation_run_id=run.automation_run_id,
+        workspace_id=claim.workspace_id,
+    )

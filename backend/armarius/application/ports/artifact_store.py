@@ -24,6 +24,11 @@ class ArtifactStore(ABC):
         """Persist raw bytes under the project namespace and return a store reference."""
 
     @abstractmethod
+    async def save_bytes_at(self, prefix: str, name: str, data: bytes) -> StoredObject:
+        """Persist raw bytes under `prefix` (segments separated by `/`, built by this system,
+        never from outside input) — e.g. an automation run's files (spec 006, R6)."""
+
+    @abstractmethod
     async def read_bytes(self, uri: str) -> bytes:
         """Fetch back the bytes behind a reference this store handed out (FR-020).
 

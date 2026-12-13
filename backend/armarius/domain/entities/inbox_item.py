@@ -28,6 +28,14 @@ class InboxItemKind(StrEnum):
     OUTPUT_ACCEPTANCE = "output_acceptance"
     ESCALATION = "escalation"
     PHASE_DECISION = "phase_decision"
+    # Spec 006 (R12): news about an automation, for its creator. Not a decision, and not a
+    # drive behind any task: read and closed, never reminded about.
+    AUTOMATION_RUN_ENDED = "automation_run_ended"
+
+
+#: Letters about automations. They carry no project, are addressed by name, and are never part
+#: of the reminder ladder or a task's drive (spec 006, R12).
+AUTOMATION_KINDS: frozenset[InboxItemKind] = frozenset({InboxItemKind.AUTOMATION_RUN_ENDED})
 
 
 class InboxItemStatus(StrEnum):
@@ -67,6 +75,9 @@ class InboxItem:
     #: Who answered it. Empty when the system closed it (a decision made elsewhere, a
     #: project closed under it).
     answered_by_user_id: str | None = None
+    # Spec 006 (R12): the automation and the run a letter about one opens on.
+    automation_id: UUID | None = None
+    automation_run_id: UUID | None = None
 
     def addressed_to(self, user_id: str) -> bool:
         return user_id in self.recipient_user_ids

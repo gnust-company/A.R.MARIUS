@@ -16,6 +16,8 @@ from armarius.application.use_cases.agent_chat import AgentChatService
 from armarius.application.use_cases.approvals import ApprovalService
 from armarius.application.use_cases.artifacts import ArtifactService
 from armarius.application.use_cases.auth import AuthService
+from armarius.application.use_cases.automation_files import AutomationFileService
+from armarius.application.use_cases.automation_letters import letter_when_a_run_ends
 from armarius.application.use_cases.automation_runner import AutomationRunner
 from armarius.application.use_cases.automation_scheduler import AutomationScheduler
 from armarius.application.use_cases.automations import AutomationService
@@ -109,6 +111,7 @@ class Container:
     automations: AutomationService
     automation_runner: AutomationRunner
     automation_scheduler: AutomationScheduler
+    automation_files: AutomationFileService
     jwt_service: JWTService
     daemon_claims: DaemonClaimService
     daemon_enrollment: DaemonEnrollmentService
@@ -382,6 +385,8 @@ def build_container() -> Container:
     # through the registry, so the order is safe.
     automation_runner = AutomationRunner(uow_factory, registry, stop_runs=wake_engine.stop_runs)
     automation_runner.when_a_run_changes(_announce_automation_run(control_bus))
+    # The creator hears how each run ended, in the inbox (FR-076).
+    automation_runner.when_a_run_ends(letter_when_a_run_ends(uow_factory, inbox))
     automation_scheduler = AutomationScheduler(uow_factory, automation_runner)
 
     # Filled in once the task service exists, a few lines down: the machine's door is built
@@ -598,6 +603,7 @@ def build_container() -> Container:
         ),
         automation_runner=automation_runner,
         automation_scheduler=automation_scheduler,
+        automation_files=AutomationFileService(uow_factory, store),
         jwt_service=jwt_service,
         daemon_claims=claims,
         daemon_enrollment=DaemonEnrollmentService(

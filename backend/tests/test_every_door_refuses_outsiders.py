@@ -28,13 +28,15 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from armarius.application.use_cases.automation_runner import Trigger
+from armarius.domain.entities.automation import RunSource
 from armarius.domain.entities.run import RunStatus
 from armarius.infrastructure.database.engine import get_sessionmaker
 from armarius.infrastructure.database.models import OnboardingSessionModel, RunModel
 from armarius.main import app
 from armarius.shared.clock import utcnow
 from tests.support.agents import ready_workplace
-from tests.support.automations import a_basic_automation
+from tests.support.automations import a_basic_automation, take
 from tests.support.work import a_project, a_task
 from tests.test_workspace_scope_sweep import (
     _HTTP_METHODS,
@@ -134,8 +136,19 @@ async def test_no_door_reached_through_a_project_task_or_run_answers_an_outsider
         }
         seeds["session_id"] = await _an_onboarding_session(ws_a)
         # A real automation of A's (spec 006), so its doors are aimed at a row that exists.
-        automation = await a_basic_automation(c, ha, ws_a, await ready_workplace(ws_a))
+        place = await ready_workplace(ws_a)
+        automation = await a_basic_automation(c, ha, ws_a, place)
         seeds["automation_id"] = automation["id"]
+        # And a run of it holding a real file, so the run's doors reach the membership check.
+        automation_run = await app.state.container.automation_runner.enqueue(
+            UUID(automation["id"]), Trigger(source=RunSource.MANUAL)
+        )
+        [granted] = await take(place)
+        published = await app.state.container.automation_files.publish(
+            granted.run_id, name="seed.txt", data=b"seed"
+        )
+        seeds["automation_run_id"] = str(automation_run.id)
+        seeds["file_id"] = str(published.file.id)
         hc, _ = await _register(c, "door-c@armarius.dev")
 
         spec = app.openapi()

@@ -362,6 +362,9 @@ export interface InboxItemVM {
   createdAt: string
   lastRemindedAt?: string
   resolvedAt?: string
+  /** Spec 006 (R12): a letter about an automation opens it, at this run. */
+  automationId?: string
+  automationRunId?: string
 }
 
 export interface ChecklistItem {

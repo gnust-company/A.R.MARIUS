@@ -581,5 +581,7 @@ export function inboxItemFromDTO(dto: InboxItemDTO): InboxItemVM {
     createdAt: dto.created_at ?? '',
     lastRemindedAt: dto.last_reminded_at ?? undefined,
     resolvedAt: dto.resolved_at ?? undefined,
+    automationId: dto.automation_id ?? undefined,
+    automationRunId: dto.automation_run_id ?? undefined,
   }
 }

@@ -1052,6 +1052,7 @@ func grantsFrom(granted []client.GrantedRun) []supervisor.Grant {
 			TaskID:         run.TaskID,
 			ProjectID:      run.ProjectID,
 			RuntimeOptions: run.RuntimeOptions,
+			ToolGroups:     run.ToolGroups,
 			WorkplaceID:    run.WorkplaceID,
 			AgentID:        run.MariusID,
 			RunToken:       run.RunToken,

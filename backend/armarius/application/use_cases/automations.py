@@ -40,6 +40,7 @@ from armarius.domain.entities.automation import (
     AutomationKind,
     AutomationRun,
     AutomationStatus,
+    RunFile,
     RunSource,
     TriggerMode,
     Visibility,
@@ -93,6 +94,7 @@ class RunDetail:
     automation: Automation
     can_manage: bool
     agent_run_ids: list[UUID] = field(default_factory=list)
+    files: list[RunFile] = field(default_factory=list)
 
 
 @dataclass
@@ -407,11 +409,13 @@ class AutomationService:
             if a is None or not a.may_view(user_id, role):
                 raise NotFound("automation_run_not_found")
             agent_runs = await uow.runs.list_by_automation_run(run.id)
+            files = list(await uow.automation_run_files.list_by_run(run.id))
         return RunDetail(
             run=run,
             automation=a,
             can_manage=a.may_manage(user_id, role),
             agent_run_ids=[r.id for r in agent_runs],
+            files=files,
         )
 
     async def cancel_run(

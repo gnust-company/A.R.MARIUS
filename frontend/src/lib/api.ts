@@ -1427,6 +1427,9 @@ export interface InboxItemDTO {
   recipient_marks?: Record<string, string[]>
   answered_by_user_id?: string | null
   answered_by_name?: string | null
+  /** Spec 006 (R12): a letter about an automation opens it, at this run. */
+  automation_id?: string | null
+  automation_run_id?: string | null
 }
 
 /** Effective timing thresholds — the system floor with the project's overrides applied. */
@@ -1763,9 +1766,42 @@ export interface AutomationRunDTO {
   started_at?: string | null
   finished_at?: string | null
   agent_run_ids: string[]
-  files: { id: string; name: string; byte_size: number }[]
+  files: AutomationRunFileDTO[]
   blocks: Record<string, unknown>[]
   can_manage: boolean
+}
+
+/** A file a run handed back (FR-015). */
+export interface AutomationRunFileDTO {
+  id: string
+  name: string
+  byte_size: number
+  media_type: string
+  content_hash: string
+  created_at?: string | null
+}
+
+/** The bytes of one file a run handed back, through the authenticated door (see
+ *  `downloadArtifact`: a plain link carries no Authorization header). */
+export async function downloadAutomationRunFile(runId: string, fileId: string): Promise<Blob> {
+  const answered = await fetchWithAuth(`/v1/automation-runs/${runId}/files/${fileId}/content`)
+  if (!answered.ok) {
+    await throwApiError(answered)
+  }
+  return answered.blob()
+}
+
+/** An automation set to run on one of the caller's machines (FR-011): name and creator only. */
+export interface MachineAutomationDTO {
+  automation_id: string
+  name: string
+  created_by_name: string
+  workspace_id: string
+}
+
+/** What automations run on this machine — answered for its owner alone. */
+export async function listMachineAutomations(machineId: string): Promise<MachineAutomationDTO[]> {
+  return get<MachineAutomationDTO[]>(`/v1/machines/${machineId}/automations`)
 }
 
 export async function runAutomation(automationId: string, inputText?: string): Promise<AutomationRunDTO> {

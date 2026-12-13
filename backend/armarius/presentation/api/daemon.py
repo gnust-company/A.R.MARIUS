@@ -33,7 +33,9 @@ from armarius.domain.entities.run import RunStatus
 from armarius.infrastructure.daemon.claim import ReportedEvent
 from armarius.infrastructure.daemon.enrollment import MachineIdentity
 from armarius.infrastructure.daemon.housekeeping import MAX_TASKS_PER_ASK
+from armarius.infrastructure.daemon.placement import automations_on_machine
 from armarius.infrastructure.daemon.workplaces import ReportedWorkplace
+from armarius.infrastructure.database.engine import get_sessionmaker
 from armarius.infrastructure.events.topic_bus import machine_topic
 from armarius.infrastructure.events.workspace_trace import (
     ControlBusWorkspaceTrace,
@@ -273,6 +275,9 @@ class GrantedRunOut(BaseModel):
     # recent turns written back in, so losing a session never loses the thread. Empty when
     # `prompt` already says everything.
     fresh_prompt: str = ""
+    # Extra command groups for this run's agent (spec 006, R6): `["automation"]` for a Basic
+    # automation's run, empty for every other run.
+    tool_groups: list[str] = Field(default_factory=list)
 
 
 class ClaimOut(BaseModel):
@@ -594,6 +599,7 @@ async def claim_runs(
                 first_seq=g.first_seq,
                 conversation=g.conversation,
                 fresh_prompt=g.fresh_prompt,
+                tool_groups=list(g.tool_groups),
             )
             for g in granted
         ]
@@ -906,3 +912,31 @@ async def my_machines(container: ContainerDep, user: CurrentUser) -> list[OwnedM
         for m in machines
     ]
 
+
+
+class MachineAutomationOut(BaseModel):
+    """An automation set to run on one of the caller's machines (spec 006 FR-011): its name and
+    who made it, nothing more."""
+
+    automation_id: UUID
+    name: str
+    created_by_name: str
+    workspace_id: UUID
+
+
+@people_router.get("/{machine_id}/automations", response_model=list[MachineAutomationOut])
+async def automations_on_my_machine(
+    machine_id: UUID, user: CurrentUser
+) -> list[MachineAutomationOut]:
+    """What automations run on this machine — asked by its owner, whose CLI account they use
+    (spec 006 FR-011, like spec 005 FR-026). Anybody else reads *not found*."""
+    async with get_sessionmaker()() as session:
+        rows = await automations_on_machine(session, machine_id, owner_user_id=user.id)
+    if rows is None:
+        raise NotFound("machine_not_found")
+    return [
+        MachineAutomationOut(
+            automation_id=aid, name=name, created_by_name=creator, workspace_id=ws
+        )
+        for aid, name, creator, ws in rows
+    ]

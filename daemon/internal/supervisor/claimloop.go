@@ -46,6 +46,8 @@ type Grant struct {
 	// whatever else the tool at this workplace said it takes (FR-007k). Carried by name, not
 	// as flags: only the runtime knows how its own CLI spells them.
 	RuntimeOptions map[string]string
+	// ToolGroups are extra command groups the server decided this run's agent gets (spec 006).
+	ToolGroups []string
 	// FirstSeq is the number this machine gives the first event it produces for this run
 	// (FR-045). Chosen by the server, which owns the log and already has things written in
 	// it — the message this run was given, and any earlier hand-out of the same run.

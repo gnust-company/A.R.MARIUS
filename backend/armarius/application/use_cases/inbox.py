@@ -29,7 +29,12 @@ from armarius.application.use_cases.access import (
     related_agent_for,
 )
 from armarius.application.use_cases.types import UowFactory
-from armarius.domain.entities.inbox_item import InboxItem, InboxItemKind, InboxItemStatus
+from armarius.domain.entities.inbox_item import (
+    AUTOMATION_KINDS,
+    InboxItem,
+    InboxItemKind,
+    InboxItemStatus,
+)
 from armarius.domain.services.reminders import due_reminder_tier
 from armarius.infrastructure.events.topic_bus import TopicEventBus, patron_topic
 from armarius.shared.clock import as_utc, utcnow
@@ -87,6 +92,39 @@ class InboxService:
             )
             await uow.commit()
 
+        await self._publish(EVENT_ITEM_PLACED, item)
+        return item
+
+    async def place_addressed(
+        self,
+        *,
+        workspace_id: UUID,
+        kind: InboxItemKind,
+        recipient_user_ids: Sequence[str],
+        title: str,
+        params: dict[str, object] | None = None,
+        automation_id: UUID | None = None,
+        automation_run_id: UUID | None = None,
+    ) -> InboxItem:
+        """A letter addressed to named people, not to a project's group (spec 006, R12).
+
+        `params` is what the screen builds its sentence from (Constitution VII): codes and
+        values, never a sentence. It rides in the letter's dossier.
+        """
+        item = InboxItem(
+            workspace_id=workspace_id,
+            recipient_user_ids=list(dict.fromkeys(recipient_user_ids)),
+            kind=kind,
+            status=InboxItemStatus.PENDING,
+            title=title,
+            attempt_dossier=dict(params or {}),
+            created_at=utcnow(),
+            automation_id=automation_id,
+            automation_run_id=automation_run_id,
+        )
+        async with self._uow() as uow:
+            await uow.inbox.add(item)
+            await uow.commit()
         await self._publish(EVENT_ITEM_PLACED, item)
         return item
 
@@ -160,6 +198,10 @@ class InboxService:
         names: dict[str, str | None] = {}
         async with self._uow() as uow:
             for item in items:
+                if item.kind in AUTOMATION_KINDS:
+                    # Addressed by name to the automation's creator: no group to explain.
+                    out[item.id] = ({u: ["creator"] for u in item.recipient_user_ids}, None)
+                    continue
                 key = (item.project_id, item.task_id if item.task_id else None, item.kind)
                 if key not in groups:
                     groups[key] = (await group_of_item(uow, item)).marks
@@ -387,6 +429,9 @@ class InboxService:
 
         nudged = 0
         for item in pending:
+            if item.kind in AUTOMATION_KINDS:
+                # News, not a decision anyone is waiting on: never reminded about (R12).
+                continue
             if item.project_id not in by_project:
                 by_project[item.project_id] = await self._thresholds_for(item)
             thresholds = by_project[item.project_id]
@@ -477,6 +522,7 @@ class InboxService:
             "workspace_id": str(item.workspace_id) if item.workspace_id else None,
             "project_id": str(item.project_id) if item.project_id else None,
             "task_id": str(item.task_id) if item.task_id else None,
+            "automation_id": str(item.automation_id) if item.automation_id else None,
             "reminder_tier": item.reminder_tier,
         }
         for user_id in dict.fromkeys([*item.recipient_user_ids, *also]):

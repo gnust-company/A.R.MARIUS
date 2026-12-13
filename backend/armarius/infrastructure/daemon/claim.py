@@ -139,6 +139,8 @@ class GrantedRun:
     # it cannot be carried on (FR-040c). See `WorkPacket`.
     conversation: str = ""
     fresh_prompt: str = ""
+    # Extra command groups for this run's agent (spec 006, R6). See `WorkPacket.tool_groups`.
+    tool_groups: tuple[str, ...] = ()
     # Which workspace the run belongs to. A machine may serve several (spec 004), so this is
     # read off the run's own claim rather than off the machine that took it.
     workspace_id: UUID | None = None
@@ -639,6 +641,7 @@ class DaemonClaimService:
                     first_seq=written_at + 1,
                     conversation=packet.conversation,
                     fresh_prompt=packet.fresh_prompt,
+                    tool_groups=tuple(packet.tool_groups),
                 )
             )
         return dressed

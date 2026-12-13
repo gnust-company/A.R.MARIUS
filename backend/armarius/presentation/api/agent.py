@@ -17,10 +17,12 @@ the credential is gone too (FR-014a).
 
 from __future__ import annotations
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Header, Response
 
+from armarius.application.use_cases.automation_files import decode as decode_file
 from armarius.application.use_cases.plans import PlanItemSpec
 from armarius.domain.entities.checklist_item import AcceptanceResult
 from armarius.domain.entities.comment import AuthorKind
@@ -35,6 +37,7 @@ from armarius.presentation.deps import (
     ContainerDep,
     CurrentMarius,
     CurrentRun,
+    _bearer,
 )
 from armarius.presentation.schemas import (
     AgentArtifactIn,
@@ -49,6 +52,8 @@ from armarius.presentation.schemas import (
     AgentOnboardingQuestionIn,
     AgentRecoveryIn,
     ArtifactOut,
+    AutomationFileIn,
+    AutomationFileReceiptOut,
     CommentOut,
     CriterionOut,
     MariusOut,
@@ -715,3 +720,37 @@ def _parse_phase(value: str) -> ProjectStatus:
         return ProjectStatus(value)
     except ValueError as exc:
         raise BadRequest("unknown_project_phase", phase=value) from exc
+
+
+# ── automation runs (spec 006, R6) ──────────────────────────────────────────────────────
+
+
+@router.post(
+    "/automation-run/files", response_model=AutomationFileReceiptOut, status_code=201
+)
+async def publish_automation_file(
+    body: AutomationFileIn,
+    response: Response,
+    container: ContainerDep,
+    authorization: Annotated[str | None, Header()] = None,
+) -> AutomationFileReceiptOut:
+    """A Basic automation's run hands back one file (FR-015).
+
+    Authenticated by the run's own token, resolved through the one path that accepts a run with
+    no agent; every other `/agent/*` door keeps refusing such a token. The run is found from the
+    token, so the caller names no id. 201 the first time, 200 when the same bytes under the same
+    name were already recorded — a retry after a lost reply.
+    """
+    caller = await container.run_auth.authenticate_automation(_bearer(authorization))
+    if caller is None:
+        raise NotFound("run_not_found")
+    published = await container.automation_files.publish(
+        caller.run_id,
+        name=body.name,
+        data=decode_file(body.content, body.content_b64, body.content_sha256),
+    )
+    if not published.created:
+        response.status_code = 200
+    out = AutomationFileReceiptOut.model_validate(published.file, from_attributes=True)
+    out.created = published.created
+    return out

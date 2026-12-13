@@ -52,3 +52,7 @@ class WorkPacket:
     # The message for when that conversation cannot be carried on: `prompt` with the recent
     # turns written back in. Empty when there is no difference to make.
     fresh_prompt: str = ""
+    # Extra command groups the machine hands this run's agent, beyond what its task and project
+    # already decide (spec 006, R6): `automation` for a Basic automation's run, so it can hand
+    # back files. Names of groups, decided here; the machine only maps them to commands.
+    tool_groups: tuple[str, ...] = ()

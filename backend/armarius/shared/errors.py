@@ -385,6 +385,14 @@ ENGLISH: dict[str, str] = {
     "automation_prompt_required": "A Basic automation needs a prompt.",
     "automation_place_required": "A Basic automation needs a workplace to run on.",
     "automation_paused": "This automation is paused, so it cannot run.",
+    # Said to an agent handing back files (spec 006 FR-015), so in English and naming the limit.
+    "file_too_large": "A file can be at most {max_bytes} bytes; this one is {byte_size}.",
+    "too_many_files": "A run can hand back at most {max_files} files.",
+    "checksum_mismatch": "content_sha256 does not match the bytes that arrived.",
+    "file_name_invalid": "A file needs a name of 1 to {max_length} characters, without '/'.",
+    "file_content_required": "Send the file as `content` or `content_b64`.",
+    "automation_run_closed": "This run has already ended; it takes no more files.",
+    "automation_run_file_not_found": "That file is not part of this run.",
     "input_text_too_long": "Input text can be at most {max} characters.",
     "cron_invalid": "That schedule cannot be read. Use five cron fields, e.g. 0 8 * * 1-5.",
     "timezone_unknown": "That timezone is not a known IANA name, e.g. Asia/Ho_Chi_Minh.",
@@ -466,6 +474,11 @@ class Unauthorized(CodedError):
 
 class Conflict(CodedError):
     """The call is well formed; the state it lands in refuses it — 409."""
+
+
+class PayloadTooLarge(CodedError):
+    """What was sent is bigger than this door takes — 413 (spec 006 FR-015: a file of an
+    automation run is at most 25 MiB)."""
 
 
 class Gone(CodedError):

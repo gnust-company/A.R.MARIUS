@@ -44,6 +44,11 @@ const (
 	ProjectIDVar = "ARMARIUS_PROJECT_ID"
 )
 
+// ToolGroupsVar names the extra command groups the server decided this run gets, comma-separated
+// (spec 006, R6): `automation` for a Basic automation's run. Like the two above it is no
+// credential and decides nothing on the server's side; it decides which commands are offered.
+const ToolGroupsVar = "ARMARIUS_TOOL_GROUPS"
+
 // WorkDirVar names the task's working directory (FR-010).
 //
 // The agent is started in it, so most of the time this says what the agent could have worked out
@@ -100,6 +105,8 @@ type EnvSpec struct {
 	// whole task and project command sets vanish without a word.
 	TaskID    string
 	ProjectID string
+	// ToolGroups are extra command groups the server decided this run gets (spec 006, R6).
+	ToolGroups []string
 	// WorkDir is the task's working directory, and ToolsDir is the directory inside it holding
 	// the callback program (FR-013a). ToolsDir goes to the **front** of the search path: the
 	// agent is told to call Armarius back by a bare name, and a name resolved from anywhere else
@@ -152,6 +159,9 @@ func Environ(spec EnvSpec) ([]string, error) {
 		TaskIDVar:    spec.TaskID,
 		ProjectIDVar: spec.ProjectID,
 		WorkDirVar:   spec.WorkDir,
+	}
+	if len(spec.ToolGroups) > 0 {
+		ours[ToolGroupsVar] = strings.Join(spec.ToolGroups, ",")
 	}
 	if spec.ToolsDir != "" {
 		name, inheritedPath := searchPathIn(spec.Inherited)

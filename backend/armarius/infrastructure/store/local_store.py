@@ -24,9 +24,13 @@ class LocalArtifactStore(ArtifactStore):
         self._root.mkdir(parents=True, exist_ok=True)
 
     async def save_bytes(self, project_id: UUID, name: str, data: bytes) -> StoredObject:
+        return await self.save_bytes_at(str(project_id), name, data)
+
+    async def save_bytes_at(self, prefix: str, name: str, data: bytes) -> StoredObject:
         sha = hashlib.sha256(data).hexdigest()
         safe_name = _SAFE.sub("_", name) or "artifact"
-        rel = Path(str(project_id)) / f"{sha[:12]}-{safe_name}"
+        parts = [_SAFE.sub("_", p) for p in prefix.split("/") if p and p not in (".", "..")]
+        rel = Path(*parts) / f"{sha[:12]}-{safe_name}"
         dest = self._root / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
