@@ -25,6 +25,7 @@ export default function RuntimePicker({
   onChoose,
   loading = false,
   disabled = false,
+  forLife = true,
 }: {
   ready: WorkplaceChoiceDTO[]
   machines: MachineDTO[]
@@ -32,6 +33,9 @@ export default function RuntimePicker({
   onChoose: (workplaceId: string) => void
   loading?: boolean
   disabled?: boolean
+  /** Say that the choice is final. True for an agent (FR-007); an automation's place is a
+   *  setting its manager may change (spec 006 FR-011), so its form turns this off. */
+  forLife?: boolean
 }) {
   const { t } = useTranslation()
   const unavailable = unavailableRuntimes(machines, ready)
@@ -128,7 +132,7 @@ export default function RuntimePicker({
       {ready.length > 1 && !chosen && (
         <p className="font-body text-body-sm text-ink-light">{t('runtimePicker.chooseOne')}</p>
       )}
-      <p className="font-body text-body-sm text-ink-muted">{t('runtimePicker.forLife')}</p>
+      {forLife && <p className="font-body text-body-sm text-ink-muted">{t('runtimePicker.forLife')}</p>}
     </div>
   )
 }

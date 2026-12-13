@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, KanbanSquare, Mail, Monitor, Telescope, UserRound, Users } from 'lucide-react';
+import { BookOpen, CalendarClock, CalendarDays, KanbanSquare, Mail, Monitor, Telescope, UserRound, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 /** Store fields a nav row may show a number from. One today; add a name, not a branch. */
@@ -26,6 +26,8 @@ export const NAV_GROUPS: { labelKey: string; items: NavItem[] }[] = [
     labelKey: 'nav.groupOperate',
     items: [
       { path: '/projects', labelKey: 'nav.projects', icon: KanbanSquare },
+      // Jobs that run by themselves, outside any project (spec 006).
+      { path: '/automation', labelKey: 'nav.automation', icon: CalendarClock },
       { path: '/inbox', labelKey: 'nav.inbox', icon: Mail, counter: 'inboxPending' },
     ],
   },

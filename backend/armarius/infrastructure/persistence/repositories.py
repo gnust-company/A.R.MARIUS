@@ -114,6 +114,11 @@ from armarius.infrastructure.database.models import (
     WorkspaceModel,
 )
 from armarius.infrastructure.persistence import mappers
+from armarius.infrastructure.persistence.automation_repositories import (
+    purge_automation_results,
+    purge_automation_runs,
+    purge_automations,
+)
 from armarius.shared.clock import utcnow
 from armarius.shared.errors import NotFound
 
@@ -280,6 +285,10 @@ class SqlWorkspaceRepository(WorkspaceRepository):
                 )
             ).scalars().all()
 
+        # What an automation run keeps about agent runs points at them, so it goes first
+        # (spec 006). The virtual agents themselves are in `marius_ids` like any other.
+        await purge_automation_results(self._s, workspace_id)
+
         # Runtime/history rows key off marius/task/project by plain UUID. Gather the runs
         # first so their run_events (FK, no cascade) and wakeups can be cleared by run_id.
         if project_ids or marius_ids or task_ids:
@@ -355,9 +364,11 @@ class SqlWorkspaceRepository(WorkspaceRepository):
         # to which — all of it before the agents go, because that is the direction the keys
         # point in.
         await forget_workspace(self._s, workspace_id)
+        await purge_automation_runs(self._s, workspace_id)
         await self._s.execute(
             delete(MariusModel).where(MariusModel.workspace_id == workspace_id)
         )
+        await purge_automations(self._s, workspace_id)
         await self._s.execute(delete(SkillModel).where(SkillModel.workspace_id == workspace_id))
         # The people and the open invitations go with it (spec 005). Nobody keeps a seat in a
         # workspace that is gone.
@@ -888,6 +899,8 @@ class SqlMariusRepository(MariusRepository):
                 owner_user_id=marius.owner_user_id,
                 access=str(marius.access),
                 suspended_at=marius.suspended_at,
+                automation_id=marius.automation_id,
+                automation_block_key=marius.automation_block_key,
                 liveness=str(marius.liveness),
                 last_seen_at=marius.last_seen_at,
                 probe_attempts=marius.probe_attempts,
@@ -911,13 +924,28 @@ class SqlMariusRepository(MariusRepository):
         return marius
 
     async def get(self, marius_id: UUID) -> Marius | None:
+        # A virtual agent reads as *no such agent* here (spec 006, R1). Every door a person
+        # can name an agent at — its page, chat, a seat, an assignment, a mention — resolves
+        # the id through this, so refusing it here closes all of them at once.
+        m = await self._s.get(MariusModel, marius_id)
+        if m is None or m.automation_id is not None:
+            return None
+        return mappers.marius_to_entity(m)
+
+    async def get_any(self, marius_id: UUID) -> Marius | None:
         m = await self._s.get(MariusModel, marius_id)
         return mappers.marius_to_entity(m) if m else None
 
     async def list_by_workspace(self, workspace_id: UUID) -> Sequence[Marius]:
+        # Virtual agents are left out by default, here at the only place agents are listed
+        # from, so that no roster, picker, sweep or watchdog can come across one by
+        # forgetting a filter of its own (spec 006, R1). `for_automation` reads them.
         rows = (
             await self._s.execute(
-                select(MariusModel).where(MariusModel.workspace_id == workspace_id)
+                select(MariusModel).where(
+                    MariusModel.workspace_id == workspace_id,
+                    MariusModel.automation_id.is_(None),
+                )
             )
         ).scalars().all()
         return [mappers.marius_to_entity(m) for m in rows]
@@ -927,7 +955,30 @@ class SqlMariusRepository(MariusRepository):
             return []
         rows = (
             await self._s.execute(
-                select(MariusModel).where(MariusModel.id.in_(marius_ids))
+                select(MariusModel).where(
+                    MariusModel.id.in_(marius_ids), MariusModel.automation_id.is_(None)
+                )
+            )
+        ).scalars().all()
+        return [mappers.marius_to_entity(m) for m in rows]
+
+    async def for_automation(self, automation_id: UUID) -> Sequence[Marius]:
+        rows = (
+            await self._s.execute(
+                select(MariusModel)
+                .where(MariusModel.automation_id == automation_id)
+                .order_by(MariusModel.created_at)
+            )
+        ).scalars().all()
+        return [mappers.marius_to_entity(m) for m in rows]
+
+    async def virtual_in_workspace(self, workspace_id: UUID) -> Sequence[Marius]:
+        rows = (
+            await self._s.execute(
+                select(MariusModel).where(
+                    MariusModel.workspace_id == workspace_id,
+                    MariusModel.automation_id.is_not(None),
+                )
             )
         ).scalars().all()
         return [mappers.marius_to_entity(m) for m in rows]
@@ -949,6 +1000,8 @@ class SqlMariusRepository(MariusRepository):
         m.owner_user_id = marius.owner_user_id
         m.access = str(marius.access)
         m.suspended_at = marius.suspended_at
+        m.automation_id = marius.automation_id
+        m.automation_block_key = marius.automation_block_key
         m.liveness = str(marius.liveness)
         m.last_seen_at = marius.last_seen_at
         m.probe_attempts = marius.probe_attempts

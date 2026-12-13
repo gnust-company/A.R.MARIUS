@@ -1,0 +1,220 @@
+"""Person-facing doors of automations (spec 006, T010, contracts/server-api.md).
+
+Every door goes through `require_member` first, then asks the automation itself who may see and
+who may manage it. An automation the caller may not see answers **not found**, the same as no
+such automation (Constitution I); one they may see but not manage answers **403**
+`automation_manage_required`. No answer here ever carries a secret (FR-050).
+"""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter
+
+from armarius.application.use_cases.automations import (
+    AutomationView,
+    BasicSpec,
+    schedule_preview,
+)
+from armarius.domain.entities.automation import AutomationKind, TriggerMode, Visibility
+from armarius.domain.entities.membership import WorkspaceRole
+from armarius.presentation.api.access import caller_id, require_member
+from armarius.presentation.api.auth import CurrentUser
+from armarius.presentation.container import Container
+from armarius.presentation.deps import ContainerDep
+from armarius.presentation.schemas import (
+    AutomationCreateIn,
+    AutomationLastRunOut,
+    AutomationListItemOut,
+    AutomationOut,
+    AutomationPatchIn,
+    SchedulePreviewIn,
+    SchedulePreviewOut,
+)
+from armarius.shared.errors import NotFound
+
+router = APIRouter(prefix="/v1", tags=["automations"])
+
+
+@router.get("/workspaces/{workspace_id}/automations", response_model=list[AutomationListItemOut])
+async def list_automations(
+    workspace_id: UUID,
+    container: ContainerDep,
+    user: CurrentUser,
+    archived: bool = False,
+) -> list[AutomationListItemOut]:
+    role = await require_member(container, user, workspace_id)
+    who = caller_id(user)
+    assert who is not None
+    views = await container.automations.list_for(workspace_id, who, role, archived=archived)
+    return [_list_item(v) for v in views]
+
+
+@router.post(
+    "/workspaces/{workspace_id}/automations", response_model=AutomationOut, status_code=201
+)
+async def create_automation(
+    workspace_id: UUID, body: AutomationCreateIn, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    # Every member may make one (FR-060).
+    role = await require_member(container, user, workspace_id)
+    who = caller_id(user)
+    assert who is not None
+    trigger = TriggerMode(body.trigger_mode)
+    visibility = Visibility(body.visibility)
+    if AutomationKind(body.kind) is AutomationKind.WORKFLOW:
+        view = await container.automations.create_workflow(
+            workspace_id,
+            who,
+            role,
+            name=body.name,
+            trigger_mode=trigger,
+            cron=body.cron,
+            timezone=body.timezone,
+            visibility=visibility,
+        )
+    else:
+        view = await container.automations.create_basic(
+            workspace_id,
+            who,
+            role,
+            BasicSpec(
+                name=body.name,
+                place_id=body.place_id,
+                skill_ids=body.skill_ids,
+                options=body.options,
+                prompt=body.prompt,
+                trigger_mode=trigger,
+                cron=body.cron,
+                timezone=body.timezone,
+                visibility=visibility,
+            ),
+        )
+    return _full(view)
+
+
+@router.post(
+    "/workspaces/{workspace_id}/automations/schedule-preview",
+    response_model=SchedulePreviewOut,
+)
+async def preview_schedule(
+    workspace_id: UUID, body: SchedulePreviewIn, container: ContainerDep, user: CurrentUser
+) -> SchedulePreviewOut:
+    await require_member(container, user, workspace_id)
+    return SchedulePreviewOut(next=schedule_preview(body.cron, body.timezone))
+
+
+@router.get("/automations/{automation_id}", response_model=AutomationOut)
+async def get_automation(
+    automation_id: UUID, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    who, role = await _caller_in(container, user, automation_id)
+    return _full(await container.automations.view(automation_id, who, role))
+
+
+@router.patch("/automations/{automation_id}", response_model=AutomationOut)
+async def update_automation(
+    automation_id: UUID, body: AutomationPatchIn, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    who, role = await _caller_in(container, user, automation_id)
+    view = await container.automations.update_basic(
+        automation_id,
+        who,
+        role,
+        BasicSpec(
+            name=body.name,
+            place_id=body.place_id,
+            skill_ids=body.skill_ids,
+            options=body.options,
+            prompt=body.prompt,
+            trigger_mode=TriggerMode(body.trigger_mode) if body.trigger_mode else None,
+            cron=body.cron,
+            timezone=body.timezone,
+            visibility=Visibility(body.visibility) if body.visibility else None,
+        ),
+    )
+    return _full(view)
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────────────────
+
+
+async def _caller_in(
+    container: Container, user: object, automation_id: UUID
+) -> tuple[UUID, WorkspaceRole]:
+    """The caller and their role in the automation's workspace — or *not found*, whether the
+    automation does not exist or sits in a workspace they are not in (Constitution I)."""
+    workspace_id = await container.automations.workspace_of(automation_id)
+    if workspace_id is None:
+        raise NotFound("automation_not_found")
+    role = await require_member(container, user, workspace_id, not_found="automation_not_found")
+    who = caller_id(user)
+    assert who is not None
+    return who, role
+
+
+def _last_run(view: AutomationView) -> AutomationLastRunOut | None:
+    run = view.last_run
+    if run is None:
+        return None
+    return AutomationLastRunOut(
+        id=run.id,
+        status=run.status.value,
+        source=run.source.value,
+        reason_code=run.reason_code,
+        reason_params=run.reason_params,
+        created_at=run.created_at,
+        finished_at=run.finished_at,
+        excerpt=_excerpt(run.output_text),
+    )
+
+
+def _excerpt(text: str | None, limit: int = 160) -> str | None:
+    """The opening of a result, flattened to one line, for a list row."""
+    if not text:
+        return text
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
+
+
+def _list_item(view: AutomationView) -> AutomationListItemOut:
+    a = view.automation
+    assert a.workspace_id is not None and a.created_by_user_id is not None
+    return AutomationListItemOut(
+        id=a.id,
+        workspace_id=a.workspace_id,
+        name=a.name,
+        kind=a.kind.value,
+        trigger_mode=a.trigger_mode.value,
+        cron=a.cron,
+        timezone=a.timezone,
+        status=a.status.value,
+        status_reason_code=a.status_reason_code,
+        visibility=a.visibility.value,
+        created_by=a.created_by_user_id,
+        can_manage=view.can_manage,
+        next_run_at=a.next_run_at,
+        last_run=_last_run(view),
+    )
+
+
+def _full(view: AutomationView) -> AutomationOut:
+    a = view.automation
+    item = _list_item(view)
+    return AutomationOut(
+        **item.model_dump(),
+        can_set_visibility=view.can_set_visibility,
+        prompt=a.prompt,
+        place_id=view.place_id,
+        skill_ids=view.skill_ids,
+        options=view.options,
+        draft_graph=a.draft_graph,
+        live_graph=a.live_graph,
+        graph_version=a.graph_version,
+        event_filters=a.event_filters,
+        config_warnings=a.config_warnings,
+        api_enabled=a.api_enabled,
+        created_at=a.created_at,
+        updated_at=a.updated_at,
+    )

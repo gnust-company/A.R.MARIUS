@@ -40,6 +40,10 @@ const STATUS_COLORS: Record<string, { text: string; border: string; dot: string 
   in_review: SAPPHIRE,
   done: SUCCESS,
   cancelled: FAINT,
+  // Automation status (spec 006)
+  active: SUCCESS,
+  paused: WARNING,
+  archived: FAINT,
 };
 
 export default function StatusChip({ status, label, showDot = true, size = 'sm' }: StatusChipProps) {

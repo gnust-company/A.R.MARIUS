@@ -1,0 +1,345 @@
+"""Automations and their runs, as rows (spec 006, T007).
+
+Kept out of the big `repositories.py` the way `membership_repositories.py` is: one feature, one
+file, one place to read what an automation is on disk.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from armarius.domain.entities.automation import (
+    Automation,
+    AutomationKind,
+    AutomationRun,
+    AutomationRunStatus,
+    AutomationStatus,
+    RunSource,
+    TriggerMode,
+    Visibility,
+)
+from armarius.domain.entities.membership import WorkspaceRole
+from armarius.domain.repositories.repositories import (
+    AutomationRepository,
+    AutomationRunRepository,
+)
+from armarius.infrastructure.database.models import (
+    AutomationBlockResultModel,
+    AutomationDeliveryModel,
+    AutomationModel,
+    AutomationRunFileModel,
+    AutomationRunModel,
+)
+from armarius.shared.clock import as_utc
+from armarius.shared.errors import NotFound
+
+_OPEN = (AutomationRunStatus.QUEUED.value, AutomationRunStatus.RUNNING.value)
+
+
+def _to_entity(m: AutomationModel) -> Automation:
+    return Automation(
+        id=m.id,
+        workspace_id=m.workspace_id,
+        kind=AutomationKind(m.kind),
+        name=m.name,
+        created_by_user_id=m.created_by_user_id,
+        status=AutomationStatus(m.status),
+        status_reason_code=m.status_reason_code,
+        visibility=Visibility(m.visibility),
+        trigger_mode=TriggerMode(m.trigger_mode),
+        cron=m.cron,
+        timezone=m.timezone,
+        next_run_at=as_utc(m.next_run_at),
+        prompt=m.prompt,
+        draft_graph=m.draft_graph,
+        live_graph=m.live_graph,
+        graph_version=m.graph_version or 0,
+        webhook_nonce=m.webhook_nonce,
+        webhook_token_hash=m.webhook_token_hash,
+        signing_nonce=m.signing_nonce,
+        event_filters=list(m.event_filters or []),
+        config_warnings=list(m.config_warnings or []),
+        api_enabled=bool(m.api_enabled),
+        api_nonce=m.api_nonce,
+        api_key_hash=m.api_key_hash,
+        created_at=as_utc(m.created_at),
+        updated_at=as_utc(m.updated_at),
+        archived_at=as_utc(m.archived_at),
+    )
+
+
+def _write(m: AutomationModel, a: Automation) -> None:
+    m.workspace_id = a.workspace_id  # type: ignore[assignment]
+    m.kind = a.kind.value
+    m.name = a.name
+    m.created_by_user_id = a.created_by_user_id  # type: ignore[assignment]
+    m.status = a.status.value
+    m.status_reason_code = a.status_reason_code
+    m.visibility = a.visibility.value
+    m.trigger_mode = a.trigger_mode.value
+    m.cron = a.cron
+    m.timezone = a.timezone
+    m.next_run_at = a.next_run_at
+    m.prompt = a.prompt
+    m.draft_graph = a.draft_graph
+    m.live_graph = a.live_graph
+    m.graph_version = a.graph_version
+    m.webhook_nonce = a.webhook_nonce
+    m.webhook_token_hash = a.webhook_token_hash
+    m.signing_nonce = a.signing_nonce
+    m.event_filters = list(a.event_filters)
+    m.config_warnings = list(a.config_warnings)
+    m.api_enabled = a.api_enabled
+    m.api_nonce = a.api_nonce
+    m.api_key_hash = a.api_key_hash
+    m.created_at = a.created_at
+    m.updated_at = a.updated_at
+    m.archived_at = a.archived_at
+
+
+def _run_to_entity(m: AutomationRunModel) -> AutomationRun:
+    return AutomationRun(
+        id=m.id,
+        automation_id=m.automation_id,
+        workspace_id=m.workspace_id,
+        source=RunSource(m.source),
+        started_by_user_id=m.started_by_user_id,
+        delivery_id=m.delivery_id,
+        trigger_at=as_utc(m.trigger_at),
+        input_text=m.input_text,
+        input_payload=m.input_payload,
+        graph_version=m.graph_version,
+        status=AutomationRunStatus(m.status),
+        reason_code=m.reason_code,
+        reason_params=m.reason_params,
+        output_text=m.output_text,
+        missed_count=m.missed_count,
+        created_at=as_utc(m.created_at),
+        started_at=as_utc(m.started_at),
+        finished_at=as_utc(m.finished_at),
+    )
+
+
+def _run_write(m: AutomationRunModel, r: AutomationRun) -> None:
+    m.automation_id = r.automation_id  # type: ignore[assignment]
+    m.workspace_id = r.workspace_id  # type: ignore[assignment]
+    m.source = r.source.value
+    m.started_by_user_id = r.started_by_user_id
+    m.delivery_id = r.delivery_id
+    m.trigger_at = r.trigger_at  # type: ignore[assignment]
+    m.input_text = r.input_text
+    m.input_payload = r.input_payload
+    m.graph_version = r.graph_version
+    m.status = r.status.value
+    m.reason_code = r.reason_code
+    m.reason_params = r.reason_params
+    m.output_text = r.output_text
+    m.missed_count = r.missed_count
+    m.created_at = r.created_at
+    m.started_at = r.started_at
+    m.finished_at = r.finished_at
+
+
+class SqlAutomationRepository(AutomationRepository):
+    def __init__(self, session: AsyncSession) -> None:
+        self._s = session
+
+    async def add(self, automation: Automation) -> Automation:
+        m = AutomationModel(id=automation.id)
+        _write(m, automation)
+        self._s.add(m)
+        await self._s.flush()
+        return automation
+
+    async def get(self, automation_id: UUID) -> Automation | None:
+        m = await self._s.get(AutomationModel, automation_id)
+        return _to_entity(m) if m else None
+
+    async def update(self, automation: Automation) -> Automation:
+        m = await self._s.get(AutomationModel, automation.id)
+        if m is None:
+            raise NotFound("automation_not_found")
+        _write(m, automation)
+        await self._s.flush()
+        return automation
+
+    async def list_visible(
+        self,
+        workspace_id: UUID,
+        user_id: UUID,
+        role: WorkspaceRole,
+        *,
+        archived: bool = False,
+    ) -> Sequence[Automation]:
+        """What this person may see (FR-060a), in one query.
+
+        An owner sees every automation of the workspace; anybody else sees their own and the
+        ones opened to the workspace. Archived ones are a separate list (FR-064).
+        """
+        status = AutomationModel.status == AutomationStatus.ARCHIVED.value
+        q = select(AutomationModel).where(
+            AutomationModel.workspace_id == workspace_id,
+            status if archived else ~status,
+        )
+        if role is not WorkspaceRole.OWNER:
+            q = q.where(
+                or_(
+                    AutomationModel.created_by_user_id == user_id,
+                    AutomationModel.visibility == Visibility.WORKSPACE.value,
+                )
+            )
+        rows = (await self._s.execute(q.order_by(AutomationModel.created_at.desc()))).scalars()
+        return [_to_entity(m) for m in rows]
+
+    async def next_due(self, now: datetime, *, limit: int = 100) -> Sequence[Automation]:
+        """Active, on a schedule, and their next run is not in the future (R4)."""
+        rows = (
+            await self._s.execute(
+                select(AutomationModel)
+                .where(
+                    AutomationModel.status == AutomationStatus.ACTIVE.value,
+                    AutomationModel.trigger_mode == TriggerMode.SCHEDULE.value,
+                    AutomationModel.next_run_at.is_not(None),
+                    AutomationModel.next_run_at <= now,
+                )
+                .order_by(AutomationModel.next_run_at)
+                .limit(limit)
+            )
+        ).scalars()
+        return [_to_entity(m) for m in rows]
+
+    async def created_by_in(self, workspace_id: UUID, user_id: UUID) -> Sequence[Automation]:
+        rows = (
+            await self._s.execute(
+                select(AutomationModel).where(
+                    AutomationModel.workspace_id == workspace_id,
+                    AutomationModel.created_by_user_id == user_id,
+                )
+            )
+        ).scalars()
+        return [_to_entity(m) for m in rows]
+
+
+class SqlAutomationRunRepository(AutomationRunRepository):
+    def __init__(self, session: AsyncSession) -> None:
+        self._s = session
+
+    async def add(self, run: AutomationRun) -> AutomationRun:
+        m = AutomationRunModel(id=run.id)
+        _run_write(m, run)
+        self._s.add(m)
+        await self._s.flush()
+        return run
+
+    async def get(self, run_id: UUID) -> AutomationRun | None:
+        m = await self._s.get(AutomationRunModel, run_id)
+        return _run_to_entity(m) if m else None
+
+    async def update(self, run: AutomationRun) -> AutomationRun:
+        m = await self._s.get(AutomationRunModel, run.id)
+        if m is None:
+            raise NotFound("automation_run_not_found")
+        _run_write(m, run)
+        await self._s.flush()
+        return run
+
+    async def open_runs(self, automation_id: UUID) -> Sequence[AutomationRun]:
+        """Queued and running, oldest first — what `advance` works from (R5)."""
+        rows = (
+            await self._s.execute(
+                select(AutomationRunModel)
+                .where(
+                    AutomationRunModel.automation_id == automation_id,
+                    AutomationRunModel.status.in_(_OPEN),
+                )
+                .order_by(AutomationRunModel.created_at)
+            )
+        ).scalars()
+        return [_run_to_entity(m) for m in rows]
+
+    async def list_by_automation(
+        self, automation_id: UUID, *, before: datetime | None = None, limit: int = 50
+    ) -> Sequence[AutomationRun]:
+        q = select(AutomationRunModel).where(AutomationRunModel.automation_id == automation_id)
+        if before is not None:
+            q = q.where(AutomationRunModel.created_at < before)
+        rows = (
+            await self._s.execute(q.order_by(AutomationRunModel.created_at.desc()).limit(limit))
+        ).scalars()
+        return [_run_to_entity(m) for m in rows]
+
+    async def latest_of(self, automation_ids: Sequence[UUID]) -> Mapping[UUID, AutomationRun]:
+        """The newest run of each automation, for the list screen — one query, whatever the
+        number of automations (FR-001)."""
+        if not automation_ids:
+            return {}
+        newest = (
+            select(
+                AutomationRunModel.automation_id.label("aid"),
+                func.max(AutomationRunModel.created_at).label("at"),
+            )
+            .where(AutomationRunModel.automation_id.in_(list(automation_ids)))
+            .group_by(AutomationRunModel.automation_id)
+            .subquery()
+        )
+        rows = (
+            await self._s.execute(
+                select(AutomationRunModel).join(
+                    newest,
+                    and_(
+                        AutomationRunModel.automation_id == newest.c.aid,
+                        AutomationRunModel.created_at == newest.c.at,
+                    ),
+                )
+            )
+        ).scalars()
+        return {m.automation_id: _run_to_entity(m) for m in rows}
+
+
+async def purge_automation_results(session: AsyncSession, workspace_id: UUID) -> None:
+    """What points at agent runs, removed before the runs themselves go (workspace delete)."""
+    run_ids = select(AutomationRunModel.id).where(AutomationRunModel.workspace_id == workspace_id)
+    await session.execute(
+        delete(AutomationBlockResultModel).where(
+            AutomationBlockResultModel.automation_run_id.in_(run_ids)
+        )
+    )
+
+
+async def purge_automation_runs(session: AsyncSession, workspace_id: UUID) -> None:
+    """Runs, files and deliveries of a workspace's automations; agent runs are gone by now."""
+    run_ids = select(AutomationRunModel.id).where(AutomationRunModel.workspace_id == workspace_id)
+    await session.execute(
+        delete(AutomationRunFileModel).where(AutomationRunFileModel.automation_run_id.in_(run_ids))
+    )
+    await session.execute(
+        delete(AutomationRunModel).where(AutomationRunModel.workspace_id == workspace_id)
+    )
+    automation_ids = select(AutomationModel.id).where(AutomationModel.workspace_id == workspace_id)
+    await session.execute(
+        delete(AutomationDeliveryModel).where(
+            AutomationDeliveryModel.automation_id.in_(automation_ids)
+        )
+    )
+
+
+async def purge_automations(session: AsyncSession, workspace_id: UUID) -> None:
+    """The automations themselves — after their virtual agents, which point at them."""
+    await session.execute(
+        delete(AutomationModel).where(AutomationModel.workspace_id == workspace_id)
+    )
+
+
+__all__: list[Any] = [
+    "SqlAutomationRepository",
+    "SqlAutomationRunRepository",
+    "purge_automation_results",
+    "purge_automation_runs",
+    "purge_automations",
+]

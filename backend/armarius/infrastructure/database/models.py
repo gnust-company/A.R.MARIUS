@@ -192,6 +192,24 @@ class MariusModel(Base):
         # in the use case: a check the application does is a check that holds for whoever
         # remembered to run it.
         UniqueConstraint("workspace_id", "name", name="uq_mariuses_workspace_name"),
+        # Spec 006 (R1): a Basic automation has exactly one virtual agent, a Workflow one per
+        # Agent block. Two partial indexes because NULL never equals NULL: the Basic agent's
+        # block key is empty, and a plain unique pair would let a second one in.
+        Index(
+            "uq_mariuses_automation_basic",
+            "automation_id",
+            unique=True,
+            sqlite_where=text("automation_id IS NOT NULL AND automation_block_key IS NULL"),
+            postgresql_where=text("automation_id IS NOT NULL AND automation_block_key IS NULL"),
+        ),
+        Index(
+            "uq_mariuses_automation_block",
+            "automation_id",
+            "automation_block_key",
+            unique=True,
+            sqlite_where=text("automation_block_key IS NOT NULL"),
+            postgresql_where=text("automation_block_key IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -220,6 +238,13 @@ class MariusModel(Base):
     access: Mapped[str] = mapped_column(String(16), default="private", server_default="workspace")
     # Its owner left (FR-016); nobody runs it until an owner takes it over.
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Spec 006 (R1): set means this is the virtual agent of an automation. Such an agent is
+    # never listed anywhere an agent is listed and takes work from its automation only.
+    automation_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("automations.id"), nullable=True, index=True
+    )
+    # The Workflow block this agent is the brain of; empty for a Basic automation.
+    automation_block_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # Liveness bookkeeping (LLD §10) — driven by LivenessEngine via liveness_fsm.
     liveness: Mapped[str] = mapped_column(String(20), default="offline")
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -497,6 +522,10 @@ class RunModel(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_output_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    # Spec 006 (R2): the automation run this agent run is part of, when there is one.
+    automation_run_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("automation_runs.id"), nullable=True, index=True
+    )
 
 
 class RunEventModel(Base):
@@ -698,6 +727,9 @@ class InboxItemModel(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Who closed it, from the session (spec 005 R4). Empty when the system closed it.
     answered_by_user_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    # Spec 006 (R12): a letter about an automation opens that automation, at that run.
+    automation_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True, index=True)
+    automation_run_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
 
 
 class InboxRecipientModel(Base):
@@ -841,6 +873,214 @@ class TaskPushReasonModel(Base):
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+
+# ── Spec 006: automations ────────────────────────────────────────────────────────────────
+
+
+class AutomationModel(Base):
+    """A small job of a workspace that runs on a schedule or a webhook, outside any project.
+
+    Secrets are never stored in the clear (R7): the webhook token and the API key are derived
+    from `automation_secret` and a nonce kept here, and only their sha256 is kept for lookup.
+    """
+
+    __tablename__ = "automations"
+    __table_args__ = (
+        CheckConstraint("kind IN ('basic', 'workflow')", name="ck_automations_kind"),
+        CheckConstraint(
+            "status IN ('active', 'paused', 'archived')", name="ck_automations_status"
+        ),
+        CheckConstraint(
+            "visibility IN ('private', 'workspace')", name="ck_automations_visibility"
+        ),
+        CheckConstraint(
+            "trigger_mode IN ('schedule', 'webhook')", name="ck_automations_trigger_mode"
+        ),
+        CheckConstraint(
+            "trigger_mode <> 'schedule' OR cron IS NOT NULL", name="ck_automations_cron"
+        ),
+        CheckConstraint(
+            "kind <> 'basic' OR (draft_graph IS NULL AND live_graph IS NULL "
+            "AND api_enabled = false)",
+            name="ck_automations_basic_shape",
+        ),
+        CheckConstraint(
+            "kind <> 'workflow' OR prompt IS NULL", name="ck_automations_workflow_shape"
+        ),
+        Index("ix_automations_due", "status", "trigger_mode", "next_run_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    workspace_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("workspaces.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(120))
+    created_by_user_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    status_reason_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    visibility: Mapped[str] = mapped_column(String(16), default="private")
+    trigger_mode: Mapped[str] = mapped_column(String(16))
+    cron: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Ho_Chi_Minh")
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    draft_graph: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    live_graph: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    graph_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    webhook_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    webhook_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    signing_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    event_filters: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    config_warnings: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    api_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    api_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    api_key_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AutomationRunModel(Base):
+    """One time an automation ran, or was skipped, or was cancelled (FR-070)."""
+
+    __tablename__ = "automation_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('schedule', 'webhook', 'manual', 'replay', 'api')",
+            name="ck_automation_runs_source",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'failed', 'skipped', 'cancelled')",
+            name="ck_automation_runs_status",
+        ),
+        Index("ix_automation_runs_automation_created", "automation_id", "created_at"),
+        # What `advance` reads on every turn (R5): the runs of an automation still open.
+        Index(
+            "ix_automation_runs_open",
+            "automation_id",
+            sqlite_where=text("status IN ('queued','running')"),
+            postgresql_where=text("status IN ('queued','running')"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    automation_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("automations.id"))
+    workspace_id: Mapped[UUID] = mapped_column(Uuid, index=True)
+    source: Mapped[str] = mapped_column(String(16))
+    started_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id"), nullable=True
+    )
+    delivery_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("automation_deliveries.id"), nullable=True
+    )
+    trigger_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    input_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    input_payload: Mapped[object | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    graph_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    reason_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    reason_params: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    output_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    missed_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AutomationBlockResultModel(Base):
+    """What one Workflow block did in one run, once per loop iteration (FR-071)."""
+
+    __tablename__ = "automation_block_results"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('running', 'completed', 'failed', 'not_reached')",
+            name="ck_automation_block_results_status",
+        ),
+    )
+
+    automation_run_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("automation_runs.id"), primary_key=True
+    )
+    block_key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    iteration: Mapped[int] = mapped_column(Integer, primary_key=True, default=0)
+    status: Mapped[str] = mapped_column(String(16))
+    input: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    output: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    run_id: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("runs.id"), nullable=True)
+    reason_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    reason_params: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AutomationDeliveryModel(Base):
+    """One request an outside system sent to an automation's webhook (FR-056)."""
+
+    __tablename__ = "automation_deliveries"
+    __table_args__ = (
+        CheckConstraint(
+            "signature IN ('none', 'valid', 'invalid')", name="ck_automation_deliveries_sig"
+        ),
+        CheckConstraint(
+            "response_status IN ('accepted', 'skipped', 'ignored', 'duplicate', "
+            "'rejected', 'invalid')",
+            name="ck_automation_deliveries_response",
+        ),
+        Index("ix_automation_deliveries_received", "automation_id", "received_at"),
+        # Partial so that a replay, which always leaves the key empty, never trips it (R10).
+        Index(
+            "uq_automation_deliveries_idempotency",
+            "automation_id",
+            "idempotency_key",
+            unique=True,
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    automation_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("automations.id"))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    event: Mapped[str] = mapped_column(String(200), default="webhook.received")
+    action: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    signature: Mapped[str] = mapped_column(String(16), default="none")
+    idempotency_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    response_status: Mapped[str] = mapped_column(String(16))
+    http_status: Mapped[int] = mapped_column(Integer)
+    reason_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    reason_params: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    automation_run_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    duplicate_of: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    replay_of: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    payload: Mapped[object | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    headers: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class AutomationRunFileModel(Base):
+    """A file the agent of a Basic automation handed in during a run (FR-015, R6)."""
+
+    __tablename__ = "automation_run_files"
+    __table_args__ = (
+        UniqueConstraint(
+            "automation_run_id",
+            "name",
+            "content_hash",
+            name="uq_automation_run_files_run_name_hash",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    automation_run_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("automation_runs.id"), index=True
+    )
+    workspace_id: Mapped[UUID] = mapped_column(Uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    byte_size: Mapped[int] = mapped_column(Integer)
+    media_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
+    storage_key: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 # Feature 002: the daemon runtime's tables share this metadata, so `create_all` and
 # Alembic autogenerate both see them. Bottom import — `daemon.models` needs `Base` above.

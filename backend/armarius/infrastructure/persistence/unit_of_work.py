@@ -10,6 +10,10 @@ from armarius.application.ports.unit_of_work import UnitOfWork
 from armarius.infrastructure.daemon.placement import SqlPlacementRepository
 from armarius.infrastructure.daemon.queue_view import SqlQueueView
 from armarius.infrastructure.database.engine import get_sessionmaker
+from armarius.infrastructure.persistence.automation_repositories import (
+    SqlAutomationRepository,
+    SqlAutomationRunRepository,
+)
 from armarius.infrastructure.persistence.membership_repositories import (
     SqlInvitationRepository,
     SqlMariusGrantRepository,
@@ -86,6 +90,8 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.marius_grants = SqlMariusGrantRepository(s)
         self.invitations = SqlInvitationRepository(s)
         self.skills = SqlSkillRepository(s)
+        self.automations = SqlAutomationRepository(s)
+        self.automation_runs = SqlAutomationRunRepository(s)
         return self
 
     async def __aexit__(

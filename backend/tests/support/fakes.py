@@ -511,14 +511,34 @@ class _FakeMariusRepo:
         return marius
 
     async def get(self, marius_id: UUID) -> Marius | None:
+        found = self._s.mariuses.get(marius_id)
+        return None if found is None or found.automation_id is not None else found
+
+    async def get_any(self, marius_id: UUID) -> Marius | None:
         return self._s.mariuses.get(marius_id)
 
     async def list_by_workspace(self, workspace_id: UUID) -> list[Marius]:
-        return [m for m in self._s.mariuses.values() if m.workspace_id == workspace_id]
+        return [
+            m
+            for m in self._s.mariuses.values()
+            if m.workspace_id == workspace_id and m.automation_id is None
+        ]
 
     async def list_by_ids(self, marius_ids: list[UUID]) -> list[Marius]:
         wanted = set(marius_ids)
-        return [m for m in self._s.mariuses.values() if m.id in wanted]
+        return [
+            m for m in self._s.mariuses.values() if m.id in wanted and m.automation_id is None
+        ]
+
+    async def for_automation(self, automation_id: UUID) -> list[Marius]:
+        return [m for m in self._s.mariuses.values() if m.automation_id == automation_id]
+
+    async def virtual_in_workspace(self, workspace_id: UUID) -> list[Marius]:
+        return [
+            m
+            for m in self._s.mariuses.values()
+            if m.workspace_id == workspace_id and m.automation_id is not None
+        ]
 
     async def update(self, marius: Marius) -> Marius:
         self._s.mariuses[marius.id] = marius
@@ -786,6 +806,14 @@ class _FakePlacementRepo:
 
     async def attach(self, marius_id: UUID, workspace_id: UUID, placement_id: UUID) -> None:
         if marius_id in self._s.attachments:
+            raise Conflict("agent_already_placed")
+        self._s.attachments[marius_id] = placement_id
+
+    async def reattach_virtual(
+        self, marius_id: UUID, workspace_id: UUID, placement_id: UUID
+    ) -> None:
+        agent = self._s.mariuses.get(marius_id)
+        if agent is None or agent.automation_id is None:
             raise Conflict("agent_already_placed")
         self._s.attachments[marius_id] = placement_id
 

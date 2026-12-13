@@ -1,0 +1,16 @@
+{
+  "action": "closed",
+  "number": 42,
+  "pull_request": {
+    "number": 42,
+    "title": "Add hourly yield chart",
+    "state": "closed",
+    "merged": false,
+    "html_url": "https://github.com/example-org/example-repo/pull/42",
+    "user": {"login": "example-dev"},
+    "head": {"ref": "feature/yield-chart", "sha": "1111111111111111111111111111111111111111"},
+    "base": {"ref": "main", "sha": "2222222222222222222222222222222222222222"}
+  },
+  "repository": {"full_name": "example-org/example-repo", "private": true},
+  "sender": {"login": "example-dev"}
+}

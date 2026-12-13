@@ -12,6 +12,7 @@ from armarius.domain.entities.agent_chat import AgentConversation
 from armarius.domain.entities.approval import Approval
 from armarius.domain.entities.artifact import Artifact
 from armarius.domain.entities.auto_approval import AutoApproval
+from armarius.domain.entities.automation import Automation, AutomationRun
 from armarius.domain.entities.checklist_item import ChecklistItem, ChecklistTally
 from armarius.domain.entities.comment import Comment
 from armarius.domain.entities.inbox_item import InboxItem, InboxItemStatus
@@ -234,6 +235,22 @@ class MariusRepository(ABC):
     async def list_by_workspace(self, workspace_id: UUID) -> Sequence[Marius]: ...
     @abstractmethod
     async def list_by_ids(self, marius_ids: list[UUID]) -> Sequence[Marius]: ...
+
+    # `get` and both lists above leave out virtual agents (spec 006, R1): a virtual agent
+    # belongs to its automation and to nothing a person can name. These three are the only
+    # ways to read one — the automation that owns it, and the run pipeline carrying its work.
+    @abstractmethod
+    async def get_any(self, marius_id: UUID) -> Marius | None:
+        """An agent by id, virtual or not. For the run pipeline only, never for a door."""
+
+    @abstractmethod
+    async def for_automation(self, automation_id: UUID) -> Sequence[Marius]:
+        """The virtual agents of one automation (one for Basic, one per Agent block)."""
+
+    @abstractmethod
+    async def virtual_in_workspace(self, workspace_id: UUID) -> Sequence[Marius]:
+        """Every virtual agent of a workspace — for a sweep that must reach them too, such
+        as forgetting a deleted skill (spec 006, T055)."""
     @abstractmethod
     async def update(self, marius: Marius) -> Marius: ...
     @abstractmethod
@@ -795,6 +812,17 @@ class PlacementRepository(ABC):
         """Put an agent at a placement, once. Refuses an agent that already has one."""
 
     @abstractmethod
+    async def reattach_virtual(
+        self, marius_id: UUID, workspace_id: UUID, placement_id: UUID
+    ) -> None:
+        """Move the virtual agent of an automation to another placement (spec 006, FR-011).
+
+        The one exception to *fixed for life*, and only for a virtual agent: nobody seated it,
+        nobody mentions it, and no team relies on where it works — where it runs is a setting of
+        its automation that the person managing it may change. Refused for any other agent.
+        """
+
+    @abstractmethod
     async def open_for_new_workspace(
         self, owner_user_id: UUID, workspace_id: UUID
     ) -> Sequence[UUID]:
@@ -913,3 +941,61 @@ class InvitationRepository(ABC):
 
     @abstractmethod
     async def update(self, invitation: Invitation) -> Invitation: ...
+
+
+class AutomationRepository(ABC):
+    """Automations of a workspace (spec 006)."""
+
+    @abstractmethod
+    async def add(self, automation: Automation) -> Automation: ...
+
+    @abstractmethod
+    async def get(self, automation_id: UUID) -> Automation | None: ...
+
+    @abstractmethod
+    async def update(self, automation: Automation) -> Automation: ...
+
+    @abstractmethod
+    async def list_visible(
+        self,
+        workspace_id: UUID,
+        user_id: UUID,
+        role: WorkspaceRole,
+        *,
+        archived: bool = False,
+    ) -> Sequence[Automation]:
+        """What `user_id` may see in the workspace (FR-060a), filtered in the query."""
+
+    @abstractmethod
+    async def next_due(self, now: datetime, *, limit: int = 100) -> Sequence[Automation]:
+        """Active scheduled automations whose next run is due (R4)."""
+
+    @abstractmethod
+    async def created_by_in(self, workspace_id: UUID, user_id: UUID) -> Sequence[Automation]:
+        """Everything one person made in one workspace — for when they leave (FR-062)."""
+
+
+class AutomationRunRepository(ABC):
+    """Runs of automations (spec 006, R5)."""
+
+    @abstractmethod
+    async def add(self, run: AutomationRun) -> AutomationRun: ...
+
+    @abstractmethod
+    async def get(self, run_id: UUID) -> AutomationRun | None: ...
+
+    @abstractmethod
+    async def update(self, run: AutomationRun) -> AutomationRun: ...
+
+    @abstractmethod
+    async def open_runs(self, automation_id: UUID) -> Sequence[AutomationRun]:
+        """Queued and running runs, oldest first."""
+
+    @abstractmethod
+    async def list_by_automation(
+        self, automation_id: UUID, *, before: datetime | None = None, limit: int = 50
+    ) -> Sequence[AutomationRun]: ...
+
+    @abstractmethod
+    async def latest_of(self, automation_ids: Sequence[UUID]) -> Mapping[UUID, AutomationRun]:
+        """The newest run of each automation, in one query."""

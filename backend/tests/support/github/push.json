@@ -1,0 +1,11 @@
+{
+  "ref": "refs/heads/main",
+  "before": "2222222222222222222222222222222222222222",
+  "after": "3333333333333333333333333333333333333333",
+  "commits": [
+    {"id": "3333333333333333333333333333333333333333", "message": "Fix inverter polling interval"}
+  ],
+  "repository": {"full_name": "example-org/example-repo", "private": true},
+  "pusher": {"name": "example-dev"},
+  "sender": {"login": "example-dev"}
+}
