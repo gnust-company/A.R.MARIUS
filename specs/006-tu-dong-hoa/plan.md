@@ -61,7 +61,7 @@ i18next, shadcn/ui (frontend). **Thêm ba thư viện**:
 - Test thuần cho bộ kiểm đồ thị và bộ thông dịch khối (không cần daemon).
 - `go test ./...` cho nhóm tool mới của daemon.
 - Vitest cho hàm thuần phía giao diện (dựng cron từ chọn nhanh, luật nối dây theo kiểu).
-- Playwright trên stack thật theo [quickstart.md](quickstart.md) Q1–Q29, daemon thật với `claude`.
+- Playwright trên stack thật theo [quickstart.md](quickstart.md) Q1–Q30, daemon thật với `claude`.
 
 **Target Platform**: web app chạy bằng docker compose như hôm nay (UI `:3000`, API `:8080`); app desktop của đặc tả 004 nạp
 cùng giao diện.
@@ -125,7 +125,7 @@ specs/006-tu-dong-hoa/
 ├── plan.md              # file này
 ├── research.md          # R1–R17
 ├── data-model.md
-├── quickstart.md        # Q1–Q29
+├── quickstart.md        # Q1–Q30
 ├── contracts/
 │   ├── server-api.md
 │   ├── workflow-blocks.md
@@ -214,12 +214,13 @@ thực khác nhau.
    - chạy thử, vòng lịch, hàng đợi, huỷ;
    - `own_run`, luồng `automation:{id}`, tab Lượt chạy với log trực tiếp;
    - thư Hộp thư;
-   - nộp tệp (backend + daemon).
+   - nộp tệp (backend + daemon);
+   - trang Máy: automation đặt trên máy này (FR-011).
 3. **US2 Webhook**: bí mật dẫn xuất, cửa webhook, chữ ký, bộ lọc, chống trùng, lượt nhận, phát lại, tab Lượt nhận.
 4. **US3 Workflow**: bộ kiểm đồ thị, các khối, bộ thông dịch, đồng bộ agent ảo khi bật, canvas, xem lượt chạy trên canvas.
 5. **US4 API chạy**.
-6. **US5**: tạm dừng, lưu trữ, tự tạm dừng, gỡ người tạo và nhận lại, máy rời đi, trang Máy.
-7. **Hiến pháp 2.2.0** (chờ người chủ duyệt), tài liệu người dùng, quickstart Q1–Q29 trên stack thật.
+6. **US5**: tạm dừng (huỷ hàng đợi), lưu trữ, tự tạm dừng, gỡ người tạo và nhận lại, máy rời đi, skill bị xoá.
+7. **Hiến pháp 2.2.0** (chờ người chủ duyệt), tài liệu người dùng, quickstart Q1–Q30 trên stack thật.
 
 Chia PR theo quy ước (khoảng 5 task có nghĩa mỗi PR, nhóm có nghĩa được vượt):
 - nền;

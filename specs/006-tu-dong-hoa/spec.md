@@ -182,6 +182,8 @@ quả có đúng 3 phần, chi tiết lượt chạy cho thấy khối agent ch�
 4. **Given** workflow có hai khối Agent dùng hai runtime khác nhau, **When** lượt chạy bắt đầu mà một runtime offline,
    **Then** lượt chạy là *bỏ qua* với lý do chỉ ra khối nào thiếu runtime; không khối nào chạy.
 5. **Given** lượt chạy đang chạy, **When** Chi mở chi tiết, **Then** trạng thái từng khối cập nhật trực tiếp trên canvas.
+6. **Given** Chi vừa tạo Workflow, **When** Chi mở danh sách, **Then** nó ở *tạm dừng* với lý do *chưa bật lần nào*; lịch,
+   webhook và *Chạy thử* chưa chạy gì cho tới khi Chi bấm *Bật* và đồ thị qua kiểm.
 
 ---
 
@@ -223,6 +225,8 @@ lượt sau chạy.
    **Then** automation tự tạm dừng và người tạo nhận một thư trong Hộp thư.
 3. **Given** An xoá automation, **When** An mở mục lưu trữ, **Then** thấy nó cùng toàn bộ lịch sử; URL webhook và khoá API
    của nó thôi dùng được ngay.
+4. **Given** automation có một lượt đang chạy và hai lượt đang xếp hàng, **When** An bấm tạm dừng, **Then** hai lượt xếp hàng
+   bị huỷ với lý do *automation tạm dừng*, lượt đang chạy chạy tới hết, và không có thư nào cho hai lượt bị huỷ.
 
 ---
 
@@ -235,8 +239,8 @@ lượt sau chạy.
 - **Máy rời workspace hay bị gỡ**: automation dùng runtime ấy không chạy được nữa; mọi lượt sau ghi *bỏ qua, runtime không
   còn*, và trang automation báo cần chọn runtime khác.
 - **Người tạo bị gỡ khỏi workspace**: automation của họ tạm dừng; owner nhận lại được (FR-062).
-- **Skill bị xoá khỏi workspace**: automation bỏ skill ấy khỏi cấu hình và hiện cảnh báo; lượt chạy vẫn chạy với các skill
-  còn lại.
+- **Skill bị xoá khỏi workspace**: automation bỏ skill ấy khỏi cấu hình (cả khối Agent của Workflow, ở bản nháp lẫn bản đang
+  bật) và hiện cảnh báo nêu tên skill cho tới khi người quản lưu lại cấu hình; lượt chạy vẫn chạy với các skill còn lại.
 - **Payload webhook không phải JSON, rỗng, hay quá 256 KiB**: từ chối, không có lượt chạy, lượt nhận vẫn ghi (trừ khi token
   sai).
 - **Gửi webhook dồn dập**: quá trần tốc độ thì trả *quá nhiều yêu cầu* kèm thời gian nên thử lại.
@@ -259,8 +263,13 @@ lượt sau chạy.
   sang chế độ khác thì trigger cũ thôi hiệu lực ngay (URL webhook cũ thành *không tìm thấy*).
 - **FR-004**: Mọi automation PHẢI có nút **Chạy thử** trên giao diện, chạy ngay một lượt bất kể chế độ kích hoạt, kèm một ô
   chữ đầu vào không bắt buộc.
-- **FR-005**: Automation PHẢI có trạng thái *đang bật*, *tạm dừng*, *lưu trữ*. Mặc định *đang bật* sau khi lưu (y Multica).
-  Bản nháp Workflow chưa hợp lệ (FR-036) thì chưa bật được.
+- **FR-005**: Automation PHẢI có trạng thái *đang bật*, *tạm dừng*, *lưu trữ*. Automation Basic mặc định *đang bật* sau khi lưu
+  (y Multica). Workflow mới tạo ở *tạm dừng* với lý do *chưa bật lần nào*, và chỉ thành *đang bật* qua nút **Bật** khi đồ thị
+  hợp lệ (FR-036). Mọi lượt chạy của Workflow (lịch, webhook, chạy thử, API chạy) chạy theo bản đang bật; sửa bản nháp không
+  đổi gì cho tới lần bật sau.
+- **FR-005a**: Tạm dừng, tay hay tự động (FR-065), PHẢI huỷ mọi lượt chạy đang xếp hàng với lý do *automation tạm dừng* và
+  không khởi chạy lượt nào nữa cho tới khi bật lại; lượt đang chạy thì chạy tới hết. Lượt bị huỷ kiểu này không sinh thư
+  (FR-076).
 
 **Dạng Basic: agent ảo**
 
@@ -335,11 +344,11 @@ lượt sau chạy.
   |---|---|
   | Nhận và tạo lượt chạy (hay xếp hàng) | 200 *accepted*, kèm mã lượt nhận và mã lượt chạy |
   | Nhận nhưng bỏ qua lượt chạy (runtime offline, hàng đợi đầy theo FR-052) | 200 *skipped*, kèm mã lý do |
-  | Automation tạm dừng, lưu trữ, hay event bị lọc | 200 *ignored*, kèm mã lý do |
+  | Automation tạm dừng hay event bị lọc | 200 *ignored*, kèm mã lý do |
   | Khoá chống trùng đã gặp | 200 *duplicate*, kèm mã lượt nhận cũ |
   | Thân rỗng, không phải JSON, không phải object hay mảng | 400 |
   | Có signing secret mà thiếu hay sai chữ ký | 401 *rejected* |
-  | Token sai, đã đổi, hay automation không ở chế độ webhook | 404 |
+  | Token sai, đã đổi, automation không ở chế độ webhook, hay đã lưu trữ (FR-064) | 404 |
   | Thân quá 256 KiB | 413 |
   | Quá trần tốc độ | 429, kèm thời gian nên thử lại |
 
@@ -398,9 +407,10 @@ lượt sau chạy.
   lượt nhận, log và kết quả; mọi thao tác ở FR-060 vẫn chỉ người quản làm được, server từ chối cả khi giao diện bị bỏ qua.
   Đổi về *chỉ mình tôi* có hiệu lực ngay, kể cả với luồng sự kiện đang mở của người xem.
 - **FR-061**: Mọi truy cập chéo workspace (trang, lượt chạy, URL webhook, khoá API) PHẢI nhận *không tìm thấy* (Hiến pháp I).
-- **FR-062**: Khi người tạo bị gỡ khỏi workspace hay tự rời (FR-016 của đặc tả 005): automation của họ PHẢI tạm dừng, lượt chạy
-  đang chạy bị huỷ có lý do, URL webhook và khoá API thôi dùng được; owner PHẢI **nhận lại** được (chuyển người tạo sang mình,
-  giữ cấu hình và lịch sử) rồi chọn lại runtime nếu cần.
+- **FR-062**: Khi người tạo bị gỡ khỏi workspace hay tự rời (FR-016 của đặc tả 005): automation của họ PHẢI tạm dừng
+  (webhook trả *ignored*, API chạy từ chối như với mọi automation tạm dừng), và mọi lượt đang xếp hàng lẫn đang chạy bị huỷ với
+  lý do *người tạo đã rời*. Owner PHẢI **nhận lại** được (chuyển người tạo sang mình, giữ cấu hình và lịch sử) rồi chọn lại runtime
+  nếu cần. Nhận lại PHẢI đổi URL webhook và khoá API: giá trị cũ, mà người đã rời có thể còn giữ, nhận *không tìm thấy* ngay.
 - **FR-063**: Khi một máy rời workspace hay bị gỡ, automation dùng runtime của máy ấy PHẢI hiện cảnh báo cần chọn runtime khác;
   lượt chạy sau ghi *bỏ qua, runtime không còn*.
 - **FR-064**: Xoá automation PHẢI là đưa vào lưu trữ: không còn kích hoạt nào chạy, URL webhook và khoá API thôi dùng được

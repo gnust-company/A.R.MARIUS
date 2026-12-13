@@ -17,14 +17,14 @@
 | Phương thức + đường dẫn | Ai | Làm gì | Đặc tả |
 |---|---|---|---|
 | `GET /v1/workspaces/{ws}/automations` | thành viên | danh sách xem được: `id, name, kind, trigger_mode, status, visibility, created_by, can_manage, last_run{status, finished_at, excerpt}, next_run_at` | FR-001 |
-| `POST /v1/workspaces/{ws}/automations` | thành viên | tạo; thân theo dạng: Basic `{name, kind:"basic", place_id, skill_ids, options, prompt, trigger_mode, cron?, timezone}`; Workflow `{name, kind:"workflow", trigger_mode, cron?, timezone}` (đồ thị trống) | FR-002, FR-010–FR-012 |
-| `GET /v1/automations/{id}` | xem được | chi tiết: cấu hình (Basic: chỗ đặt, skill, prompt; Workflow: `draft_graph`, `live_graph`, `graph_version`, `draft_errors[]`), lịch, bộ lọc event, trạng thái, mức hiển thị, `can_manage` | FR-060a |
+| `POST /v1/workspaces/{ws}/automations` | thành viên | tạo; thân theo dạng: Basic `{name, kind:"basic", place_id, skill_ids, options, prompt, trigger_mode, cron?, timezone}`; Workflow `{name, kind:"workflow", trigger_mode, cron?, timezone}` (đồ thị trống, `paused` mã `not_enabled_yet`) | FR-002, FR-005, FR-010–FR-012 |
+| `GET /v1/automations/{id}` | xem được | chi tiết: cấu hình (Basic: chỗ đặt, skill, prompt; Workflow: `draft_graph`, `live_graph`, `graph_version`, `draft_errors[]`), lịch, bộ lọc event, trạng thái, mức hiển thị, `config_warnings[]`, `can_manage` | FR-060a |
 | `PATCH /v1/automations/{id}` | quản | sửa tên, prompt, chỗ đặt, skill, model, lịch, múi giờ, chế độ kích hoạt, bộ lọc, mức hiển thị (**chỉ người tạo** đổi được `visibility`) | FR-003, FR-060a |
 | `PUT /v1/automations/{id}/graph` | quản | lưu `draft_graph`; luôn 200, trả `errors[]` theo [workflow-blocks.md](workflow-blocks.md) | FR-036 |
 | `POST /v1/automations/{id}/enable` | quản | Workflow: kiểm `draft_graph`, thay `live_graph`, đồng bộ agent ảo; mọi loại: `paused → active`. Lỗi kiểm → 422 `workflow_invalid` kèm `errors[]` | FR-005, FR-036 |
-| `POST /v1/automations/{id}/pause` | quản | `active → paused` | US5 |
+| `POST /v1/automations/{id}/pause` | quản | `active → paused`; huỷ các lượt `queued` với mã `automation_paused`, lượt `running` chạy tới hết | US5, FR-005a |
 | `POST /v1/automations/{id}/archive` | quản | lưu trữ (R14) | FR-064 |
-| `POST /v1/automations/{id}/take-over` | owner | nhận lại automation của người đã rời (R14) | FR-062 |
+| `POST /v1/automations/{id}/take-over` | owner | nhận lại automation của người đã rời: đổi nonce webhook và khoá API, giữ `paused` (R14) | FR-062 |
 | `POST /v1/workspaces/{ws}/automations/schedule-preview` | thành viên | `{cron, timezone}` → `{next: [5 thời điểm ISO]}` hay 422 `cron_invalid` / `timezone_unknown` | FR-040 |
 | `POST /v1/automations/{id}/runs` | quản | chạy thử `{input_text?}` → `automation_run` (có thể `queued`); 409 `automation_paused` khi tạm dừng | FR-004 |
 | `GET /v1/automations/{id}/runs?before=&limit=` | xem được | lịch sử, mới trước | FR-070 |
@@ -111,6 +111,8 @@ Lỗi cửa: `automation_manage_required`, `automation_paused`, `workflow_invali
 
 Lý do lượt chạy (`reason_code`): `runtime_offline`, `runtime_gone`, `previous_still_running`, `queue_full`, `schedule_missed`,
 `automation_run_timeout`, `no_output_reached`, `block_failed`, `agent_run_failed`, `regex_timeout`, `input_too_large`,
-`loop_truncated` (cảnh báo, không hỏng), `cancelled_by_user`, `creator_left`, `archived`.
+`loop_truncated` (cảnh báo, không hỏng), `cancelled_by_user`, `automation_paused`, `creator_left`, `archived`.
 
-Lý do tạm dừng: `creator_left`, `failing_too_often`.
+Lý do tạm dừng: `not_enabled_yet`, `creator_left`, `failing_too_often`.
+
+Cảnh báo cấu hình (`config_warnings`): `skill_removed` kèm `name` và `block` (khối Agent, Workflow).

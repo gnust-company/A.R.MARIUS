@@ -1,7 +1,7 @@
 # Tasks: Automation — Basic và Workflow, kích hoạt theo lịch hay webhook
 
 **Đặc tả**: [spec.md](./spec.md) · **Thiết kế**: [plan.md](./plan.md), [research.md](./research.md) R1–R17,
-[data-model.md](./data-model.md), [contracts/](./contracts/), [quickstart.md](./quickstart.md) Q1–Q29.
+[data-model.md](./data-model.md), [contracts/](./contracts/), [quickstart.md](./quickstart.md) Q1–Q30.
 Hiến pháp **2.1.0** (đề xuất 2.2.0 ở T053). **Nhánh docs**: `spec006-tu-dong-hoa`.
 
 Bài kiểm nằm **trong** từng task, như các đặc tả trước: mỗi task có dòng *Đo* nói cái gì phải đỏ trước và xanh sau.
@@ -23,7 +23,8 @@ xong). `[USn]` = thuộc user story n của đặc tả.
 
 **Mục đích**: thư viện, dụng cụ kiểm, và một lần soát chéo trước khi viết code.
 
-- [ ] T001 Chạy `/speckit-analyze` trên `specs/006-tu-dong-hoa/` (spec, plan, tasks) trước khi viết dòng code nào; sửa chỗ lệch ngay trong các file ấy. *Đo*: báo cáo không còn mục CRITICAL hay HIGH.
+- [x] T001 Chạy `/speckit-analyze` trên `specs/006-tu-dong-hoa/` (spec, plan, tasks) trước khi viết dòng code nào; sửa chỗ lệch ngay trong các file ấy. *Đo*: báo cáo không còn mục CRITICAL hay HIGH.
+  - *Kết quả 2026-12-13*: 0 CRITICAL, 3 HIGH, 4 MEDIUM, 6 LOW. Đã sửa cả 3 HIGH và 4 MEDIUM trong một PR docs riêng: webhook của automation lưu trữ trả 404 (FR-051); Workflow mới tạo ở *tạm dừng* (FR-005); tạm dừng huỷ hàng đợi (FR-005a); FR-062 nói đúng hành vi; trang Máy dời sang US1 (T054); skill bị xoá (T055); bài kiểm chỗ đặt của T009. 6 mục LOW để lại.
 - [ ] T002 Thêm thư viện: `croniter` và `regex` vào `backend/pyproject.toml` (cập nhật `backend/uv.lock`); `@xyflow/react` vào `frontend/package.json` (cập nhật lockfile, nhớ các bẫy lockfile/BuildKit của frontend docker). *Đo*: `pytest -q` vẫn xanh; `docker compose build frontend` xong; `import croniter, regex` chạy trong container backend.
 - [ ] T003 [P] Dụng cụ kiểm automation ở `backend/tests/support/automations.py`: hàm dựng automation Basic và Workflow cho một người; một adapter giả kết thúc `runs` với danh sách tin `assistant.message` cho trước (và với hỏng, với im lặng); đồng hồ đặt được cho vòng lịch. Payload mẫu `backend/tests/support/github/pull_request_opened.json`, `pull_request_closed.json`, `push.json`. *Đo*: một bài mẫu `backend/tests/test_automation_support.py` dựng một automation Basic và cho adapter giả trả hai tin.
 - [ ] T004 [P] Khung i18n: mục `nav.automation`, `nav.short.automation`, `automation.title`, `automation.empty.*`, `automation.kind.*`, `automation.trigger.*`, `automation.status.*` ở `frontend/src/i18n/vi.ts` và `frontend/src/i18n/en.ts` (tiếng Việt đủ dấu). Chưa thêm câu cho mã lỗi (xem đầu file). *Đo*: `npm run build` xanh.
@@ -47,7 +48,7 @@ trước, nhưng chưa có gì chạy.
 
 ### Tạo, xem, sửa
 
-- [ ] T009 Use case `backend/armarius/application/use_cases/automations.py`: tạo và sửa automation Basic (tên, `place_id`, `skill_ids`, `options`, `prompt`, chế độ kích hoạt, cron, múi giờ, mức hiển thị). Tạo agent ảo cùng binding trong một giao dịch; kiểm chỗ đặt bằng `placement.get(place_id, for_user_id=người sửa)` **chỉ khi chỗ đặt đổi** (R13); skill phải thuộc workspace; cron đọc bằng `croniter`, múi giờ bằng `zoneinfo`; tính `next_run_at`; chỉ người tạo đổi `visibility` (FR-060a). Hàm `schedule_preview(cron, tz) → 5 thời điểm`. *Đo*: `backend/tests/test_automation_basic_config.py`: C chọn chỗ đặt trên MB → `not_on_your_machine`; A chọn MB → được; B (người tạo) sửa prompt automation A đặt lên MB của B → được; cron sai → `cron_invalid`; múi giờ bịa → `timezone_unknown`; A (owner) đổi mức hiển thị automation của B → 403.
+- [ ] T009 Use case `backend/armarius/application/use_cases/automations.py`: tạo và sửa automation Basic (tên, `place_id`, `skill_ids`, `options`, `prompt`, chế độ kích hoạt, cron, múi giờ, mức hiển thị). Tạo agent ảo cùng binding trong một giao dịch; kiểm chỗ đặt bằng `placement.get(place_id, for_user_id=người sửa)` **chỉ khi chỗ đặt đổi** (R13); skill phải thuộc workspace; cron đọc bằng `croniter`, múi giờ bằng `zoneinfo`; tính `next_run_at`; chỉ người tạo đổi `visibility` (FR-060a). Hàm `schedule_preview(cron, tz) → 5 thời điểm`. *Đo*: `backend/tests/test_automation_basic_config.py`: C chọn chỗ đặt trên MB → `not_on_your_machine`; A chọn MB → được; A (owner) đặt automation của B lên MA rồi B (người tạo) chỉ sửa prompt → được, vì chỗ đặt không đổi nên không kiểm lại (R13); cron sai → `cron_invalid`; múi giờ bịa → `timezone_unknown`; A (owner) đổi mức hiển thị automation của B → 403.
 - [ ] T010 Cửa ở `backend/armarius/presentation/api/automations.py` và `backend/armarius/presentation/schemas.py` theo [contracts/server-api.md](./contracts/server-api.md): `GET/POST /v1/workspaces/{ws}/automations`, `GET/PATCH /v1/automations/{id}`, `POST /v1/workspaces/{ws}/automations/schedule-preview`; đăng ký router ở `backend/armarius/main.py`. Không xem được → 404, xem mà không quản → 403 `automation_manage_required`; không trường bí mật nào trong danh sách hay chi tiết. Câu i18n cho `automation_manage_required`, `cron_invalid`, `timezone_unknown`. *Đo*: `backend/tests/test_automation_api.py` (ma trận A/B/C ở hai mức hiển thị); bài quét mọi cửa của đặc tả 005 (`test_every_door_refuses_outsiders.py`) xanh với các cửa mới mà không phải sửa bài.
 
 ### Giao diện
@@ -83,9 +84,10 @@ chữ kết quả (quickstart Q1–Q7).
 - [ ] T021 [US1] Tệp kết quả phía server (R6, FR-015): `backend/armarius/application/use_cases/automation_files.py`; cửa `POST /agent/automation-run/files` ở `backend/armarius/presentation/api/agent.py` (token lượt chạy; chỉ `runs` của automation Basic; 25 MiB, 10 tệp, tên ≤200, trùng tên và nội dung ghi một lần) ghi vào kho lưu hiện vật dưới `automations/<workspace>/<automation_run>/`; cửa tải `GET /v1/automation-runs/{id}/files/{file_id}/content`; `GrantedRunOut.tool_groups` ở `backend/armarius/presentation/api/daemon.py` và `backend/armarius/infrastructure/daemon/claim.py` (`["automation"]` cho Basic, `[]` cho mọi lượt khác). Câu i18n cho `file_too_large`, `too_many_files`, `checksum_mismatch`, `automation_run_closed`. *Đo*: `backend/tests/test_automation_files.py`: tệp 26 MiB → 413; tệp thứ 11 → 409; token của một lượt chạy đầu việc → 404; người xem tải được, người ngoài 404.
 - [ ] T022 [P] [US1] Daemon: `daemon/internal/callback/automation.go` khai `GroupAutomation` với tool `automation publish` (`name`, `content` / `content_b64`, `content_sha256`), cùng hình dạng `task publish`; `daemon/internal/callback/registry.go` chọn nhóm theo `tool_groups` của lượt chạy; trường `ToolGroups` ở `daemon/internal/client/runs.go`. *Đo*: `go test ./...` trong `daemon/`; bài mới: lượt chạy có `tool_groups=["automation"]` thấy đúng một tool mới qua MCP và CLI, lượt không có thì không thấy.
 - [ ] T023 [US1] Giao diện tệp: danh sách tệp kèm nút tải ở `frontend/src/components/automation/RunView.tsx`; thư nêu số tệp. *Đo*: quickstart **Q5** trên stack thật với daemon thật chạy `claude`.
+- [ ] T054 [US1] Chủ máy thấy automation đặt trên máy mình (FR-011, R13; dời từ T045 sau `/speckit-analyze` vì Q7 thuộc US1): `GET /v1/machines/{machine_id}/automations` (chỉ chủ máy) ở `backend/armarius/presentation/api/daemon.py` qua `backend/armarius/infrastructure/daemon/placement.py`, chỉ trả tên automation và người tạo; mục *Automation đang chạy trên máy này* ở `frontend/src/pages/Machines.tsx`, tự đọc lại theo tin đẩy như T063 của đặc tả 005. *Đo*: `backend/tests/test_machine_automations.py`: chủ máy thấy automation owner đặt lên máy mình, người không phải chủ máy bị từ chối theo luật trang Máy hiện có; quickstart **Q7** trên stack thật.
 - [ ] T024 [US1] Đo trọn US1 trên stack thật: quickstart **Q1–Q7** và **Q27** (agent ảo không hiện ở thư mục agent, ô chọn, Đài quan sát, ghế dự án, chat). Ghi bằng chứng vào PR. *Đo*: mọi dòng đạt; dòng nào không đạt thì mở task sửa ngay trong phase này.
 
-**Chốt Phase 3**: MVP. Đây là PR thứ hai (T014–T019) và thứ ba (T020–T024).
+**Chốt Phase 3**: MVP. Đây là PR thứ hai (T014–T019) và thứ ba (T020–T023, T054, T024).
 
 ---
 
@@ -120,7 +122,7 @@ chạy 3 lần (Q15).
 
 - [ ] T032 [P] [US3] Bộ kiểm đồ thị `backend/armarius/domain/services/workflow_graph.py` (FR-030–FR-036, [workflow-blocks.md](./contracts/workflow-blocks.md) *Luật kiểm*): đọc JSON `schema: 1`; kiểu cửa và ba đường đổi ngầm; mọi mã lỗi của bảng (`input_missing` … `too_many_blocks`) kèm `block` / `edge`; thứ tự tô-pô; tìm thân Vòng lặp (`item → … → collect`) và chặn mọi vòng khác. Phần kiểm chỗ đặt và skill gọi qua tham số để hàm vẫn thuần. *Đo*: `backend/tests/test_workflow_graph.py`, mỗi mã lỗi ít nhất một đồ thị đỏ và một đồ thị xanh.
 - [ ] T033 [P] [US3] Hành vi khối không phải Agent ở `backend/armarius/domain/services/workflow_blocks.py`: `input`, `template` (`{{biến}}`, không biểu thức), `condition` (năm phép so, phân biệt hoa thường), `extract` (đường dẫn `a.b[0].c` tự viết, `regex` với thư viện `regex` `timeout=1` và chữ vào ≤1 MiB, `split`), `join`, `datetime` (bốn khuôn, theo múi giờ), `output`. *Đo*: `backend/tests/test_workflow_blocks.py` dạng bảng; một biểu thức thảm hoạ kiểu `(a+)+$` trên chuỗi dài hỏng với `regex_timeout` trong khoảng 1 giây.
-- [ ] T034 [US3] Lưu và bật Workflow ở `backend/armarius/application/use_cases/automations.py` và cửa: tạo Workflow (đồ thị trống); `PUT /v1/automations/{id}/graph` luôn lưu `draft_graph` và trả `errors[]`; `POST /v1/automations/{id}/enable` kiểm (cả chỗ đặt theo người bật và skill), thay `live_graph`, tăng `graph_version`, **đồng bộ agent ảo** theo khối Agent (thêm cho khối mới, `suspended_at` cho khối đã bỏ), lỗi → 422 `workflow_invalid`. Câu i18n cho `workflow_invalid` và mọi mã lỗi kiểm. *Đo*: `backend/tests/test_workflow_enable.py`: bỏ một khối Agent khỏi đồ thị thì agent ảo của nó bị tạm ngừng còn `runs` cũ vẫn đọc được.
+- [ ] T034 [US3] Lưu và bật Workflow ở `backend/armarius/application/use_cases/automations.py` và cửa: tạo Workflow (đồ thị trống, `paused` mã `not_enabled_yet`, FR-005); `PUT /v1/automations/{id}/graph` luôn lưu `draft_graph` và trả `errors[]`; `POST /v1/automations/{id}/enable` kiểm (cả chỗ đặt theo người bật và skill), thay `live_graph`, tăng `graph_version`, **đồng bộ agent ảo** theo khối Agent (thêm cho khối mới, `suspended_at` cho khối đã bỏ), lỗi → 422 `workflow_invalid`; bật thành công thì `paused → active`. Câu i18n cho `workflow_invalid`, `not_enabled_yet` và mọi mã lỗi kiểm. *Đo*: `backend/tests/test_workflow_enable.py`: Workflow vừa tạo thì lịch không kích hoạt, webhook trả *ignored*, chạy thử 409 `automation_paused`, cho tới khi bật được; bỏ một khối Agent khỏi đồ thị thì agent ảo của nó bị tạm ngừng còn `runs` cũ vẫn đọc được.
 - [ ] T035 [US3] Bộ thông dịch trong `backend/armarius/application/use_cases/automation_runner.py` (R9): lúc khởi chạy kiểm `placed_at` của **mọi** khối Agent → `skipped runtime_offline` kèm khối; đi tô-pô tuần tự; khối thường chạy ngay, khối Agent gửi một `runs` (prompt dựng từ khuôn và dây qua T014, `tool_groups = []`) rồi chờ `run_is_over`; mỗi bước ghi `automation_block_results`, phát `automation.block_changed`; Vòng lặp tối đa 50 phần tử (thừa → cảnh báo `loop_truncated`); nhánh không chọn → `not_reached`; khối hỏng → lượt hỏng `block_failed`; không tới Đầu ra → `no_output_reached`; nhiều Đầu ra → lấy cái chạy tới cuối; server khởi động lại thì đi tiếp từ hàng cuối. *Đo*: `backend/tests/test_workflow_runner.py` với adapter giả: kịch bản Q15, Q16, Q17; "khởi động lại" giữa vòng 2 của Vòng lặp không chạy lại vòng 1.
 
 ### Giao diện
@@ -152,13 +154,14 @@ automation chạy mồ côi.
 
 **Kiểm độc lập**: tạm dừng một automation webhook rồi gửi webhook: *ignored*, không lượt chạy; bật lại thì lượt sau chạy (Q21).
 
-- [ ] T042 [US5] Tạm dừng, bật lại, lưu trữ ở `backend/armarius/application/use_cases/automations.py` và cửa `POST …/pause|enable|archive`: lưu trữ huỷ lượt dở (không sinh thư), `suspended_at` cho agent ảo, vòng lịch bỏ qua, webhook và API chạy trả 404; danh sách có bộ lọc *đã lưu trữ*. Giao diện: nút ở `frontend/src/pages/AutomationDetail.tsx`, trang chỉ đọc nhãn *Đã lưu trữ*, mục lưu trữ ở `frontend/src/pages/Automations.tsx`. *Đo*: `backend/tests/test_automation_lifecycle.py`; quickstart **Q21**, **Q23**.
-- [ ] T043 [US5] Tự tạm dừng (FR-065): sau mỗi lần khép lượt, `AutomationRunner` đếm lượt `completed` + `failed` 7 ngày; ≥50 và ≥90% hỏng → `paused failing_too_often`, gửi thư `automation_paused` (kind mới ở `backend/armarius/application/use_cases/inbox.py`, nút mở automation ở `InboxDetail`). *Đo*: `backend/tests/test_automation_autopause.py`: 49 lượt hỏng không dừng, lượt thứ 50 dừng; 50 lượt với 89% hỏng không dừng.
+- [ ] T042 [US5] Tạm dừng, bật lại, lưu trữ ở `backend/armarius/application/use_cases/automations.py` và cửa `POST …/pause|enable|archive`: tạm dừng huỷ các lượt `queued` mã `automation_paused` (không sinh thư) và để lượt `running` chạy tới hết; `advance` không khởi chạy gì khi automation không `active` (FR-005a); lưu trữ huỷ lượt dở (không sinh thư), `suspended_at` cho agent ảo, vòng lịch bỏ qua, webhook và API chạy trả 404; danh sách có bộ lọc *đã lưu trữ*. Giao diện: nút ở `frontend/src/pages/AutomationDetail.tsx`, trang chỉ đọc nhãn *Đã lưu trữ*, mục lưu trữ ở `frontend/src/pages/Automations.tsx`. *Đo*: `backend/tests/test_automation_lifecycle.py`: tạm dừng khi có một lượt đang chạy và hai lượt xếp hàng thì hai lượt `cancelled automation_paused`, lượt đang chạy xong, không thư nào cho hai lượt huỷ; webhook vào automation đã lưu trữ → 404; quickstart **Q21**, **Q23**.
+- [ ] T043 [US5] Tự tạm dừng (FR-065): sau mỗi lần khép lượt, `AutomationRunner` đếm lượt `completed` + `failed` 7 ngày; ≥50 và ≥90% hỏng → `paused failing_too_often` qua cùng đường tạm dừng của T042, gửi thư `automation_paused` (kind mới ở `backend/armarius/application/use_cases/inbox.py`, nút mở automation ở `InboxDetail`). *Đo*: `backend/tests/test_automation_autopause.py`: 49 lượt hỏng không dừng, lượt thứ 50 dừng; 50 lượt với 89% hỏng không dừng.
 - [ ] T044 [US5] Người tạo rời đi (FR-062, R14): `backend/armarius/application/use_cases/departure.py` tạm dừng automation của người ấy (`creator_left`), huỷ lượt dở; cửa `POST /v1/automations/{id}/take-over` (chỉ owner) đổi người tạo và chủ các agent ảo sang owner, bỏ `suspended_at`, **đổi nonce** webhook và khoá API, giữ `paused`. Giao diện: nút *Nhận lại* cho owner trên automation có lý do `creator_left`. *Đo*: `backend/tests/test_automation_departure.py`; quickstart **Q24**.
-- [ ] T045 [US5] Máy rời đi và trang Máy (FR-063, FR-011): cảnh báo *cần chọn chỗ chạy khác* ở tab Cài đặt khi chỗ đặt không còn (đọc trạng thái chỗ đặt có sẵn); `GET /v1/machines/{machine_id}/automations` (chỉ chủ máy) ở `backend/armarius/presentation/api/daemon.py` qua `backend/armarius/infrastructure/daemon/placement.py`; mục *Automation đang chạy trên máy này* ở `frontend/src/pages/Machines.tsx`, tự đọc lại theo tin đẩy như T063 của đặc tả 005. *Đo*: quickstart **Q7**, **Q25** trên stack thật.
-- [ ] T046 [US5] Đo trọn US5 trên stack thật: quickstart **Q21–Q25** và **Q28**. *Đo*: mọi dòng đạt; bằng chứng trong PR.
+- [ ] T045 [US5] Máy rời đi (FR-063): cảnh báo *cần chọn chỗ chạy khác* ở tab Cài đặt khi chỗ đặt không còn (đọc trạng thái chỗ đặt có sẵn); lượt sau `skipped runtime_gone` (T015). Mục trên trang Máy đã dời sang T054. *Đo*: quickstart **Q25** trên stack thật.
+- [ ] T055 [US5] Skill bị xoá (Edge Cases, R14): `SkillService._forget_everywhere` ở `backend/armarius/application/use_cases/skills.py` hôm nay đi qua `uow.mariuses.list_by_workspace`, mà T008 làm hàm ấy bỏ agent ảo; thêm một lượt đi qua agent ảo bằng hàm riêng của kho, bỏ skill khỏi `skill_ids` của khối Agent trong `draft_graph` và `live_graph`, ghi `automations.config_warnings` mã `skill_removed` kèm tên skill và khối, phát `automation.changed`; người quản lưu lại cấu hình thì xoá cảnh báo. Giao diện: dải cảnh báo ở tab Cài đặt của `frontend/src/pages/AutomationDetail.tsx` và dấu cảnh báo trên khối Agent ở `frontend/src/components/automation/WorkflowCanvas.tsx`. Câu i18n cho `skill_removed`. *Đo*: `backend/tests/test_automation_skill_removed.py`: xoá skill X mà một automation Basic và một khối Agent đang dùng thì cả hai mất X và có cảnh báo, lượt chạy kế tiếp gửi gói skill không có X và vẫn chạy, Workflow bật lại không vấp `skill_not_in_workspace`; quickstart **Q30** trên stack thật.
+- [ ] T046 [US5] Đo trọn US5 trên stack thật: quickstart **Q21–Q25**, **Q28** và **Q30**. *Đo*: mọi dòng đạt; bằng chứng trong PR.
 
-**Chốt Phase 6 + 7**: PR thứ bảy (T039–T046).
+**Chốt Phase 6 + 7**: PR thứ bảy (T039–T046, T055).
 
 ---
 
@@ -168,7 +171,7 @@ automation chạy mồ côi.
 - [ ] T048 [P] Soát i18n (FR-080, Q29): mọi chuỗi mới qua `frontend/src/i18n/{vi,en}.ts`, tiếng Việt đủ dấu; bài mới `frontend/src/i18n/automation-keys.test.ts` bắt mục `automation.*` của hai thứ tiếng có cùng bộ khoá. *Đo*: bài xanh; quickstart **Q29** trên stack thật.
 - [ ] T049 [P] Soát Hiến pháp I trọn tính năng (Q26): bài quét mọi cửa của đặc tả 005 phủ mọi cửa JWT mới; thêm `backend/tests/test_automation_outsider_tokens.py` cho hai cửa không JWT: token, khoá bịa hay của workspace khác → 404, không phân biệt được với id không tồn tại. *Đo*: hai bài xanh.
 - [ ] T050 Kiểm hai họ runtime cho R3: chạy một automation Basic bằng `claude` và bằng `kimi` (họ ACP) trên stack thật, xác nhận chữ kết quả là tin cuối, không lẫn câu kể giữa chừng; lệch thì sửa ở adapter chuẩn hoá sự kiện, không ở automation (Hiến pháp III). *Đo*: bằng chứng hai lượt trong PR.
-- [ ] T051 Chạy lại trọn quickstart **Q1–Q29** trên stack thật dựng từ `main` sau khi mọi PR code đã vào. *Đo*: mọi dòng đạt; bằng chứng trong PR cuối.
+- [ ] T051 Chạy lại trọn quickstart **Q1–Q30** trên stack thật dựng từ `main` sau khi mọi PR code đã vào. *Đo*: mọi dòng đạt; bằng chứng trong PR cuối.
 - [ ] T052 Cập nhật bộ nhớ dự án và `codegraph sync` sau mỗi lần merge (quy ước của repo). *Đo*: `codegraph status` sạch.
 
 ### Trong PR docs này
@@ -201,11 +204,11 @@ Bài *Đo* viết trước và đỏ trước. Thực thể và luật thuần �
 
 1. Phase 1 + 2 (T001–T013): nền.
 2. T014–T019: Basic chạy được.
-3. T020–T024: thư Hộp thư, tệp kết quả, đo trọn US1.
+3. T020–T024, T054: thư Hộp thư, tệp kết quả, trang Máy, đo trọn US1.
 4. Phase 4 (T025–T031): webhook.
 5. T032–T035: Workflow backend.
 6. T036–T038: canvas.
-7. Phase 6 + 7 (T039–T046): API chạy và vòng đời.
+7. Phase 6 + 7 (T039–T046, T055): API chạy và vòng đời.
 8. Phase 8 (T047–T052): dọn và kiểm trọn.
 
 Mỗi PR thêm `kpollz-agent` làm reviewer và dừng chờ người chủ duyệt.
@@ -247,4 +250,4 @@ gốc của người chủ (tổng hợp tin, daily report). Dừng ở đây đ
 **Tăng dần**: US2 (webhook, mở đường cho GitHub và hệ thống khác) → US3 (Workflow) → US4 (API chạy) → US5 (vòng đời) → dọn.
 US2 và US3 làm song song được sau MVP.
 
-**Tổng**: 53 task. Setup: 4 · Nền: 9 · US1: 11 · US2: 7 · US3: 7 · US4: 3 · US5: 5 · Dọn: 6 · Trong PR docs: 1.
+**Tổng**: 55 task. Setup: 4 · Nền: 9 · US1: 12 · US2: 7 · US3: 7 · US4: 3 · US5: 6 · Dọn: 6 · Trong PR docs: 1. T054 và T055 thêm sau `/speckit-analyze` nên số không theo thứ tự làm.

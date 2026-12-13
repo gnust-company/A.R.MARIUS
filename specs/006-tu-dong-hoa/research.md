@@ -125,12 +125,15 @@ cần thêm hàng đợi hay tiến trình thứ hai.
   - **lịch** → ghi `skipped`, mã `previous_still_running` (Edge Cases);
   - **webhook, API chạy, phát lại, chạy tay** → ghi `queued`. Tối đa **20** lượt `queued` mỗi automation; quá thì `skipped`, mã
     `queue_full` (FR-052).
-- `AutomationRunner.advance(automation_id)` khoá dòng automation, nếu không có lượt `running` thì lấy lượt `queued` cũ nhất
-  và khởi chạy. Gọi sau mỗi lần tạo lượt chạy và sau mỗi lần một lượt khép lại.
+- `AutomationRunner.advance(automation_id)` khoá dòng automation; automation không `active` thì không khởi chạy gì; nếu không
+  có lượt `running` thì lấy lượt `queued` cũ nhất và khởi chạy. Gọi sau mỗi lần tạo lượt chạy và sau mỗi lần một lượt khép lại.
 - **Lúc khởi chạy** (không phải lúc nhận) kiểm chỗ đặt của mọi agent ảo cần dùng bằng `placed_at`
   (`infrastructure/daemon/placement.py:163-230`: có binding, workplace `ready`, máy còn nhịp trong 45 giây). Thiếu một chỗ
   là `skipped`, mã `runtime_offline` kèm khối (Workflow) (FR-037). Riêng webhook: phản hồi trả *skipped* ngay khi lượt
   chạy được khởi chạy liền lúc nhận; lượt phải xếp hàng thì phản hồi là *accepted* với trạng thái `queued`.
+- **Tạm dừng** (tay hay `failing_too_often`) huỷ mọi lượt `queued`, mã `automation_paused`, không sinh thư; lượt `running`
+  chạy tới hết (FR-005a). Giữ lại hàng đợi để chạy khi bật lại thì một PR cũ có thể được review sau nhiều ngày, và webhook đến
+  trong lúc tạm dừng đã bị *ignored* nên hàng đợi cũ cũng không đầy đủ.
 - Máy đầy chỗ: `runs` nằm chờ trong `run_claims` như mọi lượt chạy khác (`claim.py:459-489`). Lượt chạy automation vẫn là
   `running`; giao diện hiện *đang chờ chỗ trên máy* bằng `queue_view` có sẵn.
 - **Trần thời gian một lượt chạy automation: 60 phút** tính từ lúc khởi chạy, gồm cả lúc chờ chỗ. Quá thì `stop_runs` các
@@ -364,12 +367,17 @@ xong. Một khối Agent có thể chạy vài phút, nên phải có lối ra k
 **Quyết định**:
 - **Gỡ người tạo** (`departure.py`): automation của họ → `paused`, mã `creator_left`; lượt chạy đang dở → `cancelled` qua
   `stop_runs`; agent ảo đã bị `suspended_at` theo đường có sẵn. URL webhook và khoá API vẫn tra ra automation nhưng nó đang
-  tạm dừng nên chỉ *ignored* / 404. Nhận lại (FR-062): đổi `created_by_user_id` và `owner_user_id` của các agent ảo sang owner,
+  tạm dừng nên webhook trả *ignored*, API chạy trả 409 `automation_paused` (FR-062). Nhận lại (FR-062): đổi `created_by_user_id` và `owner_user_id` của các agent ảo sang owner,
   bỏ `suspended_at`, **đổi nonce** của webhook và khoá API (người cũ có thể đã giữ URL), rồi để `paused` cho owner tự bật.
 - **Máy rời workspace hay bị gỡ**: binding của agent ảo hỏng như agent thường; `placed_at` trả không có chỗ; lượt sau `skipped`
   mã `runtime_gone`. Trang automation hiện cảnh báo bằng trạng thái chỗ đặt có sẵn (FR-063).
 - **Lưu trữ** (FR-064): `status = archived`, `archived_at`; huỷ lượt dở; vòng lịch bỏ qua; cửa webhook và API trả 404; agent ảo
   `suspended_at`. Không xoá hàng nào.
+- **Skill bị xoá** (Edge Cases): `SkillService._forget_everywhere` (`use_cases/skills.py:176-207`) đi qua
+  `uow.mariuses.list_by_workspace`, mà R1 làm hàm ấy bỏ agent ảo. Nếu không sửa, skill bị xoá vẫn nằm trong `skill_ids` của
+  agent ảo và trong cấu hình khối Agent của đồ thị, và lần bật sau vấp `skill_not_in_workspace`. Quyết định: thêm một lượt đi qua
+  agent ảo bằng hàm riêng của kho, bỏ skill khỏi `skill_ids` của khối Agent trong `draft_graph` và `live_graph`, ghi
+  `config_warnings` mã `skill_removed`, phát `automation.changed`.
 - **Tự tạm dừng** (FR-065): sau mỗi lần khép lượt chạy, đếm các lượt `completed` + `failed` trong 7 ngày; từ 50 lượt và từ 90%
   `failed` → `paused`, mã `failing_too_often`, gửi thư `automation_paused`.
 

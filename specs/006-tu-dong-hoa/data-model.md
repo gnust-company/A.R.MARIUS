@@ -21,8 +21,8 @@ Quy ước theo code hôm nay: khoá chính UUID; cột người dùng là UUID 
 | `kind` | text NOT NULL, CHECK `basic` \| `workflow` | không đổi sau khi tạo (FR-002) |
 | `name` | text NOT NULL, 1–120 ký tự | |
 | `created_by_user_id` | UUID FK `users` NOT NULL | *người tạo*; đổi khi owner nhận lại (FR-062) |
-| `status` | text NOT NULL, CHECK `active` \| `paused` \| `archived` | mặc định `active` (FR-005) |
-| `status_reason_code` | text NULL | `creator_left`, `failing_too_often`, hay trống khi người tạm dừng tay |
+| `status` | text NOT NULL, CHECK `active` \| `paused` \| `archived` | Basic tạo ra `active`; Workflow tạo ra `paused` (FR-005) |
+| `status_reason_code` | text NULL | `not_enabled_yet` (Workflow chưa bật lần nào), `creator_left`, `failing_too_often`, hay trống khi người tạm dừng tay |
 | `visibility` | text NOT NULL, CHECK `private` \| `workspace` | mặc định `private` (FR-060a) |
 | `trigger_mode` | text NOT NULL, CHECK `schedule` \| `webhook` | FR-003 |
 | `cron` | text NULL | 5 trường; bắt buộc khi `trigger_mode = schedule` |
@@ -36,6 +36,7 @@ Quy ước theo code hôm nay: khoá chính UUID; cột người dùng là UUID 
 | `webhook_token_hash` | text NULL, UNIQUE | `sha256` của token dẫn xuất, để tra |
 | `signing_nonce` | text NULL | có giá trị = bật signing secret (FR-054) |
 | `event_filters` | JSON NOT NULL default `[]` | `[{"event": "pull_request", "actions": ["opened", "synchronize"]}]` (FR-055) |
+| `config_warnings` | JSON NOT NULL default `[]` | `[{"code": "skill_removed", "params": {"name": "…", "block": "…"}}]`: mã kèm tham số (Hiến pháp VII); xoá khi người quản lưu lại cấu hình (Edge Cases, R14) |
 | `api_enabled` | bool NOT NULL default false | Workflow (FR-042) |
 | `api_nonce` | text NULL | |
 | `api_key_hash` | text NULL, UNIQUE | |
@@ -49,7 +50,7 @@ Ràng buộc kiểm:
 **Chuyển trạng thái**:
 
 ```text
-            tạo
+       tạo Basic
              │
              ▼
    ┌──── active ◄──── bật lại (người quản) ────┐
@@ -61,7 +62,9 @@ Ràng buộc kiểm:
    └─ lưu trữ (từ active hay paused) ──► archived   (không quay lại)
 ```
 
-Workflow chỉ vào `active` khi `live_graph` có giá trị.
+Workflow tạo ra ở `paused`, mã `not_enabled_yet`; chỉ nút Bật (qua kiểm FR-036, có `live_graph`) đưa nó sang `active`.
+Tạm dừng, tay hay `failing_too_often`, huỷ các lượt `queued` với mã `automation_paused`, để lượt `running` chạy tới hết
+(FR-005a); `creator_left` và lưu trữ huỷ cả lượt `running`.
 
 ### `automation_runs`
 
@@ -92,7 +95,7 @@ queued ──► running ──► completed
   │           ├──────► failed      (khối hỏng, runs hỏng, automation_run_timeout, no_output_reached)
   │           └──────► cancelled   (người quản huỷ, creator_left, lưu trữ)
   ├──► skipped    (lúc khởi chạy: runtime_offline, runtime_gone)
-  └──► cancelled
+  └──► cancelled  (người quản huỷ, tạm dừng: automation_paused, creator_left, lưu trữ)
 (tạo thẳng) ──► skipped   (previous_still_running, queue_full, schedule_missed)
 ```
 

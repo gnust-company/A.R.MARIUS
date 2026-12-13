@@ -25,6 +25,7 @@ Tab **Cài đặt** (người quản sửa được, người xem chỉ đọc):
 - Tên; **Chỗ chạy**: `RuntimePicker` + `RuntimeOptionFields` (model). Owner chọn máy của người khác thì có dòng cảnh báo như
   khi tạo agent (FR-026 của đặc tả 005).
 - **Skill**: `SkillChips` (tách từ form tạo agent).
+- Dải cảnh báo đầu tab khi `config_warnings` có mục, ví dụ *skill X đã bị xoá khỏi workspace*; lưu lại cấu hình thì dải tắt.
 - **Prompt**: ô chữ nhiều dòng; dòng giải thích nói chữ này gửi nguyên văn cho agent, và hệ thống thêm dữ liệu kích hoạt bên
   dưới bằng tiếng Anh. Nút *Xem chữ gửi agent* hiện bản dựng mẫu (ngoại lệ hiện nguyên văn của Hiến pháp VII).
 - **Kích hoạt**: chọn *Theo lịch* hay *Theo webhook* (phần dưới).
@@ -47,6 +48,8 @@ Tab **Canvas** (`@xyflow/react`):
 - Nối dây: canvas chặn nối sai kiểu ngay lúc kéo.
 - Thanh trên: **Lưu nháp** (luôn được), **Bật** (chạy kiểm), dải lỗi kiểm; bấm một lỗi thì nhảy tới khối hay dây ấy và tô đỏ.
 - Có bản đang bật mà nháp khác đi: nhãn *Nháp chưa bật*.
+- Workflow chưa bật lần nào: trạng thái *tạm dừng* kèm lý do *chưa bật lần nào*, nút *Chạy thử* khoá, gợi ý bấm *Bật*.
+- Khối Agent có cảnh báo `skill_removed` thì khối mang dấu cảnh báo.
 - Xem một lượt chạy trên canvas: khối tô theo trạng thái (đang chạy, xong, hỏng, không chạy tới); bấm khối xem chữ vào, chữ
   ra, log của khối Agent. Khối trong Vòng lặp có ô chọn vòng.
 
