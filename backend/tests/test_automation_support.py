@@ -8,13 +8,11 @@ agent ảo của nó và nói đúng hai tin. Các bài của US1 dựng trên c
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from uuid import UUID
 
 from httpx import ASGITransport, AsyncClient
 
 from armarius.application.ports.adapter import ExecContext
 from armarius.domain.entities.run import RunStatus
-from armarius.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from armarius.main import app
 from tests.support.agents import ready_workplace
 from tests.support.automations import (
@@ -34,9 +32,6 @@ async def test_a_basic_automation_and_a_runtime_that_says_two_things():
         mb = await ready_workplace(ws, owner_user_id=p["B"].user_id, machine_name="MB")
         made = await a_basic_automation(c, p["B"].headers, ws, mb)
 
-    async with SqlAlchemyUnitOfWork() as uow:
-        (agent,) = await uow.mariuses.for_automation(UUID(made["id"]))
-
     heard: list[tuple[str, dict]] = []
 
     async def on_event(kind: str, payload: dict) -> None:
@@ -44,11 +39,11 @@ async def test_a_basic_automation_and_a_runtime_that_says_two_things():
 
     adapter = ScriptedAdapter.saying("Đang đọc tin…", "Bản tin hôm nay: …")
     result = await adapter.execute(
-        ExecContext(prompt=made["prompt"], adapter_config={}, marius_id=agent.id, on_event=on_event)
+        ExecContext(prompt=made["prompt"], adapter_config={}, on_event=on_event)
     )
     assert result.status is RunStatus.COMPLETED
     assert heard == [(SAID, {"text": "Đang đọc tin…"}), (SAID, {"text": "Bản tin hôm nay: …"})]
-    assert adapter.seen[0].marius_id == agent.id
+    assert adapter.seen[0].prompt == made["prompt"]
 
     # With the script spent, the next turn ends having said nothing — the silent ending.
     silent: list = []

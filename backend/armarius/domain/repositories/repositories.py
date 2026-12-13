@@ -235,22 +235,6 @@ class MariusRepository(ABC):
     async def list_by_workspace(self, workspace_id: UUID) -> Sequence[Marius]: ...
     @abstractmethod
     async def list_by_ids(self, marius_ids: list[UUID]) -> Sequence[Marius]: ...
-
-    # `get` and both lists above leave out virtual agents (spec 006, R1): a virtual agent
-    # belongs to its automation and to nothing a person can name. These three are the only
-    # ways to read one — the automation that owns it, and the run pipeline carrying its work.
-    @abstractmethod
-    async def get_any(self, marius_id: UUID) -> Marius | None:
-        """An agent by id, virtual or not. For the run pipeline only, never for a door."""
-
-    @abstractmethod
-    async def for_automation(self, automation_id: UUID) -> Sequence[Marius]:
-        """The virtual agents of one automation (one for Basic, one per Agent block)."""
-
-    @abstractmethod
-    async def virtual_in_workspace(self, workspace_id: UUID) -> Sequence[Marius]:
-        """Every virtual agent of a workspace — for a sweep that must reach them too, such
-        as forgetting a deleted skill (spec 006, T055)."""
     @abstractmethod
     async def update(self, marius: Marius) -> Marius: ...
     @abstractmethod
@@ -810,17 +794,6 @@ class PlacementRepository(ABC):
     @abstractmethod
     async def attach(self, marius_id: UUID, workspace_id: UUID, placement_id: UUID) -> None:
         """Put an agent at a placement, once. Refuses an agent that already has one."""
-
-    @abstractmethod
-    async def reattach_virtual(
-        self, marius_id: UUID, workspace_id: UUID, placement_id: UUID
-    ) -> None:
-        """Move the virtual agent of an automation to another placement (spec 006, FR-011).
-
-        The one exception to *fixed for life*, and only for a virtual agent: nobody seated it,
-        nobody mentions it, and no team relies on where it works — where it runs is a setting of
-        its automation that the person managing it may change. Refused for any other agent.
-        """
 
     @abstractmethod
     async def open_for_new_workspace(

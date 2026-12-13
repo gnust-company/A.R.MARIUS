@@ -25,7 +25,7 @@ export default function RuntimePicker({
   onChoose,
   loading = false,
   disabled = false,
-  forLife = true,
+  purpose = 'agent',
 }: {
   ready: WorkplaceChoiceDTO[]
   machines: MachineDTO[]
@@ -33,9 +33,10 @@ export default function RuntimePicker({
   onChoose: (workplaceId: string) => void
   loading?: boolean
   disabled?: boolean
-  /** Say that the choice is final. True for an agent (FR-007); an automation's place is a
-   *  setting its manager may change (spec 006 FR-011), so its form turns this off. */
-  forLife?: boolean
+  /** What the place is chosen for. An agent keeps its place for life (FR-007) and the picker
+   *  says so; an automation is not an agent — its place is a setting its manager may change
+   *  (spec 006 FR-011), and the words about someone else's machine name the run, not an agent. */
+  purpose?: 'agent' | 'automation'
 }) {
   const { t } = useTranslation()
   const unavailable = unavailableRuntimes(machines, ready)
@@ -95,7 +96,9 @@ export default function RuntimePicker({
                   </span>
                   {one.on_someone_elses_machine && (
                     <span className="mt-1 block font-body text-body-sm text-gold" data-testid="someone-elses-machine">
-                      {t('runtimePicker.someoneElses', { name: one.machine_owner_name })}
+                      {t(purpose === 'automation' ? 'runtimePicker.someoneElsesAutomation' : 'runtimePicker.someoneElses', {
+                        name: one.machine_owner_name,
+                      })}
                     </span>
                   )}
                 </span>
@@ -132,7 +135,7 @@ export default function RuntimePicker({
       {ready.length > 1 && !chosen && (
         <p className="font-body text-body-sm text-ink-light">{t('runtimePicker.chooseOne')}</p>
       )}
-      {forLife && <p className="font-body text-body-sm text-ink-muted">{t('runtimePicker.forLife')}</p>}
+      {purpose === 'agent' && <p className="font-body text-body-sm text-ink-muted">{t('runtimePicker.forLife')}</p>}
     </div>
   )
 }

@@ -1,9 +1,8 @@
 """Make, read and change automations (spec 006, T009).
 
-A Basic automation carries a **virtual agent** (R1): an ordinary `mariuses` row marked with the
-automation's id, placed like any agent, holding the chosen skills. It is made in the same
-transaction as the automation, so there is never an automation without its agent or an agent
-without its automation.
+A Basic automation holds its own run settings (R1): the place its runs go to, the skills they
+are handed, what the place offers to choose, and the prompt. It is not an agent and makes none:
+nothing about an automation is listed among, seated with or mistaken for the workspace's agents.
 
 Rights are read once per call and asked of the entity (`may_view`, `may_manage`), never
 re-derived here:
@@ -27,7 +26,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from croniter import croniter
 
 from armarius.application.ports.unit_of_work import UnitOfWork
-from armarius.application.use_cases.enrollment import PlacementNotReady, make_virtual_agent
+from armarius.application.use_cases.enrollment import PlacementNotReady
 from armarius.application.use_cases.types import UowFactory
 from armarius.domain.entities.automation import (
     DEFAULT_TIMEZONE,
@@ -40,7 +39,6 @@ from armarius.domain.entities.automation import (
     Visibility,
     new_status_for,
 )
-from armarius.domain.entities.marius import Marius
 from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.entities.placement import PLACEMENT_CARRIES_NOTHING
 from armarius.shared.clock import utcnow
@@ -169,16 +167,14 @@ class AutomationService:
     ) -> AutomationView:
         async with self._uow() as uow:
             a = await self._visible(uow, automation_id, user_id, role)
-            agent = await _basic_agent(uow, a)
-            place = (await uow.placements.placed_at([agent.id])).get(agent.id) if agent else None
             latest = await uow.automation_runs.latest_of([a.id])
         return AutomationView(
             automation=a,
             can_manage=a.may_manage(user_id, role),
             can_set_visibility=a.may_set_visibility(user_id),
-            place_id=place.id if place else None,
-            skill_ids=list(agent.skill_ids) if agent else [],
-            options=dict(agent.placement_options) if agent else {},
+            place_id=a.place_id,
+            skill_ids=list(a.skill_ids),
+            options=dict(a.place_options),
             last_run=latest.get(a.id),
         )
 
@@ -225,17 +221,10 @@ class AutomationService:
             placement, chosen = await _usable_place(
                 uow, workspace_id, spec.place_id, user_id, spec.options or {}
             )
+            a.place_id = placement.id
+            a.skill_ids = list(skills.keys())
+            a.place_options = chosen
             await uow.automations.add(a)
-            await make_virtual_agent(
-                uow,
-                automation_id=a.id,
-                workspace_id=workspace_id,
-                owner_user_id=str(user_id),
-                placement=placement,
-                chosen=chosen,
-                skills=skills,
-                now=now,
-            )
             await uow.commit()
         await self._changed(a)
         return await self.view(a.id, user_id, role)
@@ -305,7 +294,7 @@ class AutomationService:
             if a.kind is AutomationKind.BASIC:
                 if spec.prompt is not None:
                     a.prompt = _prompt(spec.prompt)
-                await self._update_agent(uow, a, user_id, spec, now)
+                await self._update_run_settings(uow, a, user_id, spec)
             elif any(
                 v is not None for v in (spec.prompt, spec.place_id, spec.skill_ids, spec.options)
             ):
@@ -319,41 +308,31 @@ class AutomationService:
 
     # ── helpers ──────────────────────────────────────────────────────────────
 
-    async def _update_agent(
-        self, uow: UnitOfWork, a: Automation, user_id: UUID, spec: BasicSpec, now: datetime
+    async def _update_run_settings(
+        self, uow: UnitOfWork, a: Automation, user_id: UUID, spec: BasicSpec
     ) -> None:
-        agent = await _basic_agent(uow, a)
-        if agent is None:  # pragma: no cover - made in the same transaction as the automation
-            raise NotFound("automation_not_found")
+        """Place, skills and options of a Basic automation — settings of the automation itself."""
         assert a.workspace_id is not None
         if spec.skill_ids is not None:
-            skills = await _skills_of(uow, a.workspace_id, spec.skill_ids)
-            agent.skill_ids = list(skills.keys())
-            agent.skills = list(skills.values())
+            a.skill_ids = list((await _skills_of(uow, a.workspace_id, spec.skill_ids)).keys())
             # A person saving the skills has seen the warning about a deleted one (T055).
             a.config_warnings = [
                 w for w in a.config_warnings if w.get("code") != "skill_removed"
             ]
-        current = (await uow.placements.placed_at([agent.id])).get(agent.id)
-        moved = spec.place_id is not None and (current is None or current.id != spec.place_id)
-        if moved:
-            assert spec.place_id is not None
+        if spec.place_id is not None and spec.place_id != a.place_id:
             # The place is checked as the person changing it, and only because it changed (R13).
             placement, chosen = await _usable_place(
                 uow, a.workspace_id, spec.place_id, user_id, spec.options or {}
             )
-            await uow.placements.reattach_virtual(agent.id, a.workspace_id, placement.id)
-            agent.adapter_type = placement.carried_by or agent.adapter_type
-            agent.placement_options = chosen
-        elif spec.options is not None and current is not None:
+            a.place_id = placement.id
+            a.place_options = chosen
+        elif spec.options is not None and a.place_id is not None:
             # Same place, new settings: what the place offers decides, as on an agent (FR-007k).
-            placement = await uow.placements.get(a.workspace_id, current.id)
+            placement = await uow.placements.get(a.workspace_id, a.place_id)
             if placement is not None:
-                chosen = dict(spec.options)
+                chosen = {str(k): str(v) for k, v in spec.options.items()}
                 placement.refuse_unchosen(chosen)
-                agent.placement_options = chosen
-        agent.updated_at = now
-        await uow.mariuses.update(agent)
+                a.place_options = chosen
 
     async def _visible(
         self, uow: UnitOfWork, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None
@@ -403,15 +382,6 @@ def _schedule_for(trigger: TriggerMode, cron: str | None, timezone: str) -> str 
         return expression
     read_schedule("0 0 * * *", timezone)  # a webhook automation still has a real timezone
     return cron.strip() if cron and cron.strip() else None
-
-
-async def _basic_agent(uow: UnitOfWork, a: Automation) -> Marius | None:
-    if a.kind is not AutomationKind.BASIC:
-        return None
-    for agent in await uow.mariuses.for_automation(a.id):
-        if agent.automation_block_key is None:
-            return agent
-    return None
 
 
 async def _skills_of(

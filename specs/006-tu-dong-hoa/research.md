@@ -11,40 +11,44 @@ Chỗ nào là suy luận thì ghi *(suy luận)*. Không còn mục nào chờ 
 
 ---
 
-## R1 — Agent ảo là một dòng `mariuses` ẩn, không phải một đường chạy mới
+## R1 — Automation tự giữ cấu hình chạy; lượt chạy gửi thẳng xuống chỗ đặt, không qua agent
 
-**Quyết định**:
-- Agent ảo của automation Basic, và của từng khối Agent trong Workflow, là **một dòng `mariuses` thật**, có thêm hai cột mới
-  `automation_id` (FK tới `automations`) và `automation_block_key` (trống với Basic).
-- Nó dùng lại nguyên mọi thứ agent đang có: chỗ đặt qua `agent_workplace_bindings`, `skill_ids`, `placement_options`
-  (model), `owner_user_id` = người tạo automation, `access = private`, `suspended_at`.
-- Mọi đường liệt kê agent **mặc định loại** dòng có `automation_id`: thư mục agent, ô chọn agent ở mọi nơi, Đài quan sát,
-  ghế dự án, Trưởng dự án, liveness watchdog, orchestrator, stall watchdog, chat với agent. Lọc đặt ở repository, không ở
-  router, để cửa mới thêm sau tự được lọc.
-- Một bài guard mới: tạo một automation, gọi mọi cửa trả về danh sách agent, không cửa nào được chứa agent ảo.
-- *Bổ sung khi làm (T008, 2026-12-13)*: `MariusRepository.get` cũng trả *không có* cho agent ảo, vì mọi cửa người dùng
-  gọi tên một agent (trang agent, chat, xếp ghế, giao việc, nhắc tên) đều đi qua nó; chặn ở đây là chặn cả loạt. Đường chạy
-  dùng `get_any` (đọc được mọi agent), còn automation đọc agent của mình bằng `for_automation`. `may_run` trả sai với agent
-  ảo. Bài guard quét cả cửa có `{marius_id}` trong đường dẫn và cửa có trường `*marius_id` trong thân, và bắt được một lỗi
-  có từ trước: tạo đầu việc với một id agent bất kỳ vẫn được nhận, nay trả *không tìm thấy*.
-- *Đổi chỗ chạy (T009)*: `PlacementRepository` có thêm đúng một cách dời chỗ, `reattach_virtual`, chỉ cho agent ảo
-  (FR-011: người quản automation chọn lại chỗ chạy được). Agent thường vẫn giữ chỗ suốt đời (FR-007 của đặc tả 002); bài
-  `test_agent_workplace_binding.py` ghi rõ ngoại lệ và có bài kiểm agent thường bị từ chối. Chọn cách này thay vì *bỏ agent
-  cũ, tạo agent mới*, vì xoá agent cũ kéo theo xoá lịch sử `runs` của nó.
+**Quyết định** (người chủ, 2026-12-13, khi duyệt PR #325: *automation không phải agent, không có khái niệm agent ảo*):
+- Automation Basic giữ ba cột của chính nó: `place_id` (mã chỗ đặt mờ, như khi tạo agent, R13), `skill_ids`, `place_options`
+  (thứ chỗ đặt cho chọn, ví dụ model). Khối Agent của Workflow giữ đúng ba trường ấy trong cấu hình khối của đồ thị.
+- Tạo hay sửa automation **không tạo agent nào**. Không có dòng `mariuses` nào gắn với automation, nên không cần lọc gì ở danh
+  sách agent và không cần bài guard *agent ẩn không lộ ra*.
+- Đổi runtime chỉ là sửa `place_id`, kiểm theo người đang sửa và chỉ khi nó đổi (R13). Luật *agent gắn với chỗ làm suốt đời*
+  (FR-007 của đặc tả 002) là luật của agent, không dính tới automation.
+- `place_id` là mã trơn, không có khoá ngoại: chỗ đặt mất đi khi máy rời workspace (`daemon/cleanup.py`), còn automation phải
+  sống tiếp để báo *không tìm thấy chỗ đặt* ở lượt sau (R14).
+- **Một lượt chạy là một hàng `runs` không có agent**: `marius_id` trống, `automation_run_id` có giá trị (R2). Bốn chỗ của
+  đường chạy phải biết loại lượt chạy này, làm ở US1 (T014 trở đi):
+  1. *Gửi việc*: `DaemonAdapter.dispatch` hôm nay đòi `marius_id` để tìm chỗ đặt qua binding
+     (`infrastructure/adapters/daemon_adapter.py:71-78`). Thêm chỗ đặt vào `ExecContext`; lượt chạy không có agent thì đưa
+     thẳng chỗ đặt ấy cho `claims.offer`. Phần còn lại của kệ việc giữ nguyên.
+  2. *Gói việc*: `WakeEngine.compose_packet` hôm nay bỏ về khi không có agent (`use_cases/wake_engine.py`). Lượt chạy có
+     `automation_run_id` thì đọc skill và tuỳ chọn từ automation (Basic) hay từ cấu hình khối (Workflow); prompt vẫn lấy từ
+     `WakeupRequest` như lượt chạy không đầu việc hôm nay. Skill dựng sẵn của workspace (tờ dạy agent nói chuyện với
+     Armarius qua các cửa `/agent/*`) **không** đi kèm, vì các cửa ấy cần một agent; cách nộp tệp nằm trong khung prompt (R8).
+  3. *Nhận việc*: `claim._swap` nối agent bằng outer join và chỉ loại agent đang tạm ngừng
+     (`infrastructure/daemon/claim.py:491-555`), nên lượt chạy không có agent đi qua bình thường. Trần lượt chạy của máy, huỷ,
+     thu hồi lượt treo đều theo `runs`, không phải sửa.
+  4. *Gọi ngược*: token lượt chạy đã phân giải ra lượt chạy (`presentation/deps.py`, `get_current_run`). Cửa nộp tệp (R6) chỉ
+     cần lượt chạy; các cửa cần agent (`get_current_marius`) trả *không tìm thấy* cho lượt chạy không có agent, đúng như mong.
+- Không có liveness cho automation: *chạy được hay không* là chỗ đặt có sẵn sàng hay không, kiểm lúc khởi chạy (R5).
 
 **Lý do**:
-- `DaemonAdapter.dispatch` cần `marius_id` và tìm chỗ đặt qua binding của agent
-  (`infrastructure/adapters/daemon_adapter.py:71-78`). Gói skill (`wake_engine._bundles`, `:817-866`) và model
-  (`runtime_options`) cũng đi theo agent. Dựng agent ảo bằng một dòng `mariuses` thì đường claim, gói skill, token lượt
-  chạy, trần lượt chạy của máy, huỷ lượt chạy dùng lại được hết, **không đụng daemon** (trừ R6).
-- Hiến pháp V: *"agent chỉ là tên, chỉ dẫn, kỹ năng và chỗ làm, nên nó rẻ"*. Agent ảo đúng là thứ ấy.
-- Luật gỡ thành viên của đặc tả 005 tự áp: agent của người bị gỡ bị `suspended_at`, và `claim._swap` đã bỏ qua agent tạm
-  ngừng (`claim.py:491-555`).
+- Automation là một thứ riêng: một việc tự chạy có cấu hình chạy, không phải thành viên của đội. Mô hình nó bằng một agent ẩn
+  thì mọi luật của agent (chỗ làm suốt đời, danh sách, liveness, ghế, gỡ thành viên) đổ sang automation, rồi phải chặn từng
+  cái một.
+- Bốn chỗ sửa ở trên đều nhỏ và nằm sẵn trong đường chạy; claim, trần lượt chạy, huỷ, log, trace và SSE dùng lại nguyên.
 
 **Đã bỏ**:
-- *Đường chạy riêng không có agent* (dispatch thẳng vào workplace): phải sửa adapter, claim, gói skill và tool scope cho
-  một loại lượt chạy thứ hai. Đó là dựng lại thứ đã có.
-- *Một cờ `hidden` chung chung*: không nói agent ẩn vì đâu, và không nối được về automation để dọn khi lưu trữ.
+- *Agent ảo*: một dòng `mariuses` ẩn mang `automation_id`, cùng bộ lọc ở kho agent, một ngoại lệ cho FR-007 để đổi chỗ, và
+  một bài guard quét mọi cửa agent. Đây là bản đầu của R1, đã làm ở lần đẩy đầu của PR #325; người chủ bác vì automation
+  không phải agent. Đã gỡ hết khỏi code và tài liệu.
+- *Một cờ `hidden` chung chung trên agent*: cùng gốc với bản trên.
 
 ---
 
@@ -53,15 +57,16 @@ Chỗ nào là suy luận thì ghi *(suy luận)*. Không còn mục nào chờ 
 **Quyết định**:
 - Bảng mới `automation_runs` là **lượt chạy** theo nghĩa của đặc tả (FR-070): nguồn, dữ liệu kích hoạt, trạng thái, mã lý
   do, chữ kết quả.
-- Mỗi lần một agent ảo chạy là một hàng `runs` bình thường, thêm cột `automation_run_id` (nullable) và
-  `wake_source = automation` (giá trị mới).
+- Mỗi lần gửi việc xuống chỗ đặt là một hàng `runs` **không có agent** (`marius_id` trống, R1), thêm cột
+  `automation_run_id` (nullable) và `wake_source = automation` (giá trị mới).
   - Basic: một lượt chạy automation có đúng một `runs`.
   - Workflow: mỗi khối Agent mỗi lần chạy một `runs`, kể cả từng vòng của Vòng lặp.
 - Tạo `runs` theo **mẫu của chat với agent** (`AgentChatService._hand_over`, `use_cases/agent_chat.py:273-348`):
-  `Run(marius_id, wake_source, …)` không có dự án, không có đầu việc, kèm `WakeupRequest(prompt=…)`, rồi `adapter.dispatch`.
+  `Run(wake_source, automation_run_id, …)` không có agent, dự án hay đầu việc, kèm `WakeupRequest(prompt=…)`, rồi
+  `adapter.dispatch` với chỗ đặt của automation (R1).
   Không đi qua `WakeEngine.enqueue`, vì `_hand_over` của nó bỏ về khi không có đầu việc (`wake_engine.py:928`).
 - `compose_packet` đã dùng nguyên `WakeupRequest.prompt` khi lượt chạy không có đầu việc (`wake_engine.py:797-802`): prompt
-  dựng xong ở R8 được gửi đúng như vậy.
+  dựng xong ở R8 được gửi đúng như vậy. Nó chỉ phải thôi đòi agent, và lấy skill cùng tuỳ chọn từ automation (R1).
 - Lượt chạy không có đầu việc và không có cuộc trò chuyện thì daemon cho một thư mục riêng, xoá sau khi chạy
   (`run.go:244-248, 376-385`). Đó chính là giả định *mỗi lượt chạy là một phiên mới* của đặc tả.
 - Kết thúc: thêm một bên nghe vào `run_is_over` (định nghĩa ở `container.py:303-316`, được gọi ở `:328-336`). Bên nghe chuyển cho `AutomationRunner`, nó ghi kết
@@ -136,7 +141,7 @@ cần thêm hàng đợi hay tiến trình thứ hai.
     `queue_full` (FR-052).
 - `AutomationRunner.advance(automation_id)` khoá dòng automation; automation không `active` thì không khởi chạy gì; nếu không
   có lượt `running` thì lấy lượt `queued` cũ nhất và khởi chạy. Gọi sau mỗi lần tạo lượt chạy và sau mỗi lần một lượt khép lại.
-- **Lúc khởi chạy** (không phải lúc nhận) kiểm chỗ đặt của mọi agent ảo cần dùng bằng `placed_at`
+- **Lúc khởi chạy** (không phải lúc nhận) kiểm mọi chỗ đặt cần dùng (của automation Basic, hay của từng khối Agent)
   (`infrastructure/daemon/placement.py:163-230`: có binding, workplace `ready`, máy còn nhịp trong 45 giây). Thiếu một chỗ
   là `skipped`, mã `runtime_offline` kèm khối (Workflow) (FR-037). Riêng webhook: phản hồi trả *skipped* ngay khi lượt
   chạy được khởi chạy liền lúc nhận; lượt phải xếp hàng thì phản hồi là *accepted* với trạng thái `queued`.
@@ -161,8 +166,9 @@ chưa xong là hành vi của cron quen thuộc; còn webhook (một PR) không 
 - Bảng mới `automation_run_files (id, automation_run_id, workspace_id, name, content_hash, byte_size, media_type,
   storage_key, created_at)`. Tệp ghi vào **cùng kho lưu** của hiện vật (local store hay MinIO), dưới khoá
   `automations/<workspace_id>/<automation_run_id>/<sha12>-<name>`.
-- Cửa gọi ngược mới cho agent: `POST /agent/automation-run/files`, xác thực bằng token lượt chạy như mọi cửa `/agent/*`; server
-  tìm `automation_run_id` qua `runs.automation_run_id` của token, nên agent không phải biết mã nào.
+- Cửa gọi ngược mới: `POST /agent/automation-run/files`, xác thực bằng token lượt chạy qua `get_current_run`, **không** qua
+  `get_current_marius` (lượt chạy automation không có agent, R1); server tìm `automation_run_id` qua `runs.automation_run_id`
+  của token, nên CLI không phải biết mã nào.
 - Daemon: thêm nhóm tool `GroupAutomation` với một tool `automation publish` (tham số `name`, `content` hay `content_b64`,
   `content_sha256`), cùng hình dạng `task publish` (`daemon/internal/callback/task.go:74-93`), lộ ra cả qua CLI lẫn MCP như
   mọi tool gọi ngược. Server chọn nhóm: `GrantedRunOut` thêm trường `tool_groups`; lượt chạy của
@@ -362,7 +368,8 @@ xong. Một khối Agent có thể chạy vài phút, nên phải có lối ra k
   chỗ đặt **đổi**: member sửa prompt của automation mà owner đã đặt lên máy người khác thì không bị chặn.
 - Hiến pháp III: `domain/` và `application/` chỉ biết `place_id` mờ; chữ `machine`, `runtime`, `workplace` chỉ ở
   `infrastructure/daemon/`.
-- Máy của tôi đang chạy gì: trang Máy thêm mục *Automation đang đặt trên máy này*, đọc từ agent ảo, chỉ hiện tên automation
+- Máy của tôi đang chạy gì: trang Máy thêm mục *Automation đang đặt trên máy này*, đọc từ `automations.place_id` và chỗ đặt
+  của khối Agent trong `live_graph`, chỉ hiện tên automation
   và người tạo (FR-011, như FR-026 của đặc tả 005).
 - Đổi mức hiển thị về *chỉ mình tôi*: đẩy `automation.access_revoked` lên topic `automation:{id}`; luồng sự kiện của người không
   quản tự đóng, theo mẫu `membership.revoked` (`events.py:62-76`).
@@ -375,18 +382,18 @@ xong. Một khối Agent có thể chạy vài phút, nên phải có lối ra k
 
 **Quyết định**:
 - **Gỡ người tạo** (`departure.py`): automation của họ → `paused`, mã `creator_left`; lượt chạy đang dở → `cancelled` qua
-  `stop_runs`; agent ảo đã bị `suspended_at` theo đường có sẵn. URL webhook và khoá API vẫn tra ra automation nhưng nó đang
-  tạm dừng nên webhook trả *ignored*, API chạy trả 409 `automation_paused` (FR-062). Nhận lại (FR-062): đổi `created_by_user_id` và `owner_user_id` của các agent ảo sang owner,
-  bỏ `suspended_at`, **đổi nonce** của webhook và khoá API (người cũ có thể đã giữ URL), rồi để `paused` cho owner tự bật.
-- **Máy rời workspace hay bị gỡ**: binding của agent ảo hỏng như agent thường; `placed_at` trả không có chỗ; lượt sau `skipped`
+  `stop_runs`. URL webhook và khoá API vẫn tra ra automation nhưng nó đang tạm dừng nên webhook trả *ignored*, API chạy trả
+  409 `automation_paused` (FR-062). Nhận lại (FR-062): đổi `created_by_user_id` sang owner, **đổi nonce** của webhook và khoá
+  API (người cũ có thể đã giữ URL), rồi để `paused` cho owner tự bật.
+- **Máy rời workspace hay bị gỡ**: chỗ đặt bị xoá theo máy (`daemon/cleanup.py`), `place_id` không còn tra ra gì; lượt sau `skipped`
   mã `runtime_gone`. Trang automation hiện cảnh báo bằng trạng thái chỗ đặt có sẵn (FR-063).
-- **Lưu trữ** (FR-064): `status = archived`, `archived_at`; huỷ lượt dở; vòng lịch bỏ qua; cửa webhook và API trả 404; agent ảo
-  `suspended_at`. Không xoá hàng nào.
-- **Skill bị xoá** (Edge Cases): `SkillService._forget_everywhere` (`use_cases/skills.py:176-207`) đi qua
-  `uow.mariuses.list_by_workspace`, mà R1 làm hàm ấy bỏ agent ảo. Nếu không sửa, skill bị xoá vẫn nằm trong `skill_ids` của
-  agent ảo và trong cấu hình khối Agent của đồ thị, và lần bật sau vấp `skill_not_in_workspace`. Quyết định: thêm một lượt đi qua
-  agent ảo bằng hàm riêng của kho, bỏ skill khỏi `skill_ids` của khối Agent trong `draft_graph` và `live_graph`, ghi
-  `config_warnings` mã `skill_removed`, phát `automation.changed`.
+- **Lưu trữ** (FR-064): `status = archived`, `archived_at`; huỷ lượt dở; vòng lịch bỏ qua; cửa webhook và API trả 404. Không xoá hàng
+  nào.
+- **Skill bị xoá** (Edge Cases): `SkillService._forget_everywhere` (`use_cases/skills.py:176-207`) chỉ đi qua agent
+  (`uow.mariuses.list_by_workspace`). Nếu không sửa, skill bị xoá vẫn nằm trong `automations.skill_ids` và trong cấu hình khối
+  Agent của đồ thị, và lần bật sau vấp `skill_not_in_workspace`. Quyết định: thêm một lượt đi qua automation của workspace,
+  bỏ skill khỏi `skill_ids` của automation Basic và của khối Agent trong `draft_graph` và `live_graph`, ghi `config_warnings`
+  mã `skill_removed`, phát `automation.changed`.
 - **Tự tạm dừng** (FR-065): sau mỗi lần khép lượt chạy, đếm các lượt `completed` + `failed` trong 7 ngày; từ 50 lượt và từ 90%
   `failed` → `paused`, mã `failing_too_often`, gửi thư `automation_paused`.
 
@@ -420,8 +427,8 @@ giao diện Langflow)*.
 
 **Quyết định**: đề xuất thêm một đoạn vào *Định vị sản phẩm*, không đổi nguyên tắc nào:
 
-> Ngoài dự án, một workspace có **Automation**: việc nhỏ lặp lại theo lịch hay theo webhook, do một agent ảo hay một
-> workflow làm, không có người duyệt. Automation không có Trưởng dự án, không có đầu việc, và kết quả của nó phải nằm trên
+> Ngoài dự án, một workspace có **Automation**: việc nhỏ lặp lại theo lịch hay theo webhook, chạy một prompt trên runtime
+> người dùng chọn (Basic) hay một workflow, không có người duyệt. Automation không có Trưởng dự án, không có đầu việc, và kết quả của nó phải nằm trên
 > server như mọi kết quả khác.
 
 - Đây là MINOR theo Governance (*"thêm nguyên tắc/phần, mở rộng hướng dẫn thực chất"*).

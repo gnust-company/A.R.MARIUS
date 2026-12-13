@@ -7,8 +7,8 @@
 **Status**: Draft
 
 **Input**: Người chủ, 2026-12-12: *"hãy check multica của họ có tính năng automation rất hay"*. Hai nhu cầu:
-(1) tự động hoá một việc như tổng hợp tin tức hay daily report, có dùng skill, ở hai dạng: **Basic** (một agent ảo không
-thuộc project nào, chọn runtime mình có quyền, chọn skill, viết prompt, đặt lịch) và **Workflow** (lấy ý từ Langflow nhưng
+(1) tự động hoá một việc như tổng hợp tin tức hay daily report, có dùng skill, ở hai dạng: **Basic** (không thuộc project
+nào, chọn runtime mình có quyền, chọn skill, viết prompt, đặt lịch) và **Workflow** (lấy ý từ Langflow nhưng
 gọn hơn nhiều, chỉ có khối logic); cả hai chạy theo lịch hoặc theo trigger; (2) **webhook** để hook vào cả hai dạng.
 
 ---
@@ -52,8 +52,8 @@ thiết kế riêng của Armarius, ý lấy từ Langflow.
 
 1. **Không có chế độ *Create issue***. Automation không tạo đầu việc trong dự án; mọi lượt chạy giống *Run only* của
    Multica. Người cần duyệt thì vẫn dùng dự án như hôm nay.
-2. **Assignee không phải agent trong đội**. Dạng Basic tự mang một **agent ảo** (runtime, skill, prompt) chỉ sống trong
-   automation ấy (người chủ: *"tạo 1 agent ảo ko thuộc project nào cả"*).
+2. **Không có assignee**. Automation không giao cho agent nào: dạng Basic tự giữ cấu hình chạy của nó (runtime, skill,
+   prompt), và mỗi lượt chạy gửi thẳng xuống runtime ấy. Automation không phải agent, và không tạo agent nào.
 3. **Một automation chọn đúng một chế độ kích hoạt**: theo lịch, hoặc theo webhook (người chủ: *"khi build ra 1 automation
    mini-app thì chọn chế độ kích hoạt cho nó"*). Chạy tay trên giao diện thì luôn có.
 4. **Workflow không có khối nào chạm ra ngoài**. Bộ não của khối agent là các runtime Armarius đã hỗ trợ, chạy trên máy
@@ -92,6 +92,13 @@ Bước plan PHẢI xét có cần bản Hiến pháp MINOR thêm một dòng v�
   vật đang có; tệp hiện và tải được ở chi tiết lượt chạy. Workflow vẫn chỉ ra chữ.
 - Q: Khoá gọi API chạy là khoá riêng của từng workflow hay khoá cá nhân của người dùng? → A: **Khoá riêng của từng workflow**,
   bật tắt và đổi được trên trang workflow; không có khoá cá nhân.
+
+### Session 2026-12-13
+
+- Q: Automation Basic có phải là một agent (ẩn khỏi đội) không? → A: **Không.** Automation không phải agent và không có
+  khái niệm *agent ảo*. Basic tự giữ runtime, skill, prompt như cấu hình của chính nó; mỗi lượt chạy gửi thẳng xuống runtime
+  đã chọn. Vì vậy luật *agent gắn với chỗ làm suốt đời* (FR-007 của đặc tả 002) không dính gì tới automation, và đổi runtime
+  của automation chỉ là sửa một cấu hình (người chủ, khi duyệt PR #325).
 
 ---
 
@@ -271,11 +278,11 @@ lượt sau chạy.
   không khởi chạy lượt nào nữa cho tới khi bật lại; lượt đang chạy thì chạy tới hết. Lượt bị huỷ kiểu này không sinh thư
   (FR-076).
 
-**Dạng Basic: agent ảo**
+**Dạng Basic: cấu hình chạy**
 
-- **FR-010**: Automation Basic PHẢI mang cấu hình của một **agent ảo**: một runtime, một danh sách skill (có thể trống), một
-  prompt. Agent ảo KHÔNG thuộc dự án nào, KHÔNG hiện trong đội agent, ô chọn agent, Đài quan sát hay bất kỳ dự án nào, và
-  KHÔNG nhận được việc từ chỗ nào khác ngoài automation của nó.
+- **FR-010**: Automation Basic PHẢI tự giữ **cấu hình chạy** của nó: một runtime, một danh sách skill (có thể trống), một
+  prompt. Đây là cấu hình của automation, không phải một agent: tạo hay sửa automation KHÔNG tạo agent nào, và đội agent, ô
+  chọn agent, Đài quan sát hay dự án KHÔNG có gì thay đổi. Người quản automation đổi được runtime bất cứ lúc nào (FR-011).
 - **FR-011**: Ô chọn runtime PHẢI theo **đúng** FR-025, FR-026, FR-027 của đặc tả 005, không thêm luật nào: người tạo chọn
   runtime trên máy của chính mình; owner của workspace chọn được runtime trên máy của người khác, giao diện nói rõ nó chạy
   bằng máy và tài khoản agent CLI của chủ máy, và chủ máy thấy automation ấy trong danh sách đang đặt trên máy mình. Server
@@ -302,7 +309,7 @@ lượt sau chạy.
   | Khối | Làm gì |
   |---|---|
   | **Đầu vào** | Đưa dữ liệu kích hoạt vào workflow: chữ (chạy tay, API chạy), payload JSON (webhook), giờ kích hoạt. |
-  | **Agent** | Một agent ảo như FR-010 (runtime, skill, prompt); prompt dùng được biến lấy từ dây nối vào; ra chữ kết quả. |
+  | **Agent** | Một cấu hình chạy như FR-010 (runtime, skill, prompt), giữ trong khối; prompt dùng được biến lấy từ dây nối vào; ra chữ kết quả. |
   | **Mẫu chữ** | Dựng một đoạn chữ từ khuôn có biến, biến lấy từ dây nối vào. |
   | **Rẽ nhánh** | So một chữ (bằng, chứa, bắt đầu bằng, khớp regex, rỗng); hai cửa ra *đúng* và *sai*. |
   | **Trích dữ liệu** | Lấy trường theo đường dẫn trong JSON, lấy phần khớp regex, hoặc tách chữ thành danh sách. |
@@ -427,8 +434,8 @@ lượt sau chạy.
 
 - **Automation**: một việc tự chạy của workspace. Có tên, dạng (Basic hay Workflow), người tạo, chế độ kích hoạt, trạng thái
   (*đang bật*, *tạm dừng*, *lưu trữ*), mức hiển thị (*chỉ mình tôi*, *cả workspace xem được*), múi giờ. Không thuộc dự án nào.
-- **Agent ảo**: runtime, danh sách skill, prompt. Thuộc đúng một automation Basic hay một khối Agent của Workflow; không phải
-  agent trong đội.
+- **Cấu hình chạy**: runtime, danh sách skill, prompt. Là một phần của automation Basic, hay của một khối Agent trong
+  Workflow; không phải agent, không có trong đội agent.
 - **Đồ thị Workflow**: các khối (loại, cấu hình, vị trí trên canvas) và các dây nối cửa ra với cửa vào; có bản nháp và bản đang
   bật.
 - **Trigger lịch**: biểu thức cron và múi giờ.
@@ -469,8 +476,8 @@ lượt sau chạy.
 - **API chạy chỉ cho Workflow** theo lời người chủ (*"Riêng với workflow..."*). Basic xem kết quả trên giao diện. Thêm API chạy
   cho Basic về sau là việc nhỏ vì dùng chung lượt chạy.
 - **Không chạy bù** giờ lỡ, **không tự thử lại** lượt hỏng (y *Run only* của Multica): lịch kế tiếp vẫn chạy như thường.
-- **Mỗi lượt chạy của agent ảo là một phiên mới**: không nhớ gì từ lượt trước. Muốn so với hôm qua thì agent tự đọc lại qua
-  skill.
+- **Mỗi lượt chạy là một phiên mới** của agent CLI trên runtime đã chọn: không nhớ gì từ lượt trước. Muốn so với hôm qua thì
+  prompt bảo nó đọc lại qua skill.
 - **Khối Agent là một lượt chạy agent CLI đầy đủ**, không phải một lời gọi LLM nhẹ: chậm và tốn quota hơn khối LLM của Langflow.
   Đây là cái giá của việc dùng runtime Armarius đã hỗ trợ làm bộ não.
 - **Lịch sử giữ mãi** trong bản đầu; chính sách dọn dẹp để sau.

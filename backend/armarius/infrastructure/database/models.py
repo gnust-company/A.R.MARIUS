@@ -192,24 +192,6 @@ class MariusModel(Base):
         # in the use case: a check the application does is a check that holds for whoever
         # remembered to run it.
         UniqueConstraint("workspace_id", "name", name="uq_mariuses_workspace_name"),
-        # Spec 006 (R1): a Basic automation has exactly one virtual agent, a Workflow one per
-        # Agent block. Two partial indexes because NULL never equals NULL: the Basic agent's
-        # block key is empty, and a plain unique pair would let a second one in.
-        Index(
-            "uq_mariuses_automation_basic",
-            "automation_id",
-            unique=True,
-            sqlite_where=text("automation_id IS NOT NULL AND automation_block_key IS NULL"),
-            postgresql_where=text("automation_id IS NOT NULL AND automation_block_key IS NULL"),
-        ),
-        Index(
-            "uq_mariuses_automation_block",
-            "automation_id",
-            "automation_block_key",
-            unique=True,
-            sqlite_where=text("automation_block_key IS NOT NULL"),
-            postgresql_where=text("automation_block_key IS NOT NULL"),
-        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -238,13 +220,6 @@ class MariusModel(Base):
     access: Mapped[str] = mapped_column(String(16), default="private", server_default="workspace")
     # Its owner left (FR-016); nobody runs it until an owner takes it over.
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Spec 006 (R1): set means this is the virtual agent of an automation. Such an agent is
-    # never listed anywhere an agent is listed and takes work from its automation only.
-    automation_id: Mapped[UUID | None] = mapped_column(
-        Uuid, ForeignKey("automations.id"), nullable=True, index=True
-    )
-    # The Workflow block this agent is the brain of; empty for a Basic automation.
-    automation_block_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # Liveness bookkeeping (LLD §10) — driven by LivenessEngine via liveness_fsm.
     liveness: Mapped[str] = mapped_column(String(20), default="offline")
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -522,7 +497,8 @@ class RunModel(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_output_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
-    # Spec 006 (R2): the automation run this agent run is part of, when there is one.
+    # Spec 006 (R2): the automation run this run is part of. Such a run has no agent: it was
+    # sent straight to the place its automation chose.
     automation_run_id: Mapped[UUID | None] = mapped_column(
         Uuid, ForeignKey("automation_runs.id"), nullable=True, index=True
     )
@@ -905,7 +881,11 @@ class AutomationModel(Base):
             name="ck_automations_basic_shape",
         ),
         CheckConstraint(
-            "kind <> 'workflow' OR prompt IS NULL", name="ck_automations_workflow_shape"
+            "kind <> 'basic' OR place_id IS NOT NULL", name="ck_automations_basic_place"
+        ),
+        CheckConstraint(
+            "kind <> 'workflow' OR (prompt IS NULL AND place_id IS NULL)",
+            name="ck_automations_workflow_shape",
         ),
         Index("ix_automations_due", "status", "trigger_mode", "next_run_at"),
     )
@@ -923,6 +903,11 @@ class AutomationModel(Base):
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Ho_Chi_Minh")
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Basic: where its runs go (FR-011). A plain id, not a key: a place disappears when its
+    # machine leaves, and the automation must outlive that to say *placement not found*.
+    place_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True, index=True)
+    skill_ids: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    place_options: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     draft_graph: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     live_graph: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     graph_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

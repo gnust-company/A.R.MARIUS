@@ -21,7 +21,7 @@
 | `GET /v1/automations/{id}` | xem được | chi tiết: cấu hình (Basic: chỗ đặt, skill, prompt; Workflow: `draft_graph`, `live_graph`, `graph_version`, `draft_errors[]`), lịch, bộ lọc event, trạng thái, mức hiển thị, `config_warnings[]`, `can_manage` | FR-060a |
 | `PATCH /v1/automations/{id}` | quản | sửa tên, prompt, chỗ đặt, skill, model, lịch, múi giờ, chế độ kích hoạt, bộ lọc, mức hiển thị (**chỉ người tạo** đổi được `visibility`) | FR-003, FR-060a |
 | `PUT /v1/automations/{id}/graph` | quản | lưu `draft_graph`; luôn 200, trả `errors[]` theo [workflow-blocks.md](workflow-blocks.md) | FR-036 |
-| `POST /v1/automations/{id}/enable` | quản | Workflow: kiểm `draft_graph`, thay `live_graph`, đồng bộ agent ảo; mọi loại: `paused → active`. Lỗi kiểm → 422 `workflow_invalid` kèm `errors[]` | FR-005, FR-036 |
+| `POST /v1/automations/{id}/enable` | quản | Workflow: kiểm `draft_graph`, thay `live_graph`, kiểm chỗ đặt của khối Agent đổi so với bản trước; mọi loại: `paused → active`. Lỗi kiểm → 422 `workflow_invalid` kèm `errors[]` | FR-005, FR-036 |
 | `POST /v1/automations/{id}/pause` | quản | `active → paused`; huỷ các lượt `queued` với mã `automation_paused`, lượt `running` chạy tới hết | US5, FR-005a |
 | `POST /v1/automations/{id}/archive` | quản | lưu trữ (R14) | FR-064 |
 | `POST /v1/automations/{id}/take-over` | owner | nhận lại automation của người đã rời: đổi nonce webhook và khoá API, giữ `paused` (R14) | FR-062 |
@@ -38,7 +38,7 @@
 | `POST /v1/automations/{id}/secrets/{webhook\|api_key\|signing}/rotate` | quản | nonce mới; giá trị cũ thôi khớp ngay | SC-005 |
 | `PUT /v1/automations/{id}/signing` | quản | `{enabled}` bật tắt signing secret | FR-054 |
 | `PUT /v1/automations/{id}/api` | quản | `{enabled}` bật tắt API chạy (Workflow) | FR-042 |
-| `GET /v1/machines/{machine_id}/automations` | chủ máy | automation đang đặt agent ảo trên máy: `name, created_by` | FR-011 |
+| `GET /v1/machines/{machine_id}/automations` | chủ máy | automation có chỗ đặt trên máy này (Basic hay khối Agent): `name, created_by` | FR-011 |
 
 Các cửa log có sẵn `GET /v1/runs/{run_id}`, `/events`, `/stream` mở thêm cho `runs` của automation: `own_run` kiểm *xem được*
 automation khi `runs.automation_run_id` có giá trị (R13).
