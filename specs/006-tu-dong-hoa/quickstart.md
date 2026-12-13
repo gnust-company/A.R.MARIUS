@@ -32,14 +32,14 @@ bằng signing secret chép từ giao diện.
 | Q11 | Bấm *Đổi URL*, gửi vào URL cũ ngay sau đó | 404 | SC-005 |
 | Q12 | Phát lại một lượt nhận đã xong | lượt nhận mới, lượt chạy mới, cùng payload; bản ghi cũ không đổi | FR-056 |
 | Q13 | Gửi 3 webhook liên tiếp khi lượt đầu đang chạy; đồng thời tới giờ lịch (automation lịch khác dùng cùng máy) | 3 lượt chạy lần lượt, không chen; lượt lịch gặp lượt trước chưa xong thì *bỏ qua* với lý do | FR-052, Edge Cases |
-| Q14 | A tạo Workflow *Đầu vào → Trích dữ liệu (tách theo dòng) → Vòng lặp(Agent tóm tắt) → Gộp → Đầu ra*; thử bật khi thiếu Đầu ra, khi nối `list` vào cửa `text` của Agent, khi có vòng không qua Vòng lặp | mỗi lần bật bị chặn, lỗi chỉ đúng khối hay dây; nháp vẫn lưu; canvas không cho kéo dây sai kiểu | US3, FR-030–FR-036, SC-006 |
+| Q14 | A tạo Workflow *Đầu vào → Trích dữ liệu (tách theo dòng) → Vòng lặp(Agent tóm tắt) → Gộp → Đầu ra*; thử bật khi thiếu Đầu ra, khi nối `list` vào cửa `text` của Agent, khi có vòng không qua Vòng lặp | vừa tạo thì ở *tạm dừng*, lý do *chưa bật lần nào*, Chạy thử khoá; mỗi lần bật bị chặn, lỗi chỉ đúng khối hay dây; nháp vẫn lưu; canvas không cho kéo dây sai kiểu | US3, FR-030–FR-036, SC-006 |
 | Q15 | Sửa cho hợp lệ, bật, chạy thử với 3 dòng | kết quả 3 phần; canvas tô từng khối theo trạng thái trực tiếp; khối Agent có 3 vòng, mỗi vòng xem được log | US3, FR-071, FR-072 |
 | Q16 | Workflow có Rẽ nhánh `contains "khẩn"`; chạy với chữ có và không có từ ấy | chỉ một nhánh chạy, nhánh kia *không chạy tới* | FR-035 |
 | Q17 | Workflow có hai khối Agent trên MA và MB; tắt daemon MB rồi chạy | lượt chạy *bỏ qua*, lý do nêu khối trên MB; không khối nào chạy | FR-037 |
 | Q18 | Bật API chạy, `curl -H 'x-api-key: …' -H 'Accept: text/plain' -d '{"input_value":"…"}'` | thân trả về giống từng ký tự với chữ kết quả trên giao diện của cùng lượt chạy | US4, SC-007 |
 | Q19 | Gọi API với workflow chạy lâu hơn thời gian chờ (đặt tạm trần chờ 10 giây bằng cấu hình thử), rồi `GET …/runs/{id}` sau khi xong; gọi với khoá cũ sau khi đổi; gọi khi API tắt | `202` kèm mã lượt chạy, rồi chữ kết quả; `404`; `404` | FR-043–FR-045, SC-005 |
 | Q20 | Workflow có khối Agent hỏng (prompt bảo agent thoát lỗi) gọi qua API | `502`, mã lý do; không trả chữ rỗng với 200 | FR-045 |
-| Q21 | Tạm dừng automation webhook, gửi webhook, bấm Chạy thử, gọi API | `ignored`; nút Chạy thử khoá; API `409` | US5 |
+| Q21 | Tạm dừng automation webhook, gửi webhook, bấm Chạy thử, gọi API; lặp lại khi automation có một lượt đang chạy và hai lượt xếp hàng | `ignored`; nút Chạy thử khoá; API `409`; hai lượt xếp hàng *huỷ* lý do *automation tạm dừng*, lượt đang chạy xong, không thư nào cho hai lượt huỷ | US5, FR-005a |
 | Q22 | Dựng 50 lượt hỏng trong 7 ngày bằng dữ liệu thử (sửa `finished_at` trên server), cho lượt thứ 51 hỏng | automation tự tạm dừng, lý do *hỏng liên tục*, người tạo nhận thư | FR-065 |
 | Q23 | Lưu trữ automation | biến khỏi danh sách chính, có trong mục lưu trữ cùng lịch sử; URL webhook và khoá API → 404 ngay | FR-064 |
 | Q24 | A gỡ B khỏi workspace khi automation của B đang chạy | lượt chạy *huỷ*; automation *tạm dừng*, lý do *người tạo đã rời*; A *nhận lại*: cấu hình và lịch sử còn, URL webhook đã đổi, A bật lại được | FR-062 |
@@ -48,5 +48,6 @@ bằng signing secret chép từ giao diện.
 | Q27 | Mở thư mục agent, ô chọn agent khi giao việc, Đài quan sát, ghế dự án, chat với agent | không chỗ nào có agent ảo của automation | FR-010 |
 | Q28 | Tắt server 5 phút qua hai giờ lịch, bật lại | một dòng *đã lỡ* với số lần lỡ = 2, không chạy bù; lịch kế tiếp chạy đúng giờ | FR-041 |
 | Q29 | Chuyển giao diện sang tiếng Anh rồi tiếng Việt, đi qua mọi màn trên | không chuỗi nào lộ khoá i18n hay tiếng Việt không dấu | FR-080, Hiến pháp VI |
+| Q30 | Xoá trong Skill Shop một skill mà một automation Basic và một khối Agent của Workflow đang dùng, rồi chạy thử cả hai | cả hai mất skill ấy, tab Cài đặt và khối Agent hiện cảnh báo nêu tên skill; hai lượt chạy vẫn chạy với các skill còn lại; Workflow bật lại được; lưu lại cấu hình thì cảnh báo tắt | Edge Cases |
 
 Bằng chứng mỗi kịch bản: ảnh chụp Playwright, phản hồi API liên quan, dòng log nếu có. Lưu trong PR.
