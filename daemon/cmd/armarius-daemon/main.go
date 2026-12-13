@@ -722,6 +722,54 @@ func runStart(ctx context.Context, args []string, out io.Writer) error {
 		})
 	}()
 
+	// The model catalog, asked again on the sign-in rhythm (FR-007k, FR-007u). It is the
+	// signed-in account's catalog, not the binary's: asked at a moment the CLI's token had lapsed,
+	// it is bare aliases without a version, and asking only at start-up kept that for as long as
+	// the daemon ran (2026-12-13). A changed catalog is reported at once; an unchanged one costs
+	// one short question and nothing else.
+	go func() {
+		ticker := time.NewTicker(settings.SignInInterval.Duration())
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			reporting.Lock()
+			had := make(map[string]discovery.Capabilities, len(answers))
+			for kind, caps := range answers {
+				had[kind] = caps
+			}
+			reporting.Unlock()
+
+			fresh := map[string]discovery.Capabilities{}
+			for _, found := range swept.Found {
+				kind := string(found.Kind)
+				if next, changed := discovery.RefreshCatalog(ctx, found, had[kind], discovery.Options{}); changed {
+					fresh[kind] = next
+				}
+			}
+			if len(fresh) == 0 || ctx.Err() != nil {
+				continue
+			}
+			reporting.Lock()
+			for i := range reported {
+				if next, changed := fresh[reported[i].CLIKind]; changed {
+					reported[i].Capabilities = next
+					answers[reported[i].CLIKind] = next
+				}
+			}
+			reporting.Unlock()
+			for kind := range fresh {
+				emit(out, "The model list of %s changed; reporting it again.\n", kind)
+			}
+			if err := reportWorkplaces(ctx, *heardNow.Load()); err != nil && ctx.Err() == nil {
+				emit(out, "reporting the new model list: %v\n", err)
+			}
+		}
+	}()
+
 	sweeper := housekeeping(settings, work, session)
 	go func() {
 		_ = supervisor.RunSweepLoop(ctx, supervisor.SweepOptions{

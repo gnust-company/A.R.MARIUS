@@ -713,6 +713,11 @@ binary đang cài (kimi 2.5.3) trước khi khai. Họ ACP có lại một CLI s
   dạng bản ghi ấy trên 2.5.3.
 - [ ] T215 **Nhận ra Kimi cạn hạn mức** per FR-032a. Chưa ai thấy kimi 2.5.3 chạm trần, nên chưa có câu hay
   mã nào để đọc; hôm nay ca ấy kết thúc là một lượt hỏng không phân loại và được thử lại.
+- [x] T216 **Hỏi lại danh mục model theo nhịp** per FR-007u. `discovery.RefreshCatalog` chỉ hỏi lại
+  danh mục (không dò lại cả CLI), trả bản mới khi khác; daemon chạy nó mỗi `sign_in_interval`, cập nhật bản
+  báo chỗ làm dưới cùng khoá với lần báo, rồi báo lại. Test `TestTheCatalogIsAskedAgainAndOnlyAChangeIsSaid`
+  (danh mục tên trần → danh mục có phiên bản là *đổi*; giống nhau hay không hỏi được là *không đổi*, giữ bản
+  cũ) và `TestACLIWithoutACatalogIsNotAskedAgain`.
 
 **Xong 2026-11-15** (T207–T212). `make check` và `go test -race ./...` sạch. **Đo trên máy thật**, kimi 2.5.3
 đã đăng nhập:

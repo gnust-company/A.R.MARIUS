@@ -904,6 +904,19 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
   Authentication required` sau 0,05 giây ở một thư mục nhà chưa ai đăng nhập. Không phiên nào được mở, không
   tệp nào trong thư mục nhà đổi, không gọi tới nhà cung cấp. Câu trả lời là "trên máy này có một đăng nhập
   CLI coi là dùng được", giống `claude auth status`: nó không kiểm với nhà cung cấp.)*
+- **FR-007u**: Danh mục model mà daemon báo cho một chỗ làm (FR-007k) PHẢI được **hỏi lại theo nhịp**
+  `sign_in_interval`, không chỉ một lần lúc daemon khởi động *(thêm 2026-12-13)*. Danh mục khác lần trước
+  thì báo lại ngay; giống thì không báo gì. Một lần hỏi không có câu trả lời thì giữ danh mục cũ, không
+  được đọc thành danh mục rỗng hay co lại.
+  - **Vì sao**: danh mục là của **tài khoản đang đăng nhập**, không phải của binary. Không ai đăng nhập (hoặc
+    token vừa hết hạn, một phút sau mới gia hạn) thì Claude Code chỉ trả năm alias với tên trần ("Opus",
+    "Fable"…), không phiên bản, không model cũ. Daemon hỏi đúng lúc ấy rồi giữ nguyên tới khi khởi động lại,
+    nên màn chọn model chỉ hiện tên trần dù CLI đã đăng nhập lại từ lâu.
+  - *(Đo 2026-12-13 trên claude 2.1.346: cùng yêu cầu `list_models`, thư mục nhà đã đăng nhập trả 14 dòng
+    (`"Opus 5.5"`, `"Fable 5.2"`…, kèm Opus 4.8, Fable 5.1, Haiku 4.5 đánh dấu `overflow`), thư mục nhà
+    trống trả 5 dòng tên trần; mỗi lần hỏi khoảng một giây, không chạy model nào. Daemon thử khởi động lúc
+    19:05, tệp đăng nhập được ghi lại lúc 19:06:07, và DB giữ danh mục tên trần suốt buổi. Trạng thái đăng
+    nhập báo lúc khởi động vẫn là *có*, nên chỉ hỏi lại khi trạng thái đăng nhập đổi là không đủ.)*
 - **FR-007d**: Hệ thống PHẢI bảo đảm **một lượt chạy chỉ được đúng một máy nhận**. Khi một lượt chạy bị
   tuyên là hỏng, **token của lượt chạy ấy** PHẢI bị thu hồi ngay, để một tiến trình ngủ dậy muộn không ghi
   thêm được gì vào đầu việc.

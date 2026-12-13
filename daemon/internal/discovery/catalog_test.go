@@ -183,3 +183,68 @@ func TestGeminiIsNotAskedForACatalogItDoesNotHave(t *testing.T) {
 		t.Fatalf("gemini không có câu hỏi này mà vẫn bị mở ra: %q", peer.path)
 	}
 }
+
+// claudeSignedOutReply is what claude 2.1.346 answered on 2026-12-13 with nobody signed in: the
+// aliases only, named without a version. A daemon that asks once, at a moment the CLI's token has
+// lapsed, keeps this catalog for as long as it runs.
+var claudeSignedOutReply = oneLine(`
+{"type":"control_response","response":{"subtype":"success","request_id":"armarius-list-models","response":{"models":[
+{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
+{"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
+{"value":"fable","resolvedModel":"claude-fable-5-2","displayName":"Fable","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
+{"value":"sonnet","resolvedModel":"claude-sonnet-5-5","displayName":"Sonnet","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
+{"value":"haiku","resolvedModel":"claude-haiku-5-5","displayName":"Haiku","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]}
+]}}}`)
+
+func TestTheCatalogIsAskedAgainAndOnlyAChangeIsSaid(t *testing.T) {
+	ctx := context.Background()
+	peer := &catalogPeer{reply: claudeSignedOutReply}
+	had := Probe(ctx, claudeFound, peer.options())
+	if model, _ := choiceOf(had, ChoiceModel); model.Labels["claude-opus-5-5"] != "Opus" {
+		t.Fatalf("fixture: the signed-out catalog should name Opus without a version: %v", model.Labels)
+	}
+
+	// Signed in again: the same question now gets the full catalog, versions and all.
+	peer.reply = claudeCatalogReply
+	got, changed := RefreshCatalog(ctx, claudeFound, had, peer.options())
+	if !changed {
+		t.Fatal("a catalog that gained versions and models must be reported as changed")
+	}
+	model, _ := choiceOf(got, ChoiceModel)
+	if model.Labels["claude-opus-5-5"] != "Opus 5.5" || len(model.Values) != 4 {
+		t.Fatalf("the refreshed catalog did not replace the old one: %+v", model)
+	}
+	if old, _ := choiceOf(had, ChoiceModel); old.Labels["claude-opus-5-5"] != "Opus" {
+		t.Fatalf("refreshing must not change the capabilities it was handed: %v", old.Labels)
+	}
+	if effort, _ := choiceOf(got, ChoiceThinkingLevel); len(effort.Values) != 5 {
+		t.Errorf("the other choices ride along untouched: %+v", effort)
+	}
+
+	// Asked again with nothing new: nothing to report.
+	if _, again := RefreshCatalog(ctx, claudeFound, got, peer.options()); again {
+		t.Error("the same catalog twice is not a change")
+	}
+
+	// A question that cannot be answered keeps what was there.
+	peer.failed = errors.New("timed out")
+	kept, failed := RefreshCatalog(ctx, claudeFound, got, peer.options())
+	if failed {
+		t.Error("an unanswered question is not a change")
+	}
+	if model, _ := choiceOf(kept, ChoiceModel); model.Labels["claude-opus-5-5"] != "Opus 5.5" {
+		t.Errorf("an unanswered question must keep the last catalog: %v", model.Labels)
+	}
+}
+
+func TestACLIWithoutACatalogIsNotAskedAgain(t *testing.T) {
+	peer := &catalogPeer{reply: claudeCatalogReply}
+	gemini := Found{Kind: agentcli.Gemini, Family: agentcli.FamilyACP, Path: "/usr/bin/gemini"}
+	had := Capabilities{}
+	if _, changed := RefreshCatalog(context.Background(), gemini, had, peer.options()); changed {
+		t.Error("a CLI with no catalog question has nothing to refresh")
+	}
+	if peer.path != "" {
+		t.Errorf("a CLI with no catalog question must not be started: %q", peer.path)
+	}
+}
