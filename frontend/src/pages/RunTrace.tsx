@@ -211,7 +211,7 @@ function EventRow({ runId, event, first, last }: { runId: string; event: RunEven
  *  React Compiler will not memoize a component that uses the virtualizer — the API hands back
  *  functions that cannot be memoized without going stale — so it is kept to the one component
  *  that has to have it, and the header and filters above stay compiled. */
-function VirtualLog({ runId, events }: { runId: string; events: RunEventDTO[] }) {
+export function VirtualLog({ runId, events }: { runId: string; events: RunEventDTO[] }) {
   const scroller = useRef<HTMLDivElement>(null);
   // The list has to be told how tall it is, and nothing above it says. The app shell grows with
   // its content, so `flex-1` here resolves to *as tall as everything inside* — which is a list

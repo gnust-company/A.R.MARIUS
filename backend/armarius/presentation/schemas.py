@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
@@ -1445,6 +1445,41 @@ class AutomationLastRunOut(BaseModel):
     created_at: datetime | None = None
     finished_at: datetime | None = None
     excerpt: str | None = None
+
+
+class AutomationRunOut(BaseModel):
+    """One run of an automation (FR-070, FR-071). The list leaves `output_text` out and gives
+    its opening as `excerpt`; the detail gives the whole of it."""
+
+    id: UUID
+    automation_id: UUID
+    source: str
+    status: str
+    reason_code: str | None = None
+    reason_params: dict | None = None
+    started_by_user_id: UUID | None = None
+    trigger_at: datetime | None = None
+    input_text: str | None = None
+    input_payload: Any = None
+    output_text: str | None = None
+    excerpt: str | None = None
+    missed_count: int | None = None
+    created_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    # Detail only.
+    agent_run_ids: list[UUID] = Field(default_factory=list)
+    files: list[dict] = Field(default_factory=list)
+    blocks: list[dict] = Field(default_factory=list)
+    can_manage: bool = False
+
+
+class AutomationRunIn(BaseModel):
+    input_text: str | None = None
+
+
+class PromptPreviewOut(BaseModel):
+    prompt: str
 
 
 class AutomationListItemOut(BaseModel):

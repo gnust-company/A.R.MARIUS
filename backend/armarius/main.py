@@ -74,7 +74,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # loop and its own setting: the working directory on a machine is cleared for the machine's
     # reasons, and this is the record people read months later to answer what an agent did.
     app.state.container.trace_retention.start()
+    # Start the automation schedule loop (spec 006, R4); it also cuts runs past their limit.
+    app.state.container.automation_scheduler.start()
     yield
+    await app.state.container.automation_scheduler.stop()
     await app.state.container.trace_retention.stop()
     await app.state.container.stall_watchdog.stop()
     await app.state.container.orchestrator.stop()

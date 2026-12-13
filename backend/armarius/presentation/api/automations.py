@@ -8,6 +8,8 @@ such automation (Constitution I); one they may see but not manage answers **403*
 
 from __future__ import annotations
 
+import re
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -15,9 +17,15 @@ from fastapi import APIRouter
 from armarius.application.use_cases.automations import (
     AutomationView,
     BasicSpec,
+    RunDetail,
     schedule_preview,
 )
-from armarius.domain.entities.automation import AutomationKind, TriggerMode, Visibility
+from armarius.domain.entities.automation import (
+    AutomationKind,
+    AutomationRun,
+    TriggerMode,
+    Visibility,
+)
 from armarius.domain.entities.membership import WorkspaceRole
 from armarius.presentation.api.access import caller_id, require_member
 from armarius.presentation.api.auth import CurrentUser
@@ -29,6 +37,9 @@ from armarius.presentation.schemas import (
     AutomationListItemOut,
     AutomationOut,
     AutomationPatchIn,
+    AutomationRunIn,
+    AutomationRunOut,
+    PromptPreviewOut,
     SchedulePreviewIn,
     SchedulePreviewOut,
 )
@@ -137,7 +148,117 @@ async def update_automation(
     return _full(view)
 
 
+@router.get("/automations/{automation_id}/prompt-preview", response_model=PromptPreviewOut)
+async def preview_prompt(
+    automation_id: UUID, container: ContainerDep, user: CurrentUser
+) -> PromptPreviewOut:
+    """What a manual run would send to the agent right now — the *see the message* button (R8)."""
+    who, role = await _caller_in(container, user, automation_id)
+    return PromptPreviewOut(
+        prompt=await container.automations.prompt_preview(automation_id, who, role)
+    )
+
+
+# ── runs ─────────────────────────────────────────────────────────────────────────────────
+
+
+@router.post(
+    "/automations/{automation_id}/runs", response_model=AutomationRunOut, status_code=201
+)
+async def run_automation(
+    automation_id: UUID,
+    body: AutomationRunIn,
+    container: ContainerDep,
+    user: CurrentUser,
+) -> AutomationRunOut:
+    """Run it now (FR-004). Queued behind a run already open; 409 while paused."""
+    who, role = await _caller_in(container, user, automation_id)
+    run = await container.automations.run_now(
+        automation_id, who, role, input_text=body.input_text
+    )
+    return _run_out(run, can_manage=True)
+
+
+@router.get("/automations/{automation_id}/runs", response_model=list[AutomationRunOut])
+async def list_automation_runs(
+    automation_id: UUID,
+    container: ContainerDep,
+    user: CurrentUser,
+    before: datetime | None = None,
+    limit: int = 50,
+) -> list[AutomationRunOut]:
+    who, role = await _caller_in(container, user, automation_id)
+    runs = await container.automations.runs_of(
+        automation_id, who, role, before=before, limit=limit
+    )
+    return [_run_out(r, brief=True) for r in runs]
+
+
+@router.get("/automation-runs/{run_id}", response_model=AutomationRunOut)
+async def get_automation_run(
+    run_id: UUID, container: ContainerDep, user: CurrentUser
+) -> AutomationRunOut:
+    who, role = await _caller_in_run(container, user, run_id)
+    return _detail_out(await container.automations.run_detail(run_id, who, role))
+
+
+@router.post("/automation-runs/{run_id}/cancel", response_model=AutomationRunOut)
+async def cancel_automation_run(
+    run_id: UUID, container: ContainerDep, user: CurrentUser
+) -> AutomationRunOut:
+    """Stop a queued or running run (FR-073). Sends no letter."""
+    who, role = await _caller_in_run(container, user, run_id)
+    await container.automations.cancel_run(run_id, who, role)
+    return _detail_out(await container.automations.run_detail(run_id, who, role))
+
+
 # ── helpers ──────────────────────────────────────────────────────────────────────────────
+
+
+async def _caller_in_run(
+    container: Container, user: object, run_id: UUID
+) -> tuple[UUID, WorkspaceRole]:
+    workspace_id = await container.automations.workspace_of_run(run_id)
+    if workspace_id is None:
+        raise NotFound("automation_run_not_found")
+    role = await require_member(
+        container, user, workspace_id, not_found="automation_run_not_found"
+    )
+    who = caller_id(user)
+    assert who is not None
+    return who, role
+
+
+def _run_out(
+    run: AutomationRun, *, brief: bool = False, can_manage: bool = False
+) -> AutomationRunOut:
+    assert run.automation_id is not None
+    return AutomationRunOut(
+        id=run.id,
+        automation_id=run.automation_id,
+        source=run.source.value,
+        status=run.status.value,
+        reason_code=run.reason_code,
+        reason_params=run.reason_params,
+        started_by_user_id=run.started_by_user_id,
+        trigger_at=run.trigger_at,
+        input_text=None if brief else run.input_text,
+        input_payload=None if brief else run.input_payload,
+        output_text=None if brief else run.output_text,
+        excerpt=_excerpt(run.output_text),
+        missed_count=run.missed_count,
+        created_at=run.created_at,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        can_manage=can_manage,
+    )
+
+
+def _detail_out(detail: RunDetail) -> AutomationRunOut:
+    out = _run_out(detail.run, can_manage=detail.can_manage)
+    out.agent_run_ids = list(detail.agent_run_ids)
+    return out
+
 
 
 async def _caller_in(
@@ -170,11 +291,18 @@ def _last_run(view: AutomationView) -> AutomationLastRunOut | None:
     )
 
 
+# Markdown marks that mean nothing in a one-line excerpt: heading hashes and list bullets at the
+# start of a line, emphasis and code ticks anywhere. The result itself is still shown as Markdown.
+_LINE_MARKS = re.compile(r"^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|>\s?|\d+\.\s+)", re.MULTILINE)
+_INLINE_MARKS = re.compile(r"(\*\*|__|\*|`+|~~)")
+
+
 def _excerpt(text: str | None, limit: int = 160) -> str | None:
-    """The opening of a result, flattened to one line, for a list row."""
+    """The opening of a result, flattened to one line and stripped of Markdown, for a list row."""
     if not text:
         return text
-    flat = " ".join(text.split())
+    plain = _INLINE_MARKS.sub("", _LINE_MARKS.sub("", text))
+    flat = " ".join(plain.split())
     return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
 
 

@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from armarius.domain.entities.automation import (
@@ -231,6 +231,48 @@ class SqlAutomationRepository(AutomationRepository):
         ).scalars()
         return [_to_entity(m) for m in rows]
 
+    async def get_for_update(self, automation_id: UUID) -> Automation | None:
+        m = (
+            await self._s.execute(
+                select(AutomationModel)
+                .where(AutomationModel.id == automation_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        return _to_entity(m) if m else None
+
+    async def swap_next_run(
+        self, automation_id: UUID, *, expected: datetime, new: datetime | None
+    ) -> bool:
+        """Compare-and-swap on `next_run_at` (R4): of two sweeps that read the same due time,
+        only one moves it, so only one starts the run."""
+        moved = await self._s.execute(
+            update(AutomationModel)
+            .where(
+                AutomationModel.id == automation_id,
+                AutomationModel.next_run_at == expected,
+            )
+            .values(next_run_at=new)
+            .execution_options(synchronize_session=False)
+        )
+        return (moved.rowcount or 0) == 1
+
+    async def placed_on(self, place_ids: Sequence[UUID]) -> Sequence[Automation]:
+        if not place_ids:
+            return []
+        rows = (
+            await self._s.execute(
+                select(AutomationModel)
+                .where(
+                    AutomationModel.place_id.in_(list(place_ids)),
+                    AutomationModel.status != AutomationStatus.ARCHIVED.value,
+                )
+                .order_by(AutomationModel.name)
+            )
+        ).scalars()
+        return [_to_entity(m) for m in rows]
+
 
 class SqlAutomationRunRepository(AutomationRunRepository):
     def __init__(self, session: AsyncSession) -> None:
@@ -306,6 +348,18 @@ class SqlAutomationRunRepository(AutomationRunRepository):
             )
         ).scalars()
         return {m.automation_id: _run_to_entity(m) for m in rows}
+
+    async def running_started_before(self, cutoff: datetime) -> Sequence[AutomationRun]:
+        rows = (
+            await self._s.execute(
+                select(AutomationRunModel).where(
+                    AutomationRunModel.status == AutomationRunStatus.RUNNING.value,
+                    AutomationRunModel.started_at.is_not(None),
+                    AutomationRunModel.started_at < cutoff,
+                )
+            )
+        ).scalars()
+        return [_run_to_entity(m) for m in rows]
 
 
 async def purge_automation_results(session: AsyncSession, workspace_id: UUID) -> list[UUID]:

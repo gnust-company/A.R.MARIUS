@@ -1521,6 +1521,7 @@ class SqlRunRepository(RunRepository):
                 error=run.error,
                 next_action=run.next_action,
                 continuation_attempt=run.continuation_attempt,
+                automation_run_id=run.automation_run_id,
                 accepted_at=run.accepted_at,
                 started_at=run.started_at,
                 finished_at=run.finished_at,
@@ -1566,6 +1567,16 @@ class SqlRunRepository(RunRepository):
         m.last_output_at = run.last_output_at
         await self._s.flush()
         return run
+
+    async def list_by_automation_run(self, automation_run_id: UUID) -> Sequence[Run]:
+        rows = (
+            await self._s.execute(
+                select(RunModel)
+                .where(RunModel.automation_run_id == automation_run_id)
+                .order_by(RunModel.created_at)
+            )
+        ).scalars().all()
+        return [mappers.run_to_entity(m) for m in rows]
 
     async def list_by_task(self, task_id: UUID) -> Sequence[Run]:
         rows = (

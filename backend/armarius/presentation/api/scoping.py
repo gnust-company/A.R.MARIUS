@@ -22,7 +22,7 @@ from uuid import UUID
 from armarius.domain.entities.project import Project
 from armarius.domain.entities.run import Run
 from armarius.domain.entities.task import Task
-from armarius.presentation.api.access import require_member
+from armarius.presentation.api.access import caller_id, require_member
 from armarius.presentation.container import Container
 from armarius.shared.errors import NotFound
 
@@ -81,6 +81,19 @@ async def own_run(container: Container, user: object, run_id: UUID) -> Run:
     if run.task_id is not None:
         try:
             await own_task(container, user, run.task_id)
+        except LookupError as exc:
+            raise NotFound("run_not_found") from exc
+        return run
+
+    # A run of an automation has no agent and no task: it is scoped through its automation, and
+    # only someone who may see that automation may read it (spec 006, R13).
+    if run.automation_run_id is not None:
+        workspace_id = await container.automations.workspace_of_run(run.automation_run_id)
+        if workspace_id is None:
+            raise NotFound("run_not_found")
+        role = await require_member(container, user, workspace_id, not_found="run_not_found")
+        try:
+            await container.automations.run_detail(run.automation_run_id, caller_id(user), role)
         except LookupError as exc:
             raise NotFound("run_not_found") from exc
         return run

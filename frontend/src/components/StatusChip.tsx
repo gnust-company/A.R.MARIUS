@@ -44,6 +44,12 @@ const STATUS_COLORS: Record<string, { text: string; border: string; dot: string 
   active: SUCCESS,
   paused: WARNING,
   archived: FAINT,
+  // Automation run status (spec 006)
+  queued: FAINT,
+  running: GOLD,
+  completed: SUCCESS,
+  failed: DANGER,
+  skipped: WARNING,
 };
 
 export default function StatusChip({ status, label, showDot = true, size = 'sm' }: StatusChipProps) {

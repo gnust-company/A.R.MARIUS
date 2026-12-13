@@ -51,6 +51,15 @@ def machine_topic(machine_id: object) -> str:
     return f"machine:{machine_id}"
 
 
+def automation_topic(automation_id: object) -> str:
+    """One automation's own channel (spec 006, R13): its runs moving, and its access closing.
+
+    Opened only by someone who may see the automation, checked when the stream opens; a private
+    automation's runs never ride a channel the whole workspace hears.
+    """
+    return f"automation:{automation_id}"
+
+
 def patron_topic(user_id: object) -> str:
     """One patron's inbox channel — new items, resolutions, reminders.
 

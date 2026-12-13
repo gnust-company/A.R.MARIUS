@@ -16,6 +16,8 @@ from armarius.application.use_cases.agent_chat import AgentChatService
 from armarius.application.use_cases.approvals import ApprovalService
 from armarius.application.use_cases.artifacts import ArtifactService
 from armarius.application.use_cases.auth import AuthService
+from armarius.application.use_cases.automation_runner import AutomationRunner
+from armarius.application.use_cases.automation_scheduler import AutomationScheduler
 from armarius.application.use_cases.automations import AutomationService
 from armarius.application.use_cases.departure import DepartureService
 from armarius.application.use_cases.enrollment import AgentService
@@ -41,6 +43,7 @@ from armarius.application.use_cases.trace_retention import TraceRetention
 from armarius.application.use_cases.wake_engine import WakeEngine
 from armarius.application.use_cases.workspace_agent import WorkspaceAgentService
 from armarius.application.use_cases.workspaces import WorkspaceService
+from armarius.domain.entities.automation import AutomationRun
 from armarius.domain.entities.project import ProjectThresholds
 from armarius.infrastructure.adapters.daemon_adapter import DaemonAdapter
 from armarius.infrastructure.adapters.echo import EchoAdapter
@@ -54,7 +57,11 @@ from armarius.infrastructure.daemon.run_auth import RunTokenAuthenticator
 from armarius.infrastructure.daemon.workplaces import DaemonWorkplaceService
 from armarius.infrastructure.events.in_memory_bus import InMemoryEventBus
 from armarius.infrastructure.events.task_trace import ControlBusTaskTrace
-from armarius.infrastructure.events.topic_bus import TopicEventBus, machine_topic
+from armarius.infrastructure.events.topic_bus import (
+    TopicEventBus,
+    automation_topic,
+    machine_topic,
+)
 from armarius.infrastructure.events.workspace_trace import ControlBusWorkspaceTrace
 from armarius.infrastructure.persistence.unit_of_work import make_uow
 from armarius.infrastructure.security.jwt import JWTService
@@ -100,6 +107,8 @@ class Container:
     skills: SkillService
     #: Spec 006: automations outside any project.
     automations: AutomationService
+    automation_runner: AutomationRunner
+    automation_scheduler: AutomationScheduler
     jwt_service: JWTService
     daemon_claims: DaemonClaimService
     daemon_enrollment: DaemonEnrollmentService
@@ -134,6 +143,10 @@ def _system_thresholds() -> ProjectThresholds:
 #: Carries the id and nothing else: the list is re-read through a door that filters it by who
 #: may see what (FR-060a), so a private automation's name never rides on a shared channel.
 EVENT_AUTOMATION_CHANGED = "automation.changed"
+#: Pushed on the automation's own channel whenever one of its runs moves (R13).
+EVENT_AUTOMATION_RUN_CHANGED = "automation.run_changed"
+#: Pushed on the automation's own channel when it stops being open to the workspace (R13).
+EVENT_AUTOMATION_ACCESS_REVOKED = "automation.access_revoked"
 
 
 def _announce_automation(bus: TopicEventBus):  # noqa: ANN202
@@ -141,6 +154,35 @@ def _announce_automation(bus: TopicEventBus):  # noqa: ANN202
         await bus.publish(
             f"ws:{workspace_id}", EVENT_AUTOMATION_CHANGED, {"automation_id": str(automation_id)}
         )
+
+    return announce
+
+
+def _revoke_automation(bus: TopicEventBus):  # noqa: ANN202
+    async def revoke(automation_id: UUID) -> None:
+        await bus.publish(automation_topic(automation_id), EVENT_AUTOMATION_ACCESS_REVOKED, {})
+
+    return revoke
+
+
+def _announce_automation_run(bus: TopicEventBus):  # noqa: ANN202
+    """Every move of a run on the automation's own channel; its ending on the workspace's too,
+    so the list's *last run* column moves without a reload (Constitution IV, R13)."""
+
+    async def announce(run: AutomationRun) -> None:
+        if run.automation_id is None:
+            return
+        await bus.publish(
+            automation_topic(run.automation_id),
+            EVENT_AUTOMATION_RUN_CHANGED,
+            {"automation_run_id": str(run.id), "status": run.status.value},
+        )
+        if not run.status.is_open and run.workspace_id is not None:
+            await bus.publish(
+                f"ws:{run.workspace_id}",
+                EVENT_AUTOMATION_CHANGED,
+                {"automation_id": str(run.automation_id)},
+            )
 
     return announce
 
@@ -332,6 +374,15 @@ def build_container() -> Container:
         await onboarding.run_ended(run_id)
         await leader_chat.run_ended(run_id)
         await agent_chat.run_ended(run_id)
+        # A run of an automation carries no conversation; its automation run reads the result
+        # and closes (spec 006, R3).
+        await automation_runner.run_ended(run_id)
+
+    # Built before the claim door so `run_is_over` can tell it; the door is what it hands work to
+    # through the registry, so the order is safe.
+    automation_runner = AutomationRunner(uow_factory, registry, stop_runs=wake_engine.stop_runs)
+    automation_runner.when_a_run_changes(_announce_automation_run(control_bus))
+    automation_scheduler = AutomationScheduler(uow_factory, automation_runner)
 
     # Filled in once the task service exists, a few lines down: the machine's door is built
     # first, and what a run starting means for the *task* is not something that door knows.
@@ -539,7 +590,14 @@ def build_container() -> Container:
         runs=RunQueryService(uow_factory),
         auth=AuthService(uow_factory, workspaces, jwt_service, password_service),
         skills=skills,
-        automations=AutomationService(uow_factory, announce=_announce_automation(control_bus)),
+        automations=AutomationService(
+            uow_factory,
+            announce=_announce_automation(control_bus),
+            revoke=_revoke_automation(control_bus),
+            runner=automation_runner,
+        ),
+        automation_runner=automation_runner,
+        automation_scheduler=automation_scheduler,
         jwt_service=jwt_service,
         daemon_claims=claims,
         daemon_enrollment=DaemonEnrollmentService(

@@ -516,6 +516,23 @@ class WakeEngine:
             run = await uow.runs.get(run_id)
             if run is None or run.status not in ACTIVE_RUN_STATUSES:
                 return
+            if run.marius_id is None and run.automation_run_id is not None:
+                # An automation's run (spec 006): its own row and its wake are all there is to
+                # close. No agent to free, no task to follow up — its automation run reads the
+                # ending through `run_is_over`.
+                run.status = status
+                run.finished_at = utcnow()
+                run.usage_json = usage or {}
+                run.error = error
+                run.session_id_after = session_handle or None
+                await uow.runs.update(run)
+                standing = await uow.wakeups.get_for_run(run_id)
+                if standing is not None and standing.status in PENDING_WAKEUP_STATUSES:
+                    standing.status = WakeupStatus.DONE
+                    standing.updated_at = utcnow()
+                    await uow.wakeups.update(standing)
+                await uow.commit()
+                return
             marius = await uow.mariuses.get(run.marius_id) if run.marius_id else None
             if marius is None:
                 return
@@ -629,7 +646,11 @@ class WakeEngine:
         """
         async with self._uow() as uow:
             run = await uow.runs.get(run_id)
-            if run is None or run.marius_id is None:
+            if run is None:
+                return
+            # An automation's run has no agent but does have a wake and a row to settle when it
+            # is stopped (spec 006). Any other run with no agent was never this engine's.
+            if run.marius_id is None and run.automation_run_id is None:
                 return
             # A run about a task is found through its pair, because the pair is what FR-050
             # arbitrates on. A run about no task has no pair to be found through, and its
@@ -667,7 +688,7 @@ class WakeEngine:
             # Only when this call is what ended the run. The ordinary path already announced
             # its own terminal status in `_finalise`, and repeating it here would put a second
             # identical event on the channel for every single run.
-            if unsettled:
+            if unsettled and run.marius_id is not None:
                 marius = await uow.mariuses.get(run.marius_id)
                 if marius is not None:
                     await self.announce_run(run, marius)
@@ -790,6 +811,8 @@ class WakeEngine:
             run = await uow.runs.get(run_id)
             if run is None:
                 return None
+            if run.marius_id is None and run.automation_run_id is not None:
+                return await self._automation_packet(uow, run)
             marius = await uow.mariuses.get(run.marius_id) if run.marius_id else None
             if marius is None:
                 return None
@@ -812,6 +835,32 @@ class WakeEngine:
             placement_options=tuple(sorted((marius.placement_options or {}).items())),
             conversation=run.conversation_key or "",
             fresh_prompt=fresh,
+        )
+
+    async def _automation_packet(self, uow, run: Run) -> WorkPacket | None:  # noqa: ANN001
+        """The packet of a run with no agent: an automation's (spec 006, R1).
+
+        The prompt was written down when the run was opened, framed and all (R8). The skills and
+        the options are the automation's own. The workspace's built-in skills do **not** ride
+        along: they teach an agent the `/agent/*` doors, and a run with no agent has none of them.
+        """
+        standing = await uow.wakeups.get_for_run(run.id)
+        if standing is None or not standing.prompt:
+            return None
+        ar = await uow.automation_runs.get(run.automation_run_id)
+        automation = await uow.automations.get(ar.automation_id) if ar else None
+        if automation is None:
+            return None
+        if self._skills is None:
+            skills: tuple[SkillBundle, ...] = ()
+        else:
+            skills = self._pack(await self._skills.resolve(list(automation.skill_ids)))
+        return WorkPacket(
+            prompt=standing.prompt,
+            skills=skills,
+            placement_options=tuple(sorted((automation.place_options or {}).items())),
+            conversation="",
+            fresh_prompt="",
         )
 
     async def _bundles(self, marius: Marius) -> tuple[SkillBundle, ...]:
@@ -844,6 +893,11 @@ class WakeEngine:
             return ()
         granted = list(await self._skills.builtins_for(marius.workspace_id))
         granted += await self._skills.resolve(list(marius.skill_ids))
+        return self._pack(granted)
+
+    @staticmethod
+    def _pack(granted: Sequence) -> tuple[SkillBundle, ...]:  # noqa: ANN001
+        """Skills as bundles, de-duplicated, refusing any that could leave its own directory."""
         seen: set[str] = set()
         bundles: list[SkillBundle] = []
         for skill in granted:

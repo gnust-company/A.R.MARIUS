@@ -52,6 +52,9 @@ class WakeSource(StrEnum):
     # on it (FR-070a → FR-046). Without this the worker finishes the job it was first
     # handed and finds out at review that the job changed.
     REQUIREMENT_CHANGED = "requirement_changed"
+    # A run of an automation (spec 006): no agent, no task, no project. It goes straight to the
+    # place its automation chose, and `Run.automation_run_id` says which automation run it is.
+    AUTOMATION = "automation"
 
 
 # A run that is still holding the (agent, task) pair. FR-050 allows at most one at a time,
@@ -88,6 +91,8 @@ class Run:
     error: str | None = None
     next_action: str | None = None
     continuation_attempt: int = 0
+    # The automation run this run carries out (spec 006, R2). Set only on a run with no agent.
+    automation_run_id: UUID | None = None
     # A runtime accepted this run. Says nothing about which one, and must not: the domain
     # layer has no concept of a machine (Constitution III).
     accepted_at: datetime | None = None

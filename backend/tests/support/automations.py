@@ -6,6 +6,8 @@
   fails, or says nothing at all — the three endings an automation run has to read (R3).
 - `SettableClock`: the time the scheduler sees, set and moved by the test (R4).
 - `github_payload`: the sample `pull_request` / `push` bodies under `support/github/`.
+- `machine_of`, `take`, `report`: the machine behind a place asking for work, then saying what
+  the agent said and how the run ended — the daemon's own doors, driven by the test.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ from armarius.application.ports.adapter import (
     MariusAdapter,
 )
 from armarius.domain.entities.run import RunStatus
+from armarius.infrastructure.daemon.claim import GrantedRun, ReportedEvent
+from armarius.infrastructure.daemon.enrollment import MachineIdentity
 from armarius.shared.clock import utcnow
 
 _GITHUB = Path(__file__).resolve().parent / "github"
@@ -125,3 +129,53 @@ class SettableClock:
 def github_payload(name: str) -> dict[str, Any]:
     """`pull_request_opened`, `pull_request_closed` or `push`."""
     return json.loads((_GITHUB / f"{name}.json").read_text(encoding="utf-8"))
+
+
+async def machine_of(place_id: str | UUID) -> MachineIdentity:
+    """The machine a place sits on, as the claim door knows it."""
+    from uuid import uuid4
+
+    from armarius.infrastructure.daemon.models import WorkplaceModel
+    from armarius.infrastructure.database.engine import get_sessionmaker
+
+    async with get_sessionmaker()() as session:
+        place = await session.get(WorkplaceModel, UUID(str(place_id)))
+        assert place is not None, "no such place"
+        return MachineIdentity(
+            machine_id=place.machine_id,
+            owner_user_id=uuid4(),
+            workspace_ids=frozenset({place.workspace_id}),
+            token_expires_at=None,
+        )
+
+
+async def take(place_id: str | UUID, *, slots: int = 4) -> list[GrantedRun]:
+    """The machine behind `place_id` asks for work at that place."""
+    from armarius.main import app
+
+    machine = await machine_of(place_id)
+    return await app.state.container.daemon_claims.claim(
+        machine, workplace_ids=[UUID(str(place_id))], free_slots=slots
+    )
+
+
+async def report(
+    place_id: str | UUID,
+    granted: GrantedRun,
+    *messages: str,
+    status: RunStatus = RunStatus.COMPLETED,
+    error: str = "",
+) -> None:
+    """The machine starts the run, writes one `assistant.message` per message, and ends it."""
+    from armarius.main import app
+
+    claims = app.state.container.daemon_claims
+    machine = await machine_of(place_id)
+    await claims.start(machine, granted.run_id)
+    events = [
+        ReportedEvent(seq=granted.first_seq + i, type=SAID, payload={"text": text})
+        for i, text in enumerate(messages)
+    ]
+    if events:
+        await claims.record(machine, granted.run_id, events)
+    await claims.finish(machine, granted.run_id, status=status, error=error)
