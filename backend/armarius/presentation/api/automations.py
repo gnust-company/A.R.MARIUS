@@ -24,10 +24,12 @@ from armarius.application.use_cases.automations import (
 from armarius.domain.entities.automation import (
     AutomationKind,
     AutomationRun,
+    Delivery,
     TriggerMode,
     Visibility,
 )
 from armarius.domain.entities.membership import WorkspaceRole
+from armarius.infrastructure.security.automation_secrets import SecretKind, derive
 from armarius.presentation.api.access import caller_id, require_member
 from armarius.presentation.api.auth import CurrentUser
 from armarius.presentation.container import Container
@@ -41,9 +43,12 @@ from armarius.presentation.schemas import (
     AutomationRunFileOut,
     AutomationRunIn,
     AutomationRunOut,
+    AutomationSecretOut,
+    DeliveryOut,
     PromptPreviewOut,
     SchedulePreviewIn,
     SchedulePreviewOut,
+    SigningIn,
 )
 from armarius.shared.errors import NotFound
 
@@ -102,6 +107,7 @@ async def create_automation(
                 cron=body.cron,
                 timezone=body.timezone,
                 visibility=visibility,
+                event_filters=body.event_filters,
             ),
         )
     return _full(view)
@@ -145,6 +151,7 @@ async def update_automation(
             cron=body.cron,
             timezone=body.timezone,
             visibility=Visibility(body.visibility) if body.visibility else None,
+            event_filters=body.event_filters,
         ),
     )
     return _full(view)
@@ -158,6 +165,75 @@ async def preview_prompt(
     who, role = await _caller_in(container, user, automation_id)
     return PromptPreviewOut(
         prompt=await container.automations.prompt_preview(automation_id, who, role)
+    )
+
+
+# ── secrets, signing, deliveries (R7, FR-050, FR-054, FR-056) ────────────────────────────
+
+
+@router.get("/automations/{automation_id}/secrets/{kind}", response_model=AutomationSecretOut)
+async def read_secret(
+    automation_id: UUID, kind: SecretKind, container: ContainerDep, user: CurrentUser
+) -> AutomationSecretOut:
+    who, role = await _caller_in(container, user, automation_id)
+    value = await container.automations.secret(automation_id, who, role, kind)
+    return _secret_out(kind, value)
+
+
+@router.post(
+    "/automations/{automation_id}/secrets/{kind}/rotate", response_model=AutomationSecretOut
+)
+async def rotate_secret(
+    automation_id: UUID, kind: SecretKind, container: ContainerDep, user: CurrentUser
+) -> AutomationSecretOut:
+    """A new value; the old one stops working at once (SC-005)."""
+    who, role = await _caller_in(container, user, automation_id)
+    value = await container.automations.rotate(automation_id, who, role, kind)
+    return _secret_out(kind, value)
+
+
+@router.put("/automations/{automation_id}/signing", response_model=AutomationOut)
+async def set_signing(
+    automation_id: UUID, body: SigningIn, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    who, role = await _caller_in(container, user, automation_id)
+    return _full(
+        await container.automations.set_signing(automation_id, who, role, enabled=body.enabled)
+    )
+
+
+@router.get("/automations/{automation_id}/deliveries", response_model=list[DeliveryOut])
+async def list_deliveries(
+    automation_id: UUID,
+    container: ContainerDep,
+    user: CurrentUser,
+    before: datetime | None = None,
+    limit: int = 50,
+) -> list[DeliveryOut]:
+    who, role = await _caller_in(container, user, automation_id)
+    found = await container.automations.deliveries_of(
+        automation_id, who, role, before=before, limit=limit
+    )
+    return [_delivery_out(d, brief=True) for d in found]
+
+
+@router.get("/automation-deliveries/{delivery_id}", response_model=DeliveryOut)
+async def get_delivery(
+    delivery_id: UUID, container: ContainerDep, user: CurrentUser
+) -> DeliveryOut:
+    who, role = await _caller_in_delivery(container, user, delivery_id)
+    d, manages = await container.automations.delivery(delivery_id, who, role)
+    return _delivery_out(d, can_manage=manages)
+
+
+@router.post("/automation-deliveries/{delivery_id}/replay", response_model=DeliveryOut)
+async def replay_delivery(
+    delivery_id: UUID, container: ContainerDep, user: CurrentUser
+) -> DeliveryOut:
+    """A new delivery and a new run from this one's payload (FR-056)."""
+    who, role = await _caller_in_delivery(container, user, delivery_id)
+    return _delivery_out(
+        await container.automations.replay(delivery_id, who, role), can_manage=True
     )
 
 
@@ -236,6 +312,51 @@ async def download_automation_file(
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────────────────
+
+
+def _secret_out(kind: SecretKind, value: str) -> AutomationSecretOut:
+    return AutomationSecretOut(
+        kind=kind.value,
+        value=value,
+        url_path=f"/v1/hooks/automations/{value}" if kind is SecretKind.WEBHOOK else None,
+    )
+
+
+def _delivery_out(d: Delivery, *, brief: bool = False, can_manage: bool = False) -> DeliveryOut:
+    assert d.automation_id is not None
+    replayable = d.signature != "invalid" and d.response_status not in ("invalid", "rejected")
+    return DeliveryOut(
+        id=d.id,
+        automation_id=d.automation_id,
+        received_at=d.received_at,
+        event=d.event,
+        action=d.action,
+        signature=d.signature,
+        idempotency_key=d.idempotency_key,
+        response_status=d.response_status,
+        http_status=d.http_status,
+        reason_code=d.reason_code,
+        automation_run_id=d.automation_run_id,
+        duplicate_of=d.duplicate_of,
+        replay_of=d.replay_of,
+        payload=None if brief else d.payload,
+        headers={} if brief else dict(d.headers),
+        can_replay=can_manage and replayable,
+    )
+
+
+async def _caller_in_delivery(
+    container: Container, user: object, delivery_id: UUID
+) -> tuple[UUID, WorkspaceRole]:
+    workspace_id = await container.automations.workspace_of_delivery(delivery_id)
+    if workspace_id is None:
+        raise NotFound("automation_delivery_not_found")
+    role = await require_member(
+        container, user, workspace_id, not_found="automation_delivery_not_found"
+    )
+    who = caller_id(user)
+    assert who is not None
+    return who, role
 
 
 async def _caller_in_run(
@@ -367,6 +488,13 @@ def _full(view: AutomationView) -> AutomationOut:
         event_filters=a.event_filters,
         config_warnings=a.config_warnings,
         api_enabled=a.api_enabled,
+        has_webhook=a.webhook_nonce is not None,
+        webhook_hint=(
+            derive(SecretKind.WEBHOOK, a.id, a.webhook_nonce)[-4:]
+            if a.webhook_nonce is not None and view.can_manage
+            else None
+        ),
+        signing_enabled=a.signing_nonce is not None,
         created_at=a.created_at,
         updated_at=a.updated_at,
     )

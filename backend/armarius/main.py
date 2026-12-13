@@ -19,6 +19,7 @@ from armarius.presentation.api import (
     daemon,
     events,
     health,
+    hooks,
     inbox,
     invitations,
     leader_chat,
@@ -106,6 +107,7 @@ def create_app() -> FastAPI:
     app.include_router(workspaces.router)
     app.include_router(members.router)
     app.include_router(automations.router)
+    app.include_router(hooks.router)
     app.include_router(invitations.router)
     app.include_router(projects.router)
     app.include_router(leader_chat.router)

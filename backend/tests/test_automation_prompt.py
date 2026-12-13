@@ -82,3 +82,15 @@ async def test_the_preview_door_shows_the_message_a_manual_run_would_send():
         # Somebody who may not see the automation learns nothing about it.
         r = await c.get(f"/v1/automations/{made['id']}/prompt-preview", headers=p["C"].headers)
         assert r.status_code == 404
+
+
+def test_an_event_that_already_ends_with_its_action_is_said_once():
+    message = compose(
+        "x",
+        source=RunSource.WEBHOOK,
+        at=_AT,
+        timezone="UTC",
+        given=RunInput(event="github.pull_request.opened", action="opened", payload={}),
+    )
+    assert "Webhook event: github.pull_request.opened\n" in message
+    assert "opened.opened" not in message

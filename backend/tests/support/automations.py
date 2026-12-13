@@ -179,3 +179,19 @@ async def report(
     if events:
         await claims.record(machine, granted.run_id, events)
     await claims.finish(machine, granted.run_id, status=status, error=error)
+
+
+async def a_webhook_automation(
+    client: AsyncClient,
+    headers: dict[str, str],
+    workspace_id: str | UUID,
+    place_id: str | UUID,
+    **overrides: Any,
+) -> tuple[dict[str, Any], str]:
+    """A Basic automation in webhook mode, and the path its webhook answers on."""
+    made = await a_basic_automation(
+        client, headers, workspace_id, place_id, trigger_mode="webhook", cron=None, **overrides
+    )
+    r = await client.get(f"/v1/automations/{made['id']}/secrets/webhook", headers=headers)
+    assert r.status_code == 200, r.text
+    return made, r.json()["url_path"]

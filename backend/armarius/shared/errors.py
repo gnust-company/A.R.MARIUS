@@ -385,6 +385,12 @@ ENGLISH: dict[str, str] = {
     "automation_prompt_required": "A Basic automation needs a prompt.",
     "automation_place_required": "A Basic automation needs a workplace to run on.",
     "automation_paused": "This automation is paused, so it cannot run.",
+    "automation_secret_not_set": "This automation has no {kind} to show.",
+    "event_filters_invalid": "Those event filters cannot be read: {detail}.",
+    "automation_delivery_not_found": "That webhook delivery was not found.",
+    "delivery_not_replayable": (
+        "That delivery cannot be replayed: its signature failed or it carried no payload."
+    ),
     # Said to an agent handing back files (spec 006 FR-015), so in English and naming the limit.
     "file_too_large": "A file can be at most {max_bytes} bytes; this one is {byte_size}.",
     "too_many_files": "A run can hand back at most {max_files} files.",

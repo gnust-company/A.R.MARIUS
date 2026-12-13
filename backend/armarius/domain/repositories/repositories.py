@@ -12,7 +12,7 @@ from armarius.domain.entities.agent_chat import AgentConversation
 from armarius.domain.entities.approval import Approval
 from armarius.domain.entities.artifact import Artifact
 from armarius.domain.entities.auto_approval import AutoApproval
-from armarius.domain.entities.automation import Automation, AutomationRun, RunFile
+from armarius.domain.entities.automation import Automation, AutomationRun, Delivery, RunFile
 from armarius.domain.entities.checklist_item import ChecklistItem, ChecklistTally
 from armarius.domain.entities.comment import Comment
 from armarius.domain.entities.inbox_item import InboxItem, InboxItemStatus
@@ -968,8 +968,38 @@ class AutomationRepository(ABC):
         """
 
     @abstractmethod
+    async def by_webhook_hash(self, token_hash: str) -> Automation | None:
+        """The automation whose current webhook token hashes to this (R7)."""
+
+    @abstractmethod
     async def placed_on(self, place_ids: Sequence[UUID]) -> Sequence[Automation]:
         """Automations not archived whose Basic place is one of these (FR-011, R13)."""
+
+
+class DuplicateDelivery(Exception):
+    """A delivery with this idempotency key is already recorded for this automation (R10)."""
+
+
+class AutomationDeliveryRepository(ABC):
+    """What outside systems sent to automations' webhooks (spec 006, FR-056)."""
+
+    @abstractmethod
+    async def add(self, delivery: Delivery) -> Delivery:
+        """Record it. Raises `DuplicateDelivery` when its idempotency key was seen before."""
+
+    @abstractmethod
+    async def get(self, delivery_id: UUID) -> Delivery | None: ...
+
+    @abstractmethod
+    async def update(self, delivery: Delivery) -> Delivery: ...
+
+    @abstractmethod
+    async def by_key(self, automation_id: UUID, idempotency_key: str) -> Delivery | None: ...
+
+    @abstractmethod
+    async def list_by_automation(
+        self, automation_id: UUID, *, before: datetime | None = None, limit: int = 50
+    ) -> Sequence[Delivery]: ...
 
 
 class AutomationRunRepository(ABC):

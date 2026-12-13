@@ -8,14 +8,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, ArrowLeft, Check, History, Loader2, Lock, Settings2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, History, Inbox, Loader2, Lock, Settings2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import PageTitle from '@/components/PageTitle'
 import RuntimeOptionFields from '@/components/RuntimeOptionFields'
 import StatusChip from '@/components/StatusChip'
 import RuntimePicker from '@/components/agent/RuntimePicker'
+import DeliveryList from '@/components/automation/DeliveryList'
 import RunsPanel from '@/components/automation/RunsPanel'
+import WebhookPanel from '@/components/automation/WebhookPanel'
+import { draftToFilters, filtersToDraft, type FilterDraft } from '@/components/automation/webhookFilters'
 import ScheduleEditor from '@/components/automation/ScheduleEditor'
 import { AUTOMATION_CHANGED } from '@/components/automation/scheduleText'
 import SkillChips from '@/components/skills/SkillChips'
@@ -51,6 +54,7 @@ interface Draft {
   cron: string
   timezone: string
   visibility: AutomationVisibility
+  eventFilters: FilterDraft[]
 }
 
 const EMPTY: Draft = {
@@ -63,6 +67,7 @@ const EMPTY: Draft = {
   cron: buildCron(DEFAULT_QUICK),
   timezone: 'Asia/Ho_Chi_Minh',
   visibility: 'private',
+  eventFilters: [],
 }
 
 function draftOf(a: AutomationDTO): Draft {
@@ -76,6 +81,7 @@ function draftOf(a: AutomationDTO): Draft {
     cron: a.cron ?? buildCron(DEFAULT_QUICK),
     timezone: a.timezone,
     visibility: a.visibility,
+    eventFilters: filtersToDraft(a.event_filters ?? []),
   }
 }
 
@@ -89,9 +95,11 @@ export default function AutomationDetail() {
   const skills = useAppStore((s) => s.skills)
   const offer = useRuntimeOffer(workspaceId)
   const [params, setParams] = useSearchParams()
-  const tab: 'runs' | 'settings' = creating || params.get('tab') === 'settings' ? 'settings' : 'runs'
+  type Tab = 'runs' | 'deliveries' | 'settings'
+  const asked = params.get('tab')
+  const tab: Tab = creating || asked === 'settings' ? 'settings' : asked === 'deliveries' ? 'deliveries' : 'runs'
   const chosenRun = params.get('run')
-  const showTab = (next: 'runs' | 'settings') =>
+  const showTab = (next: Tab) =>
     setParams(
       (prev) => {
         const out = new URLSearchParams(prev)
@@ -201,6 +209,7 @@ export default function AutomationDetail() {
       cron: draft.trigger === 'schedule' ? draft.cron : null,
       timezone: draft.timezone,
       ...(canSetVisibility ? { visibility: draft.visibility } : {}),
+      ...(draft.trigger === 'webhook' ? { event_filters: draftToFilters(draft.eventFilters) } : {}),
     }
     try {
       if (creating) {
@@ -268,10 +277,13 @@ export default function AutomationDetail() {
 
       {!creating && (
         <div role="tablist" aria-label={t('automation.tabs.label')} className="no-scrollbar -mb-2 flex gap-0.5 overflow-x-auto border-b border-line sm:gap-1">
-          {([
-            ['runs', History],
-            ['settings', Settings2],
-          ] as const).map(([tabId, Icon]) => {
+          {(
+            [
+              ['runs', History],
+              ...(automation?.trigger_mode === 'webhook' ? ([['deliveries', Inbox]] as const) : []),
+              ['settings', Settings2],
+            ] as const
+          ).map(([tabId, Icon]) => {
             const active = tab === tabId
             return (
               <button
@@ -303,6 +315,10 @@ export default function AutomationDetail() {
           personName={personName}
           onRevoked={onRevoked}
         />
+      )}
+
+      {!creating && tab === 'deliveries' && automation && (
+        <DeliveryList automation={automation} onOpenRun={(runId) => chooseRun(runId)} />
       )}
 
       {tab === 'settings' && !canEdit && (
@@ -409,21 +425,18 @@ export default function AutomationDetail() {
           <div role="radiogroup" aria-label={t('automation.form.trigger')} className="flex flex-wrap gap-1.5">
             {(['schedule', 'webhook'] as const).map((mode) => {
               const on = draft.trigger === mode
-              // Webhooks arrive with spec 006 US2; until then a webhook automation would have no
-              // URL to call, so the choice is shown and held back rather than offered half-built.
-              const held = mode === 'webhook' && draft.trigger !== 'webhook'
               return (
                 <button
                   key={mode}
                   type="button"
                   role="radio"
                   aria-checked={on}
-                  disabled={!canEdit || held}
+                  disabled={!canEdit}
                   onClick={() => set({ trigger: mode })}
                   className={cn(
                     'min-h-[36px] rounded-md border px-3 font-body text-[13px] transition-colors',
                     on ? 'border-sapphire bg-sapphire-soft text-ink-strong' : 'border-field-line bg-field text-ink-light hover:border-sapphire',
-                    (held || !canEdit) && 'cursor-not-allowed opacity-60 hover:border-field-line',
+                    !canEdit && 'cursor-not-allowed opacity-60 hover:border-field-line',
                   )}
                 >
                   {t(`automation.trigger.${mode}`)}
@@ -431,8 +444,21 @@ export default function AutomationDetail() {
               )
             })}
           </div>
-          {draft.trigger === 'schedule' && <p className={HINT}>{t('automation.trigger.webhookSoon')}</p>}
+          {draft.trigger === 'webhook' && <p className={HINT}>{t('automation.trigger.webhookHint')}</p>}
         </div>
+
+        {draft.trigger === 'webhook' &&
+          (automation && automation.trigger_mode === 'webhook' ? (
+            <WebhookPanel
+              automation={automation}
+              canEdit={canEdit}
+              filters={draft.eventFilters}
+              onFiltersChange={(eventFilters) => set({ eventFilters })}
+              onChanged={(updated) => setAutomation(updated)}
+            />
+          ) : (
+            <p className={HINT}>{t('automation.webhook.saveFirst')}</p>
+          ))}
 
         {draft.trigger === 'schedule' && workspaceId && (
           <ScheduleEditor

@@ -1414,6 +1414,7 @@ class AutomationCreateIn(BaseModel):
     cron: str | None = None
     timezone: str = "Asia/Ho_Chi_Minh"
     visibility: Literal["private", "workspace"] = "private"
+    event_filters: list[dict] | None = None
 
 
 class AutomationPatchIn(BaseModel):
@@ -1428,6 +1429,8 @@ class AutomationPatchIn(BaseModel):
     cron: str | None = None
     timezone: str | None = None
     visibility: Literal["private", "workspace"] | None = None
+    # Webhook mode (FR-055); an empty list clears every filter.
+    event_filters: list[dict] | None = None
 
 
 class SchedulePreviewIn(BaseModel):
@@ -1501,6 +1504,39 @@ class AutomationFileReceiptOut(AutomationRunFileOut):
     created: bool = True
 
 
+class AutomationSecretOut(BaseModel):
+    """A secret's full value, for a manager to copy (R7). The webhook's comes with its path."""
+
+    kind: str
+    value: str
+    url_path: str | None = None
+
+
+class SigningIn(BaseModel):
+    enabled: bool
+
+
+class DeliveryOut(BaseModel):
+    """One request an outside system sent (FR-056). `payload` and `headers` in the detail only."""
+
+    id: UUID
+    automation_id: UUID
+    received_at: datetime | None = None
+    event: str
+    action: str | None = None
+    signature: str
+    idempotency_key: str | None = None
+    response_status: str
+    http_status: int
+    reason_code: str | None = None
+    automation_run_id: UUID | None = None
+    duplicate_of: UUID | None = None
+    replay_of: UUID | None = None
+    payload: Any = None
+    headers: dict[str, str] = Field(default_factory=dict)
+    can_replay: bool = False
+
+
 class AutomationRunIn(BaseModel):
     input_text: str | None = None
 
@@ -1542,5 +1578,10 @@ class AutomationOut(AutomationListItemOut):
     event_filters: list[dict] = Field(default_factory=list)
     config_warnings: list[dict] = Field(default_factory=list)
     api_enabled: bool = False
+    # Never a secret here (FR-050): whether there is a URL, its last four characters for a
+    # manager to recognise it by, and whether signing is on.
+    has_webhook: bool = False
+    webhook_hint: str | None = None
+    signing_enabled: bool = False
     created_at: datetime | None = None
     updated_at: datetime | None = None

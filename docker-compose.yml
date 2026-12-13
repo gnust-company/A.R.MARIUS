@@ -88,6 +88,9 @@ services:
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       JWT_ACCESS_EXPIRE_MINUTES: ${JWT_ACCESS_EXPIRE_MINUTES:-30}
       JWT_REFRESH_EXPIRE_DAYS: ${JWT_REFRESH_EXPIRE_DAYS:-7}
+      # Automation webhook URLs, run-API keys and signing secrets are derived from this
+      # (spec 006, R7). Its own key, never JWT_SECRET; override in production.
+      AUTOMATION_SECRET: ${AUTOMATION_SECRET:-change-me-automation-secret-dev-only}
       # How often the orchestration loop looks for projects that are due a sweep
       # (spec 001 FR-052). Much shorter than any project's own rhythm — the loop ticks,
       # each project decides. Exposed so a verification run can watch the cadence without

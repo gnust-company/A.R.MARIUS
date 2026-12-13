@@ -11,6 +11,7 @@ from armarius.infrastructure.daemon.placement import SqlPlacementRepository
 from armarius.infrastructure.daemon.queue_view import SqlQueueView
 from armarius.infrastructure.database.engine import get_sessionmaker
 from armarius.infrastructure.persistence.automation_repositories import (
+    SqlAutomationDeliveryRepository,
     SqlAutomationRepository,
     SqlAutomationRunRepository,
     SqlRunFileRepository,
@@ -94,6 +95,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.automations = SqlAutomationRepository(s)
         self.automation_runs = SqlAutomationRunRepository(s)
         self.automation_run_files = SqlRunFileRepository(s)
+        self.automation_deliveries = SqlAutomationDeliveryRepository(s)
         return self
 
     async def __aexit__(

@@ -65,6 +65,10 @@ _NEEDS_NO_GUARD: dict[tuple[str, str], str] = {
     ("PATCH", "/v1/automations/{automation_id}"): "ngoài mọi dự án",
     ("POST", "/v1/automations/{automation_id}/runs"): "ngoài mọi dự án",
     ("POST", "/v1/automation-runs/{automation_run_id}/cancel"): "ngoài mọi dự án",
+    ("POST", "/v1/automations/{automation_id}/secrets/{kind}/rotate"): "ngoài mọi dự án",
+    ("PUT", "/v1/automations/{automation_id}/signing"): "ngoài mọi dự án",
+    ("POST", "/v1/automation-deliveries/{delivery_id}/replay"): "ngoài mọi dự án",
+    ("POST", "/v1/hooks/automations/{token}"): "ngoài mọi dự án; không có người dùng, chỉ có token",
     ("DELETE", "/v1/workspaces/{workspace_id}/members/{user_id}"): "tầng trên dự án",
     ("POST", "/v1/workspaces/{workspace_id}/leave"): "tầng trên dự án",
     # Gỡ một máy là thu lại giấy tờ của nó (FR-001d). Một máy thuộc về không gian làm
