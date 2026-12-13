@@ -15,6 +15,7 @@ from armarius.infrastructure.database.migrations import ensure_schema
 from armarius.presentation.api import (
     agent,
     auth,
+    automations,
     daemon,
     events,
     health,
@@ -101,6 +102,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(workspaces.router)
     app.include_router(members.router)
+    app.include_router(automations.router)
     app.include_router(invitations.router)
     app.include_router(projects.router)
     app.include_router(leader_chat.router)

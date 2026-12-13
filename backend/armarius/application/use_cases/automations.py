@@ -1,0 +1,456 @@
+"""Make, read and change automations (spec 006, T009).
+
+A Basic automation carries a **virtual agent** (R1): an ordinary `mariuses` row marked with the
+automation's id, placed like any agent, holding the chosen skills. It is made in the same
+transaction as the automation, so there is never an automation without its agent or an agent
+without its automation.
+
+Rights are read once per call and asked of the entity (`may_view`, `may_manage`), never
+re-derived here:
+
+- cannot see it → **not found**, the same answer as no such automation (Constitution I);
+- may see it but not manage it → **403** `automation_manage_required`;
+- the place is read **as the person making the change** (FR-011), and only when the place
+  changes: a member editing the prompt of an automation an owner put on somebody else's machine
+  is not refused for a choice they did not make (R13).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from croniter import croniter
+
+from armarius.application.ports.unit_of_work import UnitOfWork
+from armarius.application.use_cases.enrollment import PlacementNotReady, make_virtual_agent
+from armarius.application.use_cases.types import UowFactory
+from armarius.domain.entities.automation import (
+    DEFAULT_TIMEZONE,
+    NAME_MAX,
+    Automation,
+    AutomationKind,
+    AutomationRun,
+    AutomationStatus,
+    TriggerMode,
+    Visibility,
+    new_status_for,
+)
+from armarius.domain.entities.marius import Marius
+from armarius.domain.entities.membership import WorkspaceRole
+from armarius.domain.entities.placement import PLACEMENT_CARRIES_NOTHING
+from armarius.shared.clock import utcnow
+from armarius.shared.errors import BadRequest, Forbidden, NotFound
+
+#: How many upcoming runs a schedule preview shows (FR-040).
+PREVIEW_COUNT = 5
+
+#: Called after an automation is made or changed, with its workspace and id. The container wires
+#: it to the workspace's event channel; the list screens re-read on it (Constitution IV).
+Announce = Callable[[UUID, UUID], Awaitable[None]]
+
+
+class InvalidSchedule(BadRequest):
+    """The cron expression or the timezone cannot be read (FR-040) — 422."""
+
+
+class AutomationInvalid(BadRequest):
+    """What was sent cannot be made into an automation (empty name, missing prompt…) — 422."""
+
+
+@dataclass
+class AutomationView:
+    """One automation as one caller may see it."""
+
+    automation: Automation
+    can_manage: bool
+    can_set_visibility: bool
+    place_id: UUID | None = None
+    skill_ids: list[str] = field(default_factory=list)
+    options: dict[str, str] = field(default_factory=dict)
+    last_run: AutomationRun | None = None
+
+
+@dataclass
+class BasicSpec:
+    """What a person sends to make or change a Basic automation. `None` means *leave it*."""
+
+    name: str | None = None
+    place_id: UUID | None = None
+    skill_ids: list[str] | None = None
+    options: dict[str, str] | None = None
+    prompt: str | None = None
+    trigger_mode: TriggerMode | None = None
+    cron: str | None = None
+    timezone: str | None = None
+    visibility: Visibility | None = None
+
+
+# ── schedules ────────────────────────────────────────────────────────────────────────────
+
+
+def read_schedule(cron: str | None, timezone: str | None) -> tuple[str, ZoneInfo]:
+    """A five-field cron and a real IANA zone, or a refusal naming which one is wrong."""
+    expression = " ".join((cron or "").split())
+    if len(expression.split(" ")) != 5 or not croniter.is_valid(expression):
+        raise InvalidSchedule("cron_invalid")
+    try:
+        zone = ZoneInfo((timezone or "").strip())
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise InvalidSchedule("timezone_unknown") from exc
+    return expression, zone
+
+
+def upcoming(cron: str, timezone: str, *, after: datetime, count: int) -> list[datetime]:
+    """The next `count` times the schedule fires, in UTC, strictly after `after`.
+
+    Computed in the automation's own zone, so *8:00 on weekdays* means 8:00 there, daylight
+    saving included, and converted to UTC for storage.
+    """
+    expression, zone = read_schedule(cron, timezone)
+    walker = croniter(expression, after.astimezone(zone))
+    return [walker.get_next(datetime).astimezone(UTC) for _ in range(count)]
+
+
+def schedule_preview(cron: str, timezone: str, *, now: datetime | None = None) -> list[datetime]:
+    return upcoming(cron, timezone, after=now or utcnow(), count=PREVIEW_COUNT)
+
+
+def next_run_for(a: Automation, now: datetime) -> datetime | None:
+    """When an automation fires next: only an active one on a schedule ever does."""
+    if a.status is not AutomationStatus.ACTIVE or a.trigger_mode is not TriggerMode.SCHEDULE:
+        return None
+    if not a.cron:
+        return None
+    return upcoming(a.cron, a.timezone, after=now, count=1)[0]
+
+
+# ── the service ──────────────────────────────────────────────────────────────────────────
+
+
+class AutomationService:
+    def __init__(
+        self,
+        uow_factory: UowFactory,
+        *,
+        announce: Announce | None = None,
+        clock: Callable[[], datetime] = utcnow,
+    ) -> None:
+        self._uow = uow_factory
+        self._announce = announce
+        self._now = clock
+
+    # ── reads ────────────────────────────────────────────────────────────────
+
+    async def list_for(
+        self, workspace_id: UUID, user_id: UUID, role: WorkspaceRole, *, archived: bool = False
+    ) -> list[AutomationView]:
+        async with self._uow() as uow:
+            found = await uow.automations.list_visible(
+                workspace_id, user_id, role, archived=archived
+            )
+            latest = await uow.automation_runs.latest_of([a.id for a in found])
+        return [
+            AutomationView(
+                automation=a,
+                can_manage=a.may_manage(user_id, role),
+                can_set_visibility=a.may_set_visibility(user_id),
+                last_run=latest.get(a.id),
+            )
+            for a in found
+        ]
+
+    async def view(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None
+    ) -> AutomationView:
+        async with self._uow() as uow:
+            a = await self._visible(uow, automation_id, user_id, role)
+            agent = await _basic_agent(uow, a)
+            place = (await uow.placements.placed_at([agent.id])).get(agent.id) if agent else None
+            latest = await uow.automation_runs.latest_of([a.id])
+        return AutomationView(
+            automation=a,
+            can_manage=a.may_manage(user_id, role),
+            can_set_visibility=a.may_set_visibility(user_id),
+            place_id=place.id if place else None,
+            skill_ids=list(agent.skill_ids) if agent else [],
+            options=dict(agent.placement_options) if agent else {},
+            last_run=latest.get(a.id),
+        )
+
+    async def workspace_of(self, automation_id: UUID) -> UUID | None:
+        """Which workspace an automation is in — for the door's membership check, nothing else."""
+        async with self._uow() as uow:
+            a = await uow.automations.get(automation_id)
+        return a.workspace_id if a else None
+
+    # ── writes ───────────────────────────────────────────────────────────────
+
+    async def create_basic(
+        self, workspace_id: UUID, user_id: UUID, role: WorkspaceRole, spec: BasicSpec
+    ) -> AutomationView:
+        now = self._now()
+        name = _name(spec.name)
+        prompt = _prompt(spec.prompt)
+        trigger = spec.trigger_mode or TriggerMode.SCHEDULE
+        timezone = (spec.timezone or DEFAULT_TIMEZONE).strip()
+        cron = _schedule_for(trigger, spec.cron, timezone)
+        if spec.place_id is None:
+            raise AutomationInvalid("automation_place_required")
+        status, reason = new_status_for(AutomationKind.BASIC)
+        a = Automation(
+            workspace_id=workspace_id,
+            kind=AutomationKind.BASIC,
+            name=name,
+            created_by_user_id=user_id,
+            status=status,
+            status_reason_code=reason,
+            visibility=spec.visibility or Visibility.PRIVATE,
+            trigger_mode=trigger,
+            cron=cron,
+            timezone=timezone,
+            prompt=prompt,
+            created_at=now,
+            updated_at=now,
+        )
+        a.next_run_at = next_run_for(a, now)
+        async with self._uow() as uow:
+            if await uow.workspaces.get(workspace_id) is None:
+                raise NotFound("workspace_not_found")
+            skills = await _skills_of(uow, workspace_id, spec.skill_ids or [])
+            placement, chosen = await _usable_place(
+                uow, workspace_id, spec.place_id, user_id, spec.options or {}
+            )
+            await uow.automations.add(a)
+            await make_virtual_agent(
+                uow,
+                automation_id=a.id,
+                workspace_id=workspace_id,
+                owner_user_id=str(user_id),
+                placement=placement,
+                chosen=chosen,
+                skills=skills,
+                now=now,
+            )
+            await uow.commit()
+        await self._changed(a)
+        return await self.view(a.id, user_id, role)
+
+    async def create_workflow(
+        self,
+        workspace_id: UUID,
+        user_id: UUID,
+        role: WorkspaceRole,
+        *,
+        name: str | None,
+        trigger_mode: TriggerMode | None,
+        cron: str | None,
+        timezone: str | None,
+        visibility: Visibility | None = None,
+    ) -> AutomationView:
+        """An empty Workflow, paused until its first graph is enabled (FR-005)."""
+        now = self._now()
+        trigger = trigger_mode or TriggerMode.SCHEDULE
+        zone = (timezone or DEFAULT_TIMEZONE).strip()
+        status, reason = new_status_for(AutomationKind.WORKFLOW)
+        a = Automation(
+            workspace_id=workspace_id,
+            kind=AutomationKind.WORKFLOW,
+            name=_name(name),
+            created_by_user_id=user_id,
+            status=status,
+            status_reason_code=reason,
+            visibility=visibility or Visibility.PRIVATE,
+            trigger_mode=trigger,
+            cron=_schedule_for(trigger, cron, zone),
+            timezone=zone,
+            draft_graph={"schema": 1, "blocks": [], "edges": []},
+            created_at=now,
+            updated_at=now,
+        )
+        async with self._uow() as uow:
+            if await uow.workspaces.get(workspace_id) is None:
+                raise NotFound("workspace_not_found")
+            await uow.automations.add(a)
+            await uow.commit()
+        await self._changed(a)
+        return await self.view(a.id, user_id, role)
+
+    async def update_basic(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None, spec: BasicSpec
+    ) -> AutomationView:
+        now = self._now()
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+            if spec.visibility is not None and spec.visibility is not a.visibility:
+                if not a.may_set_visibility(user_id):
+                    raise Forbidden("automation_visibility_creator_only")
+                a.visibility = spec.visibility
+            if spec.name is not None:
+                a.name = _name(spec.name)
+            if spec.timezone is not None:
+                a.timezone = spec.timezone.strip()
+            if spec.trigger_mode is not None:
+                a.trigger_mode = spec.trigger_mode
+            if spec.cron is not None:
+                a.cron = spec.cron
+            if a.trigger_mode is TriggerMode.SCHEDULE:
+                a.cron = _schedule_for(TriggerMode.SCHEDULE, a.cron, a.timezone)
+            else:
+                read_schedule("0 0 * * *", a.timezone)  # the zone still has to be real
+            if a.kind is AutomationKind.BASIC:
+                if spec.prompt is not None:
+                    a.prompt = _prompt(spec.prompt)
+                await self._update_agent(uow, a, user_id, spec, now)
+            elif any(
+                v is not None for v in (spec.prompt, spec.place_id, spec.skill_ids, spec.options)
+            ):
+                raise AutomationInvalid("automation_basic_only")
+            a.next_run_at = next_run_for(a, now)
+            a.updated_at = now
+            await uow.automations.update(a)
+            await uow.commit()
+        await self._changed(a)
+        return await self.view(automation_id, user_id, role)
+
+    # ── helpers ──────────────────────────────────────────────────────────────
+
+    async def _update_agent(
+        self, uow: UnitOfWork, a: Automation, user_id: UUID, spec: BasicSpec, now: datetime
+    ) -> None:
+        agent = await _basic_agent(uow, a)
+        if agent is None:  # pragma: no cover - made in the same transaction as the automation
+            raise NotFound("automation_not_found")
+        assert a.workspace_id is not None
+        if spec.skill_ids is not None:
+            skills = await _skills_of(uow, a.workspace_id, spec.skill_ids)
+            agent.skill_ids = list(skills.keys())
+            agent.skills = list(skills.values())
+            # A person saving the skills has seen the warning about a deleted one (T055).
+            a.config_warnings = [
+                w for w in a.config_warnings if w.get("code") != "skill_removed"
+            ]
+        current = (await uow.placements.placed_at([agent.id])).get(agent.id)
+        moved = spec.place_id is not None and (current is None or current.id != spec.place_id)
+        if moved:
+            assert spec.place_id is not None
+            # The place is checked as the person changing it, and only because it changed (R13).
+            placement, chosen = await _usable_place(
+                uow, a.workspace_id, spec.place_id, user_id, spec.options or {}
+            )
+            await uow.placements.reattach_virtual(agent.id, a.workspace_id, placement.id)
+            agent.adapter_type = placement.carried_by or agent.adapter_type
+            agent.placement_options = chosen
+        elif spec.options is not None and current is not None:
+            # Same place, new settings: what the place offers decides, as on an agent (FR-007k).
+            placement = await uow.placements.get(a.workspace_id, current.id)
+            if placement is not None:
+                chosen = dict(spec.options)
+                placement.refuse_unchosen(chosen)
+                agent.placement_options = chosen
+        agent.updated_at = now
+        await uow.mariuses.update(agent)
+
+    async def _visible(
+        self, uow: UnitOfWork, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None
+    ) -> Automation:
+        a = await uow.automations.get(automation_id)
+        if a is None or not a.may_view(user_id, role):
+            raise NotFound("automation_not_found")
+        return a
+
+    async def _managed(
+        self, uow: UnitOfWork, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None
+    ) -> Automation:
+        a = await self._visible(uow, automation_id, user_id, role)
+        if not a.may_manage(user_id, role):
+            raise Forbidden("automation_manage_required")
+        if a.status is AutomationStatus.ARCHIVED:
+            raise AutomationInvalid("automation_archived")
+        return a
+
+    async def _changed(self, a: Automation) -> None:
+        if self._announce is not None and a.workspace_id is not None:
+            await self._announce(a.workspace_id, a.id)
+
+
+# ── small rules ──────────────────────────────────────────────────────────────────────────
+
+
+def _name(raw: str | None) -> str:
+    name = (raw or "").strip()
+    if not name:
+        raise AutomationInvalid("automation_name_required")
+    if len(name) > NAME_MAX:
+        raise AutomationInvalid("automation_name_too_long", most=NAME_MAX)
+    return name
+
+
+def _prompt(raw: str | None) -> str:
+    # Kept exactly as written — only checked for being there (FR-013).
+    if raw is None or not raw.strip():
+        raise AutomationInvalid("automation_prompt_required")
+    return raw
+
+
+def _schedule_for(trigger: TriggerMode, cron: str | None, timezone: str) -> str | None:
+    if trigger is TriggerMode.SCHEDULE:
+        expression, _ = read_schedule(cron, timezone)
+        return expression
+    read_schedule("0 0 * * *", timezone)  # a webhook automation still has a real timezone
+    return cron.strip() if cron and cron.strip() else None
+
+
+async def _basic_agent(uow: UnitOfWork, a: Automation) -> Marius | None:
+    if a.kind is not AutomationKind.BASIC:
+        return None
+    for agent in await uow.mariuses.for_automation(a.id):
+        if agent.automation_block_key is None:
+            return agent
+    return None
+
+
+async def _skills_of(
+    uow: UnitOfWork, workspace_id: UUID, skill_ids: Sequence[str]
+) -> Mapping[str, str]:
+    """id → name for skills of this workspace, in the order given (FR-012)."""
+    wanted: list[UUID] = []
+    for raw in dict.fromkeys(skill_ids):
+        try:
+            wanted.append(UUID(str(raw)))
+        except ValueError as exc:
+            raise AutomationInvalid("skill_not_in_workspace") from exc
+    found = {s.id: s for s in await uow.skills.list_by_ids(wanted)}
+    out: dict[str, str] = {}
+    for sid in wanted:
+        skill = found.get(sid)
+        if skill is None or skill.workspace_id not in (workspace_id, None):
+            raise AutomationInvalid("skill_not_in_workspace")
+        out[str(sid)] = skill.name
+    return out
+
+
+async def _usable_place(
+    uow: UnitOfWork,
+    workspace_id: UUID,
+    place_id: UUID,
+    user_id: UUID,
+    options: Mapping[str, Any],
+):  # noqa: ANN202 - Placement, kept out of the import list on purpose
+    """The place, read as `user_id` (FR-011, FR-025): refused the way agent creation refuses."""
+    placement = await uow.placements.get(workspace_id, place_id, for_user_id=user_id)
+    if placement is None:
+        raise NotFound("placement_not_found")
+    if not placement.ready:
+        raise PlacementNotReady(
+            "placement_not_ready", reason=placement.not_ready_reason or "unknown"
+        )
+    chosen = {str(k): str(v) for k, v in options.items()}
+    placement.refuse_unchosen(chosen)
+    if not placement.carried_by:
+        raise PlacementNotReady("placement_not_ready", reason=PLACEMENT_CARRIES_NOTHING)
+    return placement, chosen

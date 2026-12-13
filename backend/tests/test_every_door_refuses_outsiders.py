@@ -33,6 +33,8 @@ from armarius.infrastructure.database.engine import get_sessionmaker
 from armarius.infrastructure.database.models import OnboardingSessionModel, RunModel
 from armarius.main import app
 from armarius.shared.clock import utcnow
+from tests.support.agents import ready_workplace
+from tests.support.automations import a_basic_automation
 from tests.support.work import a_project, a_task
 from tests.test_workspace_scope_sweep import (
     _HTTP_METHODS,
@@ -131,6 +133,9 @@ async def test_no_door_reached_through_a_project_task_or_run_answers_an_outsider
             "seq": "1",
         }
         seeds["session_id"] = await _an_onboarding_session(ws_a)
+        # A real automation of A's (spec 006), so its doors are aimed at a row that exists.
+        automation = await a_basic_automation(c, ha, ws_a, await ready_workplace(ws_a))
+        seeds["automation_id"] = automation["id"]
         hc, _ = await _register(c, "door-c@armarius.dev")
 
         spec = app.openapi()

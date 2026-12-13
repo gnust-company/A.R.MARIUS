@@ -1,0 +1,442 @@
+// One automation (spec 006): its settings, as its viewer may see them (FR-060a).
+//
+// The same form makes a new Basic automation (`/automation/new`) and edits one: a Basic
+// automation cannot exist without a place to run and a prompt, so there is no half-made one to
+// open first. Managers edit; anybody else the creator opened it to reads it. Who may choose
+// who sees it is its creator alone, not even an owner.
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { AlertTriangle, ArrowLeft, Check, Loader2, Lock } from 'lucide-react'
+
+import PageTitle from '@/components/PageTitle'
+import RuntimeOptionFields from '@/components/RuntimeOptionFields'
+import StatusChip from '@/components/StatusChip'
+import RuntimePicker from '@/components/agent/RuntimePicker'
+import ScheduleEditor from '@/components/automation/ScheduleEditor'
+import { AUTOMATION_CHANGED } from '@/components/automation/scheduleText'
+import SkillChips from '@/components/skills/SkillChips'
+import { onWorkspaceEvent } from '@/hooks/use-workspace-events'
+import { useRuntimeOffer } from '@/hooks/use-runtime-offer'
+import {
+  createAutomation,
+  getAutomation,
+  listMembers,
+  updateAutomation,
+  type AutomationDTO,
+  type AutomationTrigger,
+  type AutomationVisibility,
+} from '@/lib/api'
+import { buildCron, DEFAULT_QUICK } from '@/lib/cron'
+import { errorText } from '@/lib/errors'
+import { notifyLoadFailed } from '@/lib/notify'
+import { peopleIndex, whoDid, type PeopleIndex } from '@/lib/people'
+import { MACHINE_LINKED, WORKPLACES_REPORTED } from '@/lib/sse'
+import { cn, wsHref } from '@/lib/utils'
+import { useAppStore } from '@/store/appStore'
+
+const LABEL = 'mb-1.5 block font-body text-[13px] font-semibold text-ink'
+const HINT = 'mt-1.5 font-body text-[12px] leading-relaxed text-ink-muted'
+
+interface Draft {
+  name: string
+  placeId: string | null
+  options: Record<string, string>
+  skillIds: string[]
+  prompt: string
+  trigger: AutomationTrigger
+  cron: string
+  timezone: string
+  visibility: AutomationVisibility
+}
+
+const EMPTY: Draft = {
+  name: '',
+  placeId: null,
+  options: {},
+  skillIds: [],
+  prompt: '',
+  trigger: 'schedule',
+  cron: buildCron(DEFAULT_QUICK),
+  timezone: 'Asia/Ho_Chi_Minh',
+  visibility: 'private',
+}
+
+function draftOf(a: AutomationDTO): Draft {
+  return {
+    name: a.name,
+    placeId: a.place_id ?? null,
+    options: { ...a.options },
+    skillIds: [...a.skill_ids],
+    prompt: a.prompt ?? '',
+    trigger: a.trigger_mode,
+    cron: a.cron ?? buildCron(DEFAULT_QUICK),
+    timezone: a.timezone,
+    visibility: a.visibility,
+  }
+}
+
+export default function AutomationDetail() {
+  const { t } = useTranslation()
+  const { workspaceId, id } = useParams()
+  const creating = id === undefined
+  const navigate = useNavigate()
+  const me = useAppStore((s) => s.currentUser?.id)
+  const myRole = useAppStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.myRole)
+  const skills = useAppStore((s) => s.skills)
+  const offer = useRuntimeOffer(workspaceId)
+
+  const [automation, setAutomation] = useState<AutomationDTO | null>(null)
+  const [draft, setDraft] = useState<Draft>(EMPTY)
+  const [people, setPeople] = useState<PeopleIndex>(() => new Map())
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  const load = useCallback(() => {
+    if (!workspaceId) return
+    const reads: [Promise<AutomationDTO | null>, ReturnType<typeof listMembers>] = [
+      creating ? Promise.resolve(null) : getAutomation(id!),
+      listMembers(workspaceId),
+    ]
+    Promise.all(reads)
+      .then(([found, members]) => {
+        setPeople(peopleIndex(members))
+        if (found) {
+          setAutomation(found)
+          setDraft(draftOf(found))
+        }
+        setLoadError(null)
+      })
+      .catch((e) => {
+        notifyLoadFailed(e)
+        setLoadError(errorText(e, t))
+      })
+  }, [workspaceId, id, creating, t])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  // Machines come and go, and somebody else may change this automation: re-read on the push.
+  useEffect(
+    () =>
+      onWorkspaceEvent((event) => {
+        if (event.type === WORKPLACES_REPORTED || event.type === MACHINE_LINKED) offer.reload()
+        if (!creating && event.type === AUTOMATION_CHANGED && event.payload?.automation_id === id && !saving) {
+          getAutomation(id!)
+            .then((found) => setAutomation(found))
+            .catch(() => undefined)
+        }
+      }),
+    [offer, creating, id, saving],
+  )
+
+  const canEdit = creating || Boolean(automation?.can_manage)
+  const canSetVisibility = creating || Boolean(automation?.can_set_visibility)
+  const chosenPlace = offer.ready.find((w) => w.id === draft.placeId)
+  const placeGone = !creating && draft.placeId !== null && !offer.loading && !chosenPlace
+  const set = (patch: Partial<Draft>) => {
+    setSaved(false)
+    setDraft((d) => ({ ...d, ...patch }))
+  }
+  const complete = draft.name.trim() !== '' && draft.placeId !== null && draft.prompt.trim() !== ''
+
+  const placeLabel = useMemo(() => {
+    for (const m of offer.machines) {
+      const w = m.workplaces.find((p) => p.id === draft.placeId)
+      if (w) return `${w.cli_kind} · ${m.display_name}`
+    }
+    return null
+  }, [offer.machines, draft.placeId])
+
+  async function save() {
+    if (!workspaceId || !complete) {
+      setSaveError(t('automation.form.required'))
+      return
+    }
+    setSaving(true)
+    setSaveError(null)
+    const body = {
+      name: draft.name.trim(),
+      place_id: draft.placeId ?? undefined,
+      options: draft.options,
+      skill_ids: draft.skillIds,
+      prompt: draft.prompt,
+      trigger_mode: draft.trigger,
+      cron: draft.trigger === 'schedule' ? draft.cron : null,
+      timezone: draft.timezone,
+      ...(canSetVisibility ? { visibility: draft.visibility } : {}),
+    }
+    try {
+      if (creating) {
+        const made = await createAutomation(workspaceId, { ...body, kind: 'basic', name: body.name })
+        navigate(wsHref(workspaceId, `/automation/${made.id}`), { replace: true })
+        return
+      }
+      const updated = await updateAutomation(id!, body)
+      setAutomation(updated)
+      setDraft(draftOf(updated))
+      setSaved(true)
+    } catch (e) {
+      setSaveError(errorText(e, t))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto flex w-full max-w-[900px] flex-col gap-4 pb-10">
+        <BackLink workspaceId={workspaceId} />
+        <div className="flex items-start gap-2 rounded-md border border-danger/30 bg-danger-soft px-4 py-3 font-body text-body-sm text-danger" role="alert">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0">{loadError}</span>
+        </div>
+      </div>
+    )
+  }
+
+  if (!creating && !automation) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-16 font-body text-body-md text-ink-muted">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> {t('automation.loading')}
+      </div>
+    )
+  }
+
+  const creator = automation
+    ? whoDid(people, automation.created_by, me, { you: t('automation.you'), departed: t('people.departed') })
+    : null
+
+  return (
+    <div className="mx-auto flex w-full max-w-[900px] flex-col gap-6 pb-10">
+      <BackLink workspaceId={workspaceId} />
+      <PageTitle
+        eyebrow={creating ? t('automation.chooseKind.eyebrow') : t(`automation.kind.${automation!.kind}`)}
+        title={creating ? t('automation.form.newTitle') : automation!.name}
+        subtitle={creator ? t('automation.detail.createdBy', { name: creator }) : t('automation.kind.basicHint')}
+        actions={
+          automation && (
+            <span className="flex flex-col items-start gap-1 md:items-end">
+              <StatusChip status={automation.status} label={t(`automation.status.${automation.status}`)} size="md" />
+              {automation.status_reason_code && (
+                <span className="font-body text-[12px] text-ink-muted">
+                  {t(`automation.reason.${automation.status_reason_code}`, { defaultValue: '' })}
+                </span>
+              )}
+            </span>
+          )
+        }
+      />
+
+      {!canEdit && (
+        <p className="flex items-start gap-2 rounded-md border border-line bg-canvas-deep px-4 py-3 font-body text-body-sm text-ink-light">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          {t('automation.form.readOnly')}
+        </p>
+      )}
+
+      <section className="surface grid gap-6 px-4 py-5 sm:px-6" aria-label={t('automation.detail.settings')}>
+        <h2 className="font-display text-[19px] font-normal text-ink-strong">{t('automation.detail.settings')}</h2>
+
+        <div>
+          <label htmlFor="automation-name" className={LABEL}>
+            {t('automation.form.name')} <span className="text-danger">*</span>
+          </label>
+          <input
+            id="automation-name"
+            className="field"
+            maxLength={120}
+            value={draft.name}
+            disabled={!canEdit}
+            placeholder={t('automation.form.namePlaceholder')}
+            onChange={(e) => set({ name: e.target.value })}
+          />
+        </div>
+
+        <div>
+          <span className={LABEL}>
+            {t('automation.form.place')} <span className="text-danger">*</span>
+          </span>
+          {canEdit ? (
+            <RuntimePicker
+              ready={offer.ready}
+              // Only machines this person may put work on (FR-011 = spec 005 FR-025): somebody
+              // else's machine is not "down" for them, it is simply not theirs to pick.
+              machines={offer.machines.filter((m) => myRole === 'owner' || m.owner_user_id === me)}
+              forLife={false}
+              chosen={draft.placeId}
+              loading={offer.loading}
+              onChoose={(placeId) => set({ placeId, options: placeId === draft.placeId ? draft.options : {} })}
+            />
+          ) : (
+            <p className="font-body text-body-md text-ink">{placeLabel ?? '—'}</p>
+          )}
+          {canEdit && placeGone && (
+            <p className="mt-1.5 flex items-start gap-1.5 font-body text-[12px] text-warning">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              {t('automation.form.placeUnavailable', { place: placeLabel ?? '—' })}
+            </p>
+          )}
+          <p className={HINT}>{t('automation.form.placeHint')}</p>
+        </div>
+
+        {canEdit && chosenPlace && (
+          <RuntimeOptionFields
+            idPrefix="automation-option"
+            options={chosenPlace.options ?? []}
+            chosen={draft.options}
+            onChange={(key, value) => set({ options: { ...draft.options, [key]: value } })}
+          />
+        )}
+
+        <div>
+          <span className={LABEL}>{t('automation.form.skills')}</span>
+          {skills.length === 0 ? (
+            <p className="font-body text-body-sm text-ink-muted">{t('automation.form.skillsNone')}</p>
+          ) : (
+            <SkillChips
+              skills={skills}
+              selected={draft.skillIds}
+              disabled={!canEdit}
+              onToggle={(skillId) =>
+                set({
+                  skillIds: draft.skillIds.includes(skillId)
+                    ? draft.skillIds.filter((s) => s !== skillId)
+                    : [...draft.skillIds, skillId],
+                })
+              }
+            />
+          )}
+          {skills.length > 0 && <p className={HINT}>{t('automation.form.skillsHint')}</p>}
+        </div>
+
+        <div>
+          <label htmlFor="automation-prompt" className={LABEL}>
+            {t('automation.form.prompt')} <span className="text-danger">*</span>
+          </label>
+          <textarea
+            id="automation-prompt"
+            rows={6}
+            className="field resize-y py-2.5 leading-relaxed"
+            value={draft.prompt}
+            disabled={!canEdit}
+            placeholder={t('automation.form.promptPlaceholder')}
+            onChange={(e) => set({ prompt: e.target.value })}
+          />
+          <p className={HINT}>{t('automation.form.promptHint')}</p>
+        </div>
+
+        <div>
+          <span className={LABEL}>{t('automation.form.trigger')}</span>
+          <div role="radiogroup" aria-label={t('automation.form.trigger')} className="flex flex-wrap gap-1.5">
+            {(['schedule', 'webhook'] as const).map((mode) => {
+              const on = draft.trigger === mode
+              // Webhooks arrive with spec 006 US2; until then a webhook automation would have no
+              // URL to call, so the choice is shown and held back rather than offered half-built.
+              const held = mode === 'webhook' && draft.trigger !== 'webhook'
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  disabled={!canEdit || held}
+                  onClick={() => set({ trigger: mode })}
+                  className={cn(
+                    'min-h-[36px] rounded-md border px-3 font-body text-[13px] transition-colors',
+                    on ? 'border-sapphire bg-sapphire-soft text-ink-strong' : 'border-field-line bg-field text-ink-light hover:border-sapphire',
+                    (held || !canEdit) && 'cursor-not-allowed opacity-60 hover:border-field-line',
+                  )}
+                >
+                  {t(`automation.trigger.${mode}`)}
+                </button>
+              )
+            })}
+          </div>
+          {draft.trigger === 'schedule' && <p className={HINT}>{t('automation.trigger.webhookSoon')}</p>}
+        </div>
+
+        {draft.trigger === 'schedule' && workspaceId && (
+          <ScheduleEditor
+            workspaceId={workspaceId}
+            cron={draft.cron}
+            timezone={draft.timezone}
+            disabled={!canEdit}
+            onChange={({ cron, timezone }) => set({ cron, timezone })}
+          />
+        )}
+
+        <div>
+          <span className={LABEL}>{t('automation.visibility.label')}</span>
+          <div role="radiogroup" aria-label={t('automation.visibility.label')} className="grid gap-2 sm:grid-cols-2">
+            {(['private', 'workspace'] as const).map((v) => {
+              const on = draft.visibility === v
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  disabled={!canSetVisibility}
+                  onClick={() => set({ visibility: v })}
+                  className={cn(
+                    'flex min-h-[44px] items-center gap-2 rounded-md border px-3 py-2 text-left font-body text-[13px] transition-colors',
+                    on ? 'border-sapphire bg-sapphire-soft text-ink-strong' : 'border-line bg-surface text-ink-light hover:border-line-strong',
+                    !canSetVisibility && 'cursor-not-allowed opacity-70',
+                  )}
+                >
+                  {on && <Check className="h-3.5 w-3.5 shrink-0 text-sapphire-strong" aria-hidden />}
+                  {t(`automation.visibility.${v}`)}
+                </button>
+              )
+            })}
+          </div>
+          <p className={HINT}>
+            {canSetVisibility ? t('automation.visibility.hint') : t('automation.visibility.creatorOnly')}
+          </p>
+        </div>
+
+        {saveError && (
+          <p className="flex items-start gap-1.5 rounded-md border border-danger/35 bg-danger/[0.08] px-3 py-2 font-body text-[12px] text-danger" role="alert">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            {saveError}
+          </p>
+        )}
+
+        {canEdit && (
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn btn-primary" disabled={saving || !complete} onClick={() => void save()}>
+              {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              {saving ? t('automation.form.saving') : creating ? t('automation.form.create') : t('automation.form.save')}
+            </button>
+            {creating && (
+              <Link to={wsHref(workspaceId, '/automation')} className="btn btn-ghost">
+                {t('automation.form.cancel')}
+              </Link>
+            )}
+            {saved && (
+              <span className="flex items-center gap-1 font-body text-[13px] text-success">
+                <Check className="h-4 w-4" aria-hidden />
+                {t('automation.form.saved')}
+              </span>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function BackLink({ workspaceId }: { workspaceId?: string }) {
+  const { t } = useTranslation()
+  return (
+    <Link to={wsHref(workspaceId, '/automation')} className="btn-text self-start">
+      <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+      {t('automation.detail.back')}
+    </Link>
+  )
+}

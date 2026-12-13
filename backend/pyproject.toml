@@ -22,6 +22,8 @@ dependencies = [
     "babel==2.16.0",
     "alembic>=1.18.5",
     "minio>=7.2.20",
+    "croniter>=6,<7",
+    "regex>=2024.11.6",
 ]
 
 [project.optional-dependencies]

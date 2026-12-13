@@ -1635,3 +1635,106 @@ export async function changeProjectPhase(
     reason,
   })
 }
+
+// ── Spec 006: automations ────────────────────────────────────────────────────────────────
+
+export type AutomationKind = 'basic' | 'workflow'
+export type AutomationTrigger = 'schedule' | 'webhook'
+export type AutomationStatus = 'active' | 'paused' | 'archived'
+export type AutomationVisibility = 'private' | 'workspace'
+
+export interface AutomationLastRunDTO {
+  id: string
+  status: string
+  source: string
+  reason_code?: string | null
+  reason_params?: Record<string, string> | null
+  created_at?: string | null
+  finished_at?: string | null
+  excerpt?: string | null
+}
+
+/** One row of the list. Never carries a secret: no URL, no key (FR-050). */
+export interface AutomationListItemDTO {
+  id: string
+  workspace_id: string
+  name: string
+  kind: AutomationKind
+  trigger_mode: AutomationTrigger
+  cron?: string | null
+  timezone: string
+  status: AutomationStatus
+  status_reason_code?: string | null
+  visibility: AutomationVisibility
+  created_by: string
+  can_manage: boolean
+  next_run_at?: string | null
+  last_run?: AutomationLastRunDTO | null
+}
+
+export interface AutomationDTO extends AutomationListItemDTO {
+  can_set_visibility: boolean
+  prompt?: string | null
+  place_id?: string | null
+  skill_ids: string[]
+  options: Record<string, string>
+  draft_graph?: Record<string, unknown> | null
+  live_graph?: Record<string, unknown> | null
+  graph_version: number
+  event_filters: Record<string, unknown>[]
+  config_warnings: { code: string; params?: Record<string, string> }[]
+  api_enabled: boolean
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface AutomationWrite {
+  name?: string
+  place_id?: string
+  skill_ids?: string[]
+  options?: Record<string, string>
+  prompt?: string
+  trigger_mode?: AutomationTrigger
+  cron?: string | null
+  timezone?: string
+  visibility?: AutomationVisibility
+}
+
+export async function listAutomations(
+  workspaceId: string,
+  { archived = false }: { archived?: boolean } = {},
+): Promise<AutomationListItemDTO[]> {
+  return get<AutomationListItemDTO[]>(
+    `/v1/workspaces/${workspaceId}/automations${archived ? '?archived=true' : ''}`,
+  )
+}
+
+export async function createAutomation(
+  workspaceId: string,
+  body: AutomationWrite & { kind: AutomationKind; name: string },
+): Promise<AutomationDTO> {
+  return post<AutomationDTO>(`/v1/workspaces/${workspaceId}/automations`, body)
+}
+
+export async function getAutomation(automationId: string): Promise<AutomationDTO> {
+  return get<AutomationDTO>(`/v1/automations/${automationId}`)
+}
+
+export async function updateAutomation(
+  automationId: string,
+  body: AutomationWrite,
+): Promise<AutomationDTO> {
+  return patch<AutomationDTO>(`/v1/automations/${automationId}`, body)
+}
+
+/** The next five times a schedule fires, as the server reads it in the automation's zone. */
+export async function previewSchedule(
+  workspaceId: string,
+  cron: string,
+  timezone: string,
+): Promise<{ next: string[] }> {
+  return post<{ next: string[] }>(`/v1/workspaces/${workspaceId}/automations/schedule-preview`, {
+    cron,
+    timezone,
+  })
+}

@@ -30,7 +30,7 @@ from armarius.infrastructure.daemon.models import (
     WorkplaceModel,
 )
 from armarius.infrastructure.daemon.serving import machines_of, serve_workspace
-from armarius.infrastructure.database.models import WorkspaceMemberModel
+from armarius.infrastructure.database.models import MariusModel, WorkspaceMemberModel
 from armarius.shared.clock import utcnow
 from armarius.shared.config import settings
 from armarius.shared.errors import Conflict
@@ -159,6 +159,27 @@ class SqlPlacementRepository(PlacementRepository):
             # The session is spoiled by the failed flush; the unit of work it belongs to rolls
             # it back on the way out.
             raise Conflict("agent_already_placed") from lost
+
+    async def reattach_virtual(
+        self, marius_id: UUID, workspace_id: UUID, placement_id: UUID
+    ) -> None:
+        agent = await self._s.get(MariusModel, marius_id)
+        if agent is None or agent.automation_id is None or agent.workspace_id != workspace_id:
+            # Every other agent keeps the place it was given (FR-007).
+            raise Conflict("agent_already_placed")
+        binding = await self._s.get(AgentWorkplaceBindingModel, marius_id)
+        if binding is None:
+            self._s.add(
+                AgentWorkplaceBindingModel(
+                    marius_id=marius_id,
+                    workspace_id=workspace_id,
+                    workplace_id=placement_id,
+                    created_at=utcnow(),
+                )
+            )
+        else:
+            binding.workplace_id = placement_id
+        await self._s.flush()
 
     async def placed_at(self, marius_ids: Sequence[UUID]) -> Mapping[UUID, Placement]:
         """One query for the whole roster: where each agent sits, and whether it can work.

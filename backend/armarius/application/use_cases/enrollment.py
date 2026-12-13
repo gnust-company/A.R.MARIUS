@@ -20,12 +20,15 @@ compressed session cannot lose it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from armarius.application.ports.unit_of_work import UnitOfWork
 from armarius.application.use_cases.types import UowFactory
 from armarius.domain.entities.marius import AgentAccess, Marius, NameTaken
-from armarius.domain.entities.placement import PLACEMENT_CARRIES_NOTHING
+from armarius.domain.entities.placement import PLACEMENT_CARRIES_NOTHING, Placement
 from armarius.shared.clock import utcnow
 from armarius.shared.errors import BadRequest, NotFound
 
@@ -216,3 +219,45 @@ class AgentService:
         await self._liveness.placement_changed([created.id])
         async with self._uow() as uow:
             return await uow.mariuses.get(created.id) or created
+
+
+async def make_virtual_agent(
+    uow: UnitOfWork,
+    *,
+    automation_id: UUID,
+    workspace_id: UUID,
+    owner_user_id: str,
+    placement: Placement,
+    chosen: dict[str, str],
+    skills: Mapping[str, str],
+    block_key: str | None = None,
+    now: datetime,
+) -> Marius:
+    """The agent an automation runs on (spec 006, R1), made and placed inside the caller's
+    transaction so that the automation and its agent land together or not at all.
+
+    It is an agent like any other — a name, skills, a place, no instructions of its own (the
+    prompt rides on each run, R8) — except that it is marked with its automation, which keeps
+    it out of every list and every door a person can name an agent at. Built here because this
+    file is the one place an agent is built (FR-007f).
+    """
+    agent = await uow.mariuses.add(
+        Marius(
+            workspace_id=workspace_id,
+            # Never shown: it only has to be unique beside the workspace's real agents, and an
+            # id cannot collide with a name anyone typed (FR-007h).
+            name=f"automation-{automation_id}" + (f"-{block_key}" if block_key else ""),
+            skills=list(skills.values()),
+            skill_ids=list(skills.keys()),
+            adapter_type=placement.carried_by or "",
+            placement_options=dict(chosen),
+            owner_user_id=owner_user_id,
+            access=AgentAccess.PRIVATE,
+            automation_id=automation_id,
+            automation_block_key=block_key,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await uow.placements.attach(agent.id, workspace_id, placement.id)
+    return agent

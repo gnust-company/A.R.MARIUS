@@ -368,6 +368,25 @@ ENGLISH: dict[str, str] = {
         "A tool result must arrive summarised, never whole. Send its size, its type and the "
         "opening bytes."
     ),
+    # ── spec 006: automations ──────────────────────────────────────────────────
+    "automation_not_found": "Automation not found.",
+    "automation_run_not_found": "Automation run not found.",
+    "automation_manage_required": (
+        "Only the person who made this automation or an owner of the workspace can do that."
+    ),
+    "automation_visibility_creator_only": (
+        "Only the person who made this automation can choose who may see it."
+    ),
+    "automation_transition_refused": "An automation that is {status} cannot become {target}.",
+    "automation_archived": "This automation is archived; it can be read but not changed.",
+    "automation_basic_only": "Only a Basic automation has a prompt, a workplace and skills.",
+    "automation_name_required": "An automation needs a name.",
+    "automation_name_too_long": "An automation's name can be at most {most} characters.",
+    "automation_prompt_required": "A Basic automation needs a prompt.",
+    "automation_place_required": "A Basic automation needs a workplace to run on.",
+    "cron_invalid": "That schedule cannot be read. Use five cron fields, e.g. 0 8 * * 1-5.",
+    "timezone_unknown": "That timezone is not a known IANA name, e.g. Asia/Ho_Chi_Minh.",
+    "skill_not_in_workspace": "One of those skills is not in this workspace.",
     # Said to a machine, so it is said in English (Constitution VII) and it names what to do:
     # the masking is the machine's job and it did not happen (FR-048).
     "credential_in_the_clear": (

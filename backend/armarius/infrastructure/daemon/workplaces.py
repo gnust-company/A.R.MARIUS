@@ -588,7 +588,12 @@ class DaemonWorkplaceService:
                         MariusModel,
                         MariusModel.id == AgentWorkplaceBindingModel.marius_id,
                     )
-                    .where(AgentWorkplaceBindingModel.workspace_id == workspace_id)
+                    .where(
+                        AgentWorkplaceBindingModel.workspace_id == workspace_id,
+                        # Virtual agents are their automation's, not residents anyone
+                        # placed (spec 006, R1); the Machines page lists them apart.
+                        MariusModel.automation_id.is_(None),
+                    )
                     .order_by(MariusModel.name)
                 )
             ).all()

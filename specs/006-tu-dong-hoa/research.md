@@ -22,6 +22,15 @@ Chỗ nào là suy luận thì ghi *(suy luận)*. Không còn mục nào chờ 
   ghế dự án, Trưởng dự án, liveness watchdog, orchestrator, stall watchdog, chat với agent. Lọc đặt ở repository, không ở
   router, để cửa mới thêm sau tự được lọc.
 - Một bài guard mới: tạo một automation, gọi mọi cửa trả về danh sách agent, không cửa nào được chứa agent ảo.
+- *Bổ sung khi làm (T008, 2026-12-13)*: `MariusRepository.get` cũng trả *không có* cho agent ảo, vì mọi cửa người dùng
+  gọi tên một agent (trang agent, chat, xếp ghế, giao việc, nhắc tên) đều đi qua nó; chặn ở đây là chặn cả loạt. Đường chạy
+  dùng `get_any` (đọc được mọi agent), còn automation đọc agent của mình bằng `for_automation`. `may_run` trả sai với agent
+  ảo. Bài guard quét cả cửa có `{marius_id}` trong đường dẫn và cửa có trường `*marius_id` trong thân, và bắt được một lỗi
+  có từ trước: tạo đầu việc với một id agent bất kỳ vẫn được nhận, nay trả *không tìm thấy*.
+- *Đổi chỗ chạy (T009)*: `PlacementRepository` có thêm đúng một cách dời chỗ, `reattach_virtual`, chỉ cho agent ảo
+  (FR-011: người quản automation chọn lại chỗ chạy được). Agent thường vẫn giữ chỗ suốt đời (FR-007 của đặc tả 002); bài
+  `test_agent_workplace_binding.py` ghi rõ ngoại lệ và có bài kiểm agent thường bị từ chối. Chọn cách này thay vì *bỏ agent
+  cũ, tạo agent mới*, vì xoá agent cũ kéo theo xoá lịch sử `runs` của nó.
 
 **Lý do**:
 - `DaemonAdapter.dispatch` cần `marius_id` và tìm chỗ đặt qua binding của agent

@@ -47,7 +47,12 @@ _CODE_FORWARDED_AT_RUNTIME = {
 # Lời từ chối mà **máy khách tự dựng**, không máy chủ nào gửi: lượt làm mới phiên hỏng thì
 # không có phản hồi nào để đọc mã ra. Ghi tên ở đây chứ không nới lỏng phép so khớp, để một
 # mã mồ côi thật vẫn bị bắt.
-_CLIENT_ONLY = {"session_expired"}
+_CLIENT_ONLY = {
+    "session_expired",
+    # Lời từ chối kiểm dữ liệu của chính FastAPI không mang mã, chỉ có danh sách lỗi theo ô;
+    # `frontend/src/lib/errors.ts` tự gắn mã này để màn hình có câu thay vì dòng trạng thái.
+    "invalid_input",
+}
 
 
 def _has_vietnamese(text: str) -> bool:

@@ -18,6 +18,8 @@ const pages = {
   LinkMachine: () => import('./pages/LinkMachine'),
   AcceptInvitation: () => import('./pages/AcceptInvitation'),
   Members: () => import('./pages/Members'),
+  Automations: () => import('./pages/Automations'),
+  AutomationDetail: () => import('./pages/AutomationDetail'),
   Onboarding: () => import('./pages/Onboarding'),
   Home: () => import('./pages/Home'),
   Projects: () => import('./pages/Projects'),
@@ -45,6 +47,8 @@ const Workspaces = lazy(screenLoader(pages.Workspaces))
 const LinkMachine = lazy(screenLoader(pages.LinkMachine))
 const AcceptInvitation = lazy(screenLoader(pages.AcceptInvitation))
 const Members = lazy(screenLoader(pages.Members))
+const Automations = lazy(screenLoader(pages.Automations))
+const AutomationDetail = lazy(screenLoader(pages.AutomationDetail))
 const Onboarding = lazy(screenLoader(pages.Onboarding))
 const Home = lazy(screenLoader(pages.Home))
 const Projects = lazy(screenLoader(pages.Projects))
@@ -220,6 +224,9 @@ export default function App() {
           <Route path="skills" element={<Skills />} />
           <Route path="skills/:id" element={<SkillEditor />} />
           <Route path="members" element={<Members />} />
+          <Route path="automation" element={<Automations />} />
+          <Route path="automation/new" element={<AutomationDetail />} />
+          <Route path="automation/:id" element={<AutomationDetail />} />
           <Route path="inbox" element={<Inbox />} />
           <Route path="account" element={<Account />} />
           <Route path="tasks/:id" element={<CollaborationRoom />} />

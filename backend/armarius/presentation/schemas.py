@@ -1393,3 +1393,92 @@ class InvitationAcceptedOut(BaseModel):
 
 class MemberRoleIn(BaseModel):
     role: Literal["owner", "coordinator", "member"]
+
+
+# ── Spec 006: automations ────────────────────────────────────────────────────────────────
+
+
+class AutomationCreateIn(BaseModel):
+    """Make an automation. Basic needs a place and a prompt; a Workflow starts empty."""
+
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["basic", "workflow"]
+    place_id: UUID | None = None
+    skill_ids: list[str] = Field(default_factory=list)
+    options: dict[str, str] = Field(default_factory=dict)
+    prompt: str | None = None
+    trigger_mode: Literal["schedule", "webhook"] = "schedule"
+    cron: str | None = None
+    timezone: str = "Asia/Ho_Chi_Minh"
+    visibility: Literal["private", "workspace"] = "private"
+
+
+class AutomationPatchIn(BaseModel):
+    """Change an automation. A field left out is left as it is."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    place_id: UUID | None = None
+    skill_ids: list[str] | None = None
+    options: dict[str, str] | None = None
+    prompt: str | None = None
+    trigger_mode: Literal["schedule", "webhook"] | None = None
+    cron: str | None = None
+    timezone: str | None = None
+    visibility: Literal["private", "workspace"] | None = None
+
+
+class SchedulePreviewIn(BaseModel):
+    cron: str
+    timezone: str = "Asia/Ho_Chi_Minh"
+
+
+class SchedulePreviewOut(BaseModel):
+    next: list[datetime]
+
+
+class AutomationLastRunOut(BaseModel):
+    id: UUID
+    status: str
+    source: str
+    reason_code: str | None = None
+    reason_params: dict | None = None
+    created_at: datetime | None = None
+    finished_at: datetime | None = None
+    excerpt: str | None = None
+
+
+class AutomationListItemOut(BaseModel):
+    """One row of the list. Never a secret: no URL, no key, no signing secret (FR-050)."""
+
+    id: UUID
+    workspace_id: UUID
+    name: str
+    kind: str
+    trigger_mode: str
+    cron: str | None = None
+    timezone: str
+    status: str
+    status_reason_code: str | None = None
+    visibility: str
+    created_by: UUID
+    can_manage: bool
+    next_run_at: datetime | None = None
+    last_run: AutomationLastRunOut | None = None
+
+
+class AutomationOut(AutomationListItemOut):
+    """One automation in full, as its viewer may see it (FR-060a)."""
+
+    can_set_visibility: bool
+    prompt: str | None = None
+    place_id: UUID | None = None
+    skill_ids: list[str] = Field(default_factory=list)
+    options: dict[str, str] = Field(default_factory=dict)
+    draft_graph: dict | None = None
+    live_graph: dict | None = None
+    graph_version: int = 0
+    event_filters: list[dict] = Field(default_factory=list)
+    config_warnings: list[dict] = Field(default_factory=list)
+    api_enabled: bool = False
+    created_at: datetime | None = None
+    updated_at: datetime | None = None

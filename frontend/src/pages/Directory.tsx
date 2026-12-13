@@ -5,7 +5,6 @@ import {
   Users,
   Plus,
   Search,
-  Check,
   Star,
   Cpu,
   Loader2,
@@ -20,6 +19,7 @@ import EmptyState from '@/components/EmptyState';
 import Modal from '@/components/Modal';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import RuntimeOptionFields from '@/components/RuntimeOptionFields';
+import SkillChips from '@/components/skills/SkillChips';
 import Dropdown from '@/components/Dropdown';
 import PageTitle from '@/components/PageTitle';
 import StatusChip from '@/components/StatusChip';
@@ -731,31 +731,9 @@ export default function Directory() {
           {/* Skills */}
           <div>
             <p className={LABEL_CLS}>{t('directory.skills')}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {/* Only skills people added. The ones every agent carries are never offered:
-                  they ride every run whether or not anybody picks them, and the server does
-                  not send them (spec 003 FR-123). */}
-              {skills.map((skill) => {
-                const on = selectedSkillIds.includes(skill.id);
-                return (
-                  <button
-                    key={skill.id}
-                    type="button"
-                    onClick={() => toggleSkill(skill.id)}
-                    aria-pressed={on}
-                    className={cn(
-                      'inline-flex min-h-[36px] max-w-full items-center gap-1.5 rounded-md border px-3 font-mono text-[11px] transition-colors',
-                      on
-                        ? 'border-sapphire bg-sapphire-soft text-ink-strong'
-                        : 'border-field-line bg-field text-ink-light hover:border-sapphire',
-                    )}
-                  >
-                    {on && <Check className="h-3 w-3 shrink-0" aria-hidden />}
-                    <span className="truncate">{skill.name}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {/* Only skills people added; the ones every agent carries are never offered
+                (spec 003 FR-123). Shared with the automation form (spec 006 FR-012). */}
+            <SkillChips skills={skills} selected={selectedSkillIds} onToggle={toggleSkill} />
           </div>
 
           {/* The server's refusal, worded from its own code — a name already taken, a

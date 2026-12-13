@@ -19,6 +19,7 @@ from armarius.application.use_cases.approvals import (
     CriteriaNotScoredError,
     NotReadyForSignatureError,
 )
+from armarius.application.use_cases.automations import AutomationInvalid, InvalidSchedule
 from armarius.application.use_cases.onboarding_session import (
     OnboardingBusy,
     WorkspaceAgentUnavailable,
@@ -145,6 +146,8 @@ _ROUTING: tuple[tuple[type[Exception], int, str], ...] = (
     (TaskDependencyError, 422, "self-loop, duplicate, cross-project, or cycle"),
     (InvalidProjectPlan, 422, "hard roster composition rule (API_CONTRACT §3.1)"),
     (InvalidProjectKey, 422, "KEY malformed (2–10 uppercase, starts with a letter)"),
+    (InvalidSchedule, 422, "spec 006 FR-040 — the cron or the timezone cannot be read"),
+    (AutomationInvalid, 422, "spec 006 — what was sent cannot be made into an automation"),
     (SystemOnlyOperation, 403, "this door is the system's, not a caller's"),
     (Forbidden, 403, "the caller is known and may not do this"),
 )

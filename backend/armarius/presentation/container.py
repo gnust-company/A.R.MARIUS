@@ -16,6 +16,7 @@ from armarius.application.use_cases.agent_chat import AgentChatService
 from armarius.application.use_cases.approvals import ApprovalService
 from armarius.application.use_cases.artifacts import ArtifactService
 from armarius.application.use_cases.auth import AuthService
+from armarius.application.use_cases.automations import AutomationService
 from armarius.application.use_cases.departure import DepartureService
 from armarius.application.use_cases.enrollment import AgentService
 from armarius.application.use_cases.inbox import InboxService
@@ -97,6 +98,8 @@ class Container:
     runs: RunQueryService
     auth: AuthService
     skills: SkillService
+    #: Spec 006: automations outside any project.
+    automations: AutomationService
     jwt_service: JWTService
     daemon_claims: DaemonClaimService
     daemon_enrollment: DaemonEnrollmentService
@@ -125,6 +128,21 @@ def _system_thresholds() -> ProjectThresholds:
         orchestration_min_interval_seconds=settings.orchestration_min_interval_seconds,
         level2_handover_attempts=settings.level2_handover_attempts,
     )
+
+
+#: Pushed on the workspace channel when an automation is made or changed (Constitution IV).
+#: Carries the id and nothing else: the list is re-read through a door that filters it by who
+#: may see what (FR-060a), so a private automation's name never rides on a shared channel.
+EVENT_AUTOMATION_CHANGED = "automation.changed"
+
+
+def _announce_automation(bus: TopicEventBus):  # noqa: ANN202
+    async def announce(workspace_id: UUID, automation_id: UUID) -> None:
+        await bus.publish(
+            f"ws:{workspace_id}", EVENT_AUTOMATION_CHANGED, {"automation_id": str(automation_id)}
+        )
+
+    return announce
 
 
 def build_container() -> Container:
@@ -521,6 +539,7 @@ def build_container() -> Container:
         runs=RunQueryService(uow_factory),
         auth=AuthService(uow_factory, workspaces, jwt_service, password_service),
         skills=skills,
+        automations=AutomationService(uow_factory, announce=_announce_automation(control_bus)),
         jwt_service=jwt_service,
         daemon_claims=claims,
         daemon_enrollment=DaemonEnrollmentService(
