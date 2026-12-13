@@ -1,5 +1,15 @@
 <!--
 Sync Impact Report
+- Phiên bản: 2.2.0 → 2.2.1
+- Loại bump: PATCH — sửa chữ trong đoạn Automation của **Định vị sản phẩm**: bỏ cụm *"do một agent ảo"*.
+  Automation không phải agent và không có khái niệm agent ảo (người chủ, 2026-12-13, khi duyệt PR #325);
+  dạng Basic chạy một prompt trên runtime người dùng chọn. Nghĩa của đoạn không đổi.
+- Phần thêm: không có. Phần bớt: không có. TODO: không có.
+- Template phụ thuộc: không phải sửa.
+-->
+
+<!--
+Sync Impact Report
 - Phiên bản: 2.1.0 → 2.2.0
 - Loại bump: MINOR — mở rộng phần **Định vị sản phẩm** bằng một đoạn về Automation. Không nguyên
   tắc nào bị thêm, bỏ hay định nghĩa lại.
@@ -172,9 +182,10 @@ Armarius KHÔNG phải công cụ vận hành cả công ty: không có CEO/Goal
 agent được thêm vào dự án, và một **Trưởng dự án** cho mỗi dự án. Armarius tự sở hữu vòng đánh thức (wake)
 và cơ chế sống/chết (liveness) — không phụ thuộc heartbeat của runtime ngoài.
 
-Ngoài dự án, một workspace có **Automation**: việc nhỏ lặp lại theo lịch hay theo webhook, do một agent ảo
-hay một workflow làm, không có người duyệt. Automation không có Trưởng dự án, không có đầu việc, và kết quả
-của nó phải nằm trên server như mọi kết quả khác.
+Ngoài dự án, một workspace có **Automation**: việc nhỏ lặp lại theo lịch hay theo webhook, chạy một prompt
+trên runtime người dùng chọn (Basic) hay một workflow, không có người duyệt. Automation không phải agent.
+Automation không có Trưởng dự án, không có đầu việc, và kết quả của nó phải nằm trên server như mọi kết quả
+khác.
 
 ## Governance
 
@@ -189,4 +200,4 @@ của nó phải nằm trên server như mọi kết quả khác.
   Nguyên tắc: **đặc tả đi trước, mã theo sau và phải chứng minh khớp đặc tả.**
 - Mọi PR PHẢI xác nhận tuân Hiến pháp; thay đổi phức tạp PHẢI giải trình lý do.
 
-**Version**: 2.2.0 | **Ratified**: 2026-07-29 | **Last Amended**: 2026-12-12
+**Version**: 2.2.1 | **Ratified**: 2026-07-29 | **Last Amended**: 2026-12-13
