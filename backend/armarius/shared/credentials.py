@@ -29,6 +29,11 @@ MACHINE_TOKEN_PREFIX = "armd_"
 #: How a run token starts. Public for the same reason.
 RUN_TOKEN_PREFIX = "armr_run_"
 
+#: How an automation's webhook token, run-API key and signing secret start (spec 006, R7).
+AUTOMATION_WEBHOOK_PREFIX = "armh_"
+AUTOMATION_API_KEY_PREFIX = "armk_"
+AUTOMATION_SIGNING_PREFIX = "whsec_"
+
 #: How much url-safe text has to follow one of our prefixes before it counts as a credential
 #: rather than a name. `secrets.token_urlsafe(32)` is 43 characters, so this leaves three to
 #: spare — narrow on purpose in the other direction too: a guard that also fired on

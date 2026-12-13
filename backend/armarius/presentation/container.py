@@ -20,6 +20,7 @@ from armarius.application.use_cases.automation_files import AutomationFileServic
 from armarius.application.use_cases.automation_letters import letter_when_a_run_ends
 from armarius.application.use_cases.automation_runner import AutomationRunner
 from armarius.application.use_cases.automation_scheduler import AutomationScheduler
+from armarius.application.use_cases.automation_webhook import AutomationWebhookService
 from armarius.application.use_cases.automations import AutomationService
 from armarius.application.use_cases.departure import DepartureService
 from armarius.application.use_cases.enrollment import AgentService
@@ -45,7 +46,7 @@ from armarius.application.use_cases.trace_retention import TraceRetention
 from armarius.application.use_cases.wake_engine import WakeEngine
 from armarius.application.use_cases.workspace_agent import WorkspaceAgentService
 from armarius.application.use_cases.workspaces import WorkspaceService
-from armarius.domain.entities.automation import AutomationRun
+from armarius.domain.entities.automation import AutomationRun, Delivery
 from armarius.domain.entities.project import ProjectThresholds
 from armarius.infrastructure.adapters.daemon_adapter import DaemonAdapter
 from armarius.infrastructure.adapters.echo import EchoAdapter
@@ -110,6 +111,7 @@ class Container:
     #: Spec 006: automations outside any project.
     automations: AutomationService
     automation_runner: AutomationRunner
+    automation_webhooks: AutomationWebhookService
     automation_scheduler: AutomationScheduler
     automation_files: AutomationFileService
     jwt_service: JWTService
@@ -148,6 +150,8 @@ def _system_thresholds() -> ProjectThresholds:
 EVENT_AUTOMATION_CHANGED = "automation.changed"
 #: Pushed on the automation's own channel whenever one of its runs moves (R13).
 EVENT_AUTOMATION_RUN_CHANGED = "automation.run_changed"
+#: Pushed on the automation's own channel when a webhook delivery lands (FR-056).
+EVENT_AUTOMATION_DELIVERY_RECEIVED = "automation.delivery_received"
 #: Pushed on the automation's own channel when it stops being open to the workspace (R13).
 EVENT_AUTOMATION_ACCESS_REVOKED = "automation.access_revoked"
 
@@ -156,6 +160,21 @@ def _announce_automation(bus: TopicEventBus):  # noqa: ANN202
     async def announce(workspace_id: UUID, automation_id: UUID) -> None:
         await bus.publish(
             f"ws:{workspace_id}", EVENT_AUTOMATION_CHANGED, {"automation_id": str(automation_id)}
+        )
+
+    return announce
+
+
+def _announce_delivery(bus: TopicEventBus):  # noqa: ANN202
+    """A webhook delivery landed: the automation's channel says so, with its id only (R13)."""
+
+    async def announce(delivery: Delivery) -> None:
+        if delivery.automation_id is None:
+            return
+        await bus.publish(
+            automation_topic(delivery.automation_id),
+            EVENT_AUTOMATION_DELIVERY_RECEIVED,
+            {"delivery_id": str(delivery.id)},
         )
 
     return announce
@@ -388,6 +407,8 @@ def build_container() -> Container:
     # The creator hears how each run ended, in the inbox (FR-076).
     automation_runner.when_a_run_ends(letter_when_a_run_ends(uow_factory, inbox))
     automation_scheduler = AutomationScheduler(uow_factory, automation_runner)
+    automation_webhooks = AutomationWebhookService(uow_factory, automation_runner)
+    automation_webhooks.when_a_delivery_lands(_announce_delivery(control_bus))
 
     # Filled in once the task service exists, a few lines down: the machine's door is built
     # first, and what a run starting means for the *task* is not something that door knows.
@@ -600,7 +621,9 @@ def build_container() -> Container:
             announce=_announce_automation(control_bus),
             revoke=_revoke_automation(control_bus),
             runner=automation_runner,
+            webhooks=automation_webhooks,
         ),
+        automation_webhooks=automation_webhooks,
         automation_runner=automation_runner,
         automation_scheduler=automation_scheduler,
         automation_files=AutomationFileService(uow_factory, store),

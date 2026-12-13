@@ -31,6 +31,7 @@ from armarius.application.use_cases.automation_runner import (
     AutomationRunner,
     Trigger,
 )
+from armarius.application.use_cases.automation_webhook import AutomationWebhookService
 from armarius.application.use_cases.enrollment import PlacementNotReady
 from armarius.application.use_cases.types import UowFactory
 from armarius.domain.entities.automation import (
@@ -40,6 +41,7 @@ from armarius.domain.entities.automation import (
     AutomationKind,
     AutomationRun,
     AutomationStatus,
+    Delivery,
     RunFile,
     RunSource,
     TriggerMode,
@@ -49,6 +51,13 @@ from armarius.domain.entities.automation import (
 from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.entities.placement import PLACEMENT_CARRIES_NOTHING
 from armarius.domain.services import automation_prompt
+from armarius.domain.services.webhook_event import clean_filters
+from armarius.infrastructure.security.automation_secrets import (
+    SecretKind,
+    derive,
+    lookup_hash,
+    new_nonce,
+)
 from armarius.shared.clock import utcnow
 from armarius.shared.errors import BadRequest, Conflict, Forbidden, NotFound
 
@@ -110,6 +119,8 @@ class BasicSpec:
     cron: str | None = None
     timezone: str | None = None
     visibility: Visibility | None = None
+    # Webhook mode only (FR-055): `[{"event": "pull_request", "actions": ["opened"]}]`.
+    event_filters: list[dict[str, Any]] | None = None
 
 
 # ── schedules ────────────────────────────────────────────────────────────────────────────
@@ -162,8 +173,10 @@ class AutomationService:
         announce: Announce | None = None,
         revoke: Revoke | None = None,
         runner: AutomationRunner | None = None,
+        webhooks: AutomationWebhookService | None = None,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
+        self._webhooks = webhooks
         self._uow = uow_factory
         self._announce = announce
         self._revoke = revoke
@@ -242,6 +255,9 @@ class AutomationService:
             updated_at=now,
         )
         a.next_run_at = next_run_for(a, now)
+        if spec.event_filters is not None:
+            a.event_filters = _filters(spec.event_filters)
+        _keep_webhook_in_step(a)
         async with self._uow() as uow:
             if await uow.workspaces.get(workspace_id) is None:
                 raise NotFound("workspace_not_found")
@@ -289,6 +305,7 @@ class AutomationService:
             created_at=now,
             updated_at=now,
         )
+        _keep_webhook_in_step(a)
         async with self._uow() as uow:
             if await uow.workspaces.get(workspace_id) is None:
                 raise NotFound("workspace_not_found")
@@ -315,6 +332,9 @@ class AutomationService:
                 a.timezone = spec.timezone.strip()
             if spec.trigger_mode is not None:
                 a.trigger_mode = spec.trigger_mode
+            if spec.event_filters is not None:
+                a.event_filters = _filters(spec.event_filters)
+            _keep_webhook_in_step(a)
             if spec.cron is not None:
                 a.cron = spec.cron
             if a.trigger_mode is TriggerMode.SCHEDULE:
@@ -337,6 +357,108 @@ class AutomationService:
             await self._revoke(a.id)
         await self._changed(a)
         return await self.view(automation_id, user_id, role)
+
+    # ── secrets (R7, FR-050, FR-054) ──────────────────────────────────────────
+
+    async def secret(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None, kind: SecretKind
+    ) -> str:
+        """A secret's full value, to copy. Managers only; never in a list or a detail."""
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+        nonce = _nonce_of(a, kind)
+        if nonce is None:
+            raise NotFound("automation_secret_not_set", kind=kind.value)
+        return derive(kind, a.id, nonce)
+
+    async def rotate(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None, kind: SecretKind
+    ) -> str:
+        """A new nonce: the old value stops matching at once (SC-005)."""
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+            if _nonce_of(a, kind) is None:
+                raise NotFound("automation_secret_not_set", kind=kind.value)
+            nonce = new_nonce()
+            if kind is SecretKind.WEBHOOK:
+                a.webhook_nonce = nonce
+                a.webhook_token_hash = lookup_hash(derive(kind, a.id, nonce))
+            elif kind is SecretKind.API_KEY:
+                a.api_nonce = nonce
+                a.api_key_hash = lookup_hash(derive(kind, a.id, nonce))
+            else:
+                a.signing_nonce = nonce
+            a.updated_at = self._now()
+            await uow.automations.update(a)
+            await uow.commit()
+        await self._changed(a)
+        return derive(kind, a.id, nonce)
+
+    async def set_signing(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None, *, enabled: bool
+    ) -> AutomationView:
+        """Turn the signing secret on or off (FR-054). On again is a new secret."""
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+            if enabled and a.signing_nonce is None:
+                a.signing_nonce = new_nonce()
+            elif not enabled:
+                a.signing_nonce = None
+            a.updated_at = self._now()
+            await uow.automations.update(a)
+            await uow.commit()
+        await self._changed(a)
+        return await self.view(automation_id, user_id, role)
+
+    # ── deliveries (FR-056) ──────────────────────────────────────────────────
+
+    async def deliveries_of(
+        self,
+        automation_id: UUID,
+        user_id: UUID,
+        role: WorkspaceRole | None,
+        *,
+        before: datetime | None = None,
+        limit: int = 50,
+    ) -> list[Delivery]:
+        async with self._uow() as uow:
+            a = await self._visible(uow, automation_id, user_id, role)
+            return list(
+                await uow.automation_deliveries.list_by_automation(
+                    a.id, before=before, limit=max(1, min(limit, 200))
+                )
+            )
+
+    async def workspace_of_delivery(self, delivery_id: UUID) -> UUID | None:
+        async with self._uow() as uow:
+            d = await uow.automation_deliveries.get(delivery_id)
+            a = await uow.automations.get(d.automation_id) if d and d.automation_id else None
+        return a.workspace_id if a else None
+
+    async def delivery(
+        self, delivery_id: UUID, user_id: UUID, role: WorkspaceRole | None
+    ) -> tuple[Delivery, bool]:
+        """One delivery and whether the caller manages its automation."""
+        async with self._uow() as uow:
+            d = await uow.automation_deliveries.get(delivery_id)
+            a = await uow.automations.get(d.automation_id) if d and d.automation_id else None
+        if d is None or a is None or not a.may_view(user_id, role):
+            raise NotFound("automation_delivery_not_found")
+        return d, a.may_manage(user_id, role)
+
+    async def replay(
+        self, delivery_id: UUID, user_id: UUID, role: WorkspaceRole | None
+    ) -> Delivery:
+        """A new delivery and a new run from an old payload (FR-056). A delivery whose signature
+        failed, or that never got as far as a payload, cannot be replayed."""
+        original, _ = await self.delivery(delivery_id, user_id, role)
+        async with self._uow() as uow:
+            assert original.automation_id is not None
+            a = await self._managed(uow, original.automation_id, user_id, role)
+        if original.signature == "invalid" or original.response_status in ("invalid", "rejected"):
+            raise Conflict("delivery_not_replayable")
+        assert self._webhooks is not None, "the webhook service is wired in the container"
+        return await self._webhooks.replay(original, a)
 
     # ── runs ─────────────────────────────────────────────────────────────────
 
@@ -479,6 +601,37 @@ class AutomationService:
 
 
 # ── small rules ──────────────────────────────────────────────────────────────────────────
+
+
+def _keep_webhook_in_step(a: Automation) -> None:
+    """A webhook automation has a URL; anything else has none (FR-003, FR-050).
+
+    Switching into webhook mode makes a new URL; switching out drops it at once, so the old URL
+    answers 404 from that moment, and switching back makes another new one.
+    """
+    if a.trigger_mode is TriggerMode.WEBHOOK:
+        if a.webhook_nonce is None:
+            a.webhook_nonce = new_nonce()
+            a.webhook_token_hash = lookup_hash(derive(SecretKind.WEBHOOK, a.id, a.webhook_nonce))
+    else:
+        a.webhook_nonce = None
+        a.webhook_token_hash = None
+
+
+def _nonce_of(a: Automation, kind: SecretKind) -> str | None:
+    return {
+        SecretKind.WEBHOOK: a.webhook_nonce,
+        SecretKind.API_KEY: a.api_nonce,
+        SecretKind.SIGNING: a.signing_nonce,
+    }[kind]
+
+
+def _filters(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Cleaned filters, refused as 422 like any other part of an automation that cannot be read."""
+    try:
+        return clean_filters(raw)
+    except BadRequest as exc:
+        raise AutomationInvalid("event_filters_invalid", **exc.params) from exc
 
 
 def _name(raw: str | None) -> str:

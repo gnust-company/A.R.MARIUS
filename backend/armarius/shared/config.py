@@ -229,6 +229,11 @@ class Settings(BaseSettings):
     jwt_access_expire_minutes: int = 30
     jwt_refresh_expire_days: int = 7
 
+    # Spec 006 (R7): the key automation webhook tokens, run-API keys and signing secrets are
+    # derived from. Its own key, never `jwt_secret`: signing everybody out after an incident must
+    # not break every webhook URL and script, and one leaked key must expose one domain only.
+    automation_secret: str = "change-me-automation-secret-dev-only"
+
     @property
     def cors_origin_list(self) -> list[str]:
         raw = self.cors_origins.strip()

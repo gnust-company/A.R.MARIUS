@@ -12,6 +12,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from armarius.domain.entities.automation import (
@@ -20,6 +21,7 @@ from armarius.domain.entities.automation import (
     AutomationRun,
     AutomationRunStatus,
     AutomationStatus,
+    Delivery,
     RunFile,
     RunSource,
     TriggerMode,
@@ -27,8 +29,10 @@ from armarius.domain.entities.automation import (
 )
 from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.repositories.repositories import (
+    AutomationDeliveryRepository,
     AutomationRepository,
     AutomationRunRepository,
+    DuplicateDelivery,
     RunFileRepository,
 )
 from armarius.infrastructure.database.models import (
@@ -260,6 +264,14 @@ class SqlAutomationRepository(AutomationRepository):
         )
         return (moved.rowcount or 0) == 1
 
+    async def by_webhook_hash(self, token_hash: str) -> Automation | None:
+        m = (
+            await self._s.execute(
+                select(AutomationModel).where(AutomationModel.webhook_token_hash == token_hash)
+            )
+        ).scalar_one_or_none()
+        return _to_entity(m) if m else None
+
     async def placed_on(self, place_ids: Sequence[UUID]) -> Sequence[Automation]:
         if not place_ids:
             return []
@@ -274,6 +286,101 @@ class SqlAutomationRepository(AutomationRepository):
             )
         ).scalars()
         return [_to_entity(m) for m in rows]
+
+
+def _delivery_to_entity(m: AutomationDeliveryModel) -> Delivery:
+    return Delivery(
+        id=m.id,
+        automation_id=m.automation_id,
+        received_at=as_utc(m.received_at),
+        event=m.event,
+        action=m.action,
+        signature=m.signature,
+        idempotency_key=m.idempotency_key,
+        response_status=m.response_status,
+        http_status=m.http_status,
+        reason_code=m.reason_code,
+        reason_params=m.reason_params,
+        automation_run_id=m.automation_run_id,
+        duplicate_of=m.duplicate_of,
+        replay_of=m.replay_of,
+        payload=m.payload,
+        headers=dict(m.headers or {}),
+    )
+
+
+def _delivery_write(m: AutomationDeliveryModel, d: Delivery) -> None:
+    m.automation_id = d.automation_id  # type: ignore[assignment]
+    m.received_at = d.received_at  # type: ignore[assignment]
+    m.event = d.event
+    m.action = d.action
+    m.signature = d.signature
+    m.idempotency_key = d.idempotency_key
+    m.response_status = d.response_status
+    m.http_status = d.http_status
+    m.reason_code = d.reason_code
+    m.reason_params = d.reason_params
+    m.automation_run_id = d.automation_run_id
+    m.duplicate_of = d.duplicate_of
+    m.replay_of = d.replay_of
+    m.payload = d.payload
+    m.headers = dict(d.headers)
+
+
+class SqlAutomationDeliveryRepository(AutomationDeliveryRepository):
+    def __init__(self, session: AsyncSession) -> None:
+        self._s = session
+
+    async def add(self, delivery: Delivery) -> Delivery:
+        m = AutomationDeliveryModel(id=delivery.id)
+        _delivery_write(m, delivery)
+        # In a savepoint: a duplicate key is an answer (R10), and it must not take down the rest
+        # of the caller's transaction with it.
+        try:
+            async with self._s.begin_nested():
+                self._s.add(m)
+                await self._s.flush()
+        except IntegrityError as exc:
+            raise DuplicateDelivery(delivery.idempotency_key) from exc
+        return delivery
+
+    async def get(self, delivery_id: UUID) -> Delivery | None:
+        m = await self._s.get(AutomationDeliveryModel, delivery_id)
+        return _delivery_to_entity(m) if m else None
+
+    async def update(self, delivery: Delivery) -> Delivery:
+        m = await self._s.get(AutomationDeliveryModel, delivery.id)
+        if m is None:
+            raise NotFound("automation_delivery_not_found")
+        _delivery_write(m, delivery)
+        await self._s.flush()
+        return delivery
+
+    async def by_key(self, automation_id: UUID, idempotency_key: str) -> Delivery | None:
+        m = (
+            await self._s.execute(
+                select(AutomationDeliveryModel).where(
+                    AutomationDeliveryModel.automation_id == automation_id,
+                    AutomationDeliveryModel.idempotency_key == idempotency_key,
+                )
+            )
+        ).scalar_one_or_none()
+        return _delivery_to_entity(m) if m else None
+
+    async def list_by_automation(
+        self, automation_id: UUID, *, before: datetime | None = None, limit: int = 50
+    ) -> Sequence[Delivery]:
+        q = select(AutomationDeliveryModel).where(
+            AutomationDeliveryModel.automation_id == automation_id
+        )
+        if before is not None:
+            q = q.where(AutomationDeliveryModel.received_at < before)
+        rows = (
+            await self._s.execute(
+                q.order_by(AutomationDeliveryModel.received_at.desc()).limit(limit)
+            )
+        ).scalars()
+        return [_delivery_to_entity(m) for m in rows]
 
 
 class SqlAutomationRunRepository(AutomationRunRepository):

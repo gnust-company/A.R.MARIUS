@@ -392,6 +392,7 @@ function parseData(data: unknown): unknown {
 
 export const AUTOMATION_RUN_CHANGED = 'automation.run_changed'
 export const AUTOMATION_ACCESS_REVOKED = 'automation.access_revoked'
+export const AUTOMATION_DELIVERY_RECEIVED = 'automation.delivery_received'
 
 /**
  * Subscribe to one automation's channel (`/v1/automations/{id}/events`, spec 006 R13).

@@ -1684,11 +1684,22 @@ export interface AutomationDTO extends AutomationListItemDTO {
   draft_graph?: Record<string, unknown> | null
   live_graph?: Record<string, unknown> | null
   graph_version: number
-  event_filters: Record<string, unknown>[]
+  event_filters: WebhookEventFilter[]
   config_warnings: { code: string; params?: Record<string, string> }[]
   api_enabled: boolean
+  // Never a secret (FR-050): whether there is a URL, its last four characters for a manager,
+  // and whether signing is on.
+  has_webhook: boolean
+  webhook_hint?: string | null
+  signing_enabled: boolean
   created_at?: string | null
   updated_at?: string | null
+}
+
+/** One event-filter row (FR-055): an event name and, optionally, the actions that count. */
+export interface WebhookEventFilter {
+  event: string
+  actions: string[]
 }
 
 export interface AutomationWrite {
@@ -1701,6 +1712,7 @@ export interface AutomationWrite {
   cron?: string | null
   timezone?: string
   visibility?: AutomationVisibility
+  event_filters?: WebhookEventFilter[]
 }
 
 export async function listAutomations(
@@ -1830,4 +1842,67 @@ export async function cancelAutomationRun(runId: string): Promise<AutomationRunD
 /** The message a manual run would send to the agent now: the prompt and the English frame. */
 export async function previewAutomationPrompt(automationId: string): Promise<{ prompt: string }> {
   return get<{ prompt: string }>(`/v1/automations/${automationId}/prompt-preview`)
+}
+
+// ── Spec 006: webhooks (US2) ─────────────────────────────────────────────────────────────
+
+export type AutomationSecretKind = 'webhook' | 'signing' | 'api_key'
+
+export interface AutomationSecretDTO {
+  kind: AutomationSecretKind
+  value: string
+  /** The webhook's path on this server, for the URL to copy. */
+  url_path?: string | null
+}
+
+/** A secret's full value. Managers only; never kept in a list or a detail. */
+export async function getAutomationSecret(automationId: string, kind: AutomationSecretKind): Promise<AutomationSecretDTO> {
+  return get<AutomationSecretDTO>(`/v1/automations/${automationId}/secrets/${kind}`)
+}
+
+export async function rotateAutomationSecret(automationId: string, kind: AutomationSecretKind): Promise<AutomationSecretDTO> {
+  return post<AutomationSecretDTO>(`/v1/automations/${automationId}/secrets/${kind}/rotate`, {})
+}
+
+export async function setAutomationSigning(automationId: string, enabled: boolean): Promise<AutomationDTO> {
+  return put<AutomationDTO>(`/v1/automations/${automationId}/signing`, { enabled })
+}
+
+export type DeliveryResponse = 'accepted' | 'skipped' | 'ignored' | 'duplicate' | 'rejected' | 'invalid'
+
+/** One request an outside system sent. `payload` and `headers` come with the detail only. */
+export interface DeliveryDTO {
+  id: string
+  automation_id: string
+  received_at?: string | null
+  event: string
+  action?: string | null
+  signature: 'none' | 'valid' | 'invalid'
+  idempotency_key?: string | null
+  response_status: DeliveryResponse
+  http_status: number
+  reason_code?: string | null
+  automation_run_id?: string | null
+  duplicate_of?: string | null
+  replay_of?: string | null
+  payload?: unknown
+  headers: Record<string, string>
+  can_replay: boolean
+}
+
+export async function listDeliveries(
+  automationId: string,
+  { before, limit = 50 }: { before?: string; limit?: number } = {},
+): Promise<DeliveryDTO[]> {
+  const q = new URLSearchParams({ limit: String(limit) })
+  if (before) q.set('before', before)
+  return get<DeliveryDTO[]>(`/v1/automations/${automationId}/deliveries?${q.toString()}`)
+}
+
+export async function getDelivery(deliveryId: string): Promise<DeliveryDTO> {
+  return get<DeliveryDTO>(`/v1/automation-deliveries/${deliveryId}`)
+}
+
+export async function replayDelivery(deliveryId: string): Promise<DeliveryDTO> {
+  return post<DeliveryDTO>(`/v1/automation-deliveries/${deliveryId}/replay`, {})
 }

@@ -36,7 +36,7 @@ from armarius.infrastructure.database.models import OnboardingSessionModel, RunM
 from armarius.main import app
 from armarius.shared.clock import utcnow
 from tests.support.agents import ready_workplace
-from tests.support.automations import a_basic_automation, take
+from tests.support.automations import a_basic_automation, a_webhook_automation, take
 from tests.support.work import a_project, a_task
 from tests.test_workspace_scope_sweep import (
     _HTTP_METHODS,
@@ -49,7 +49,15 @@ from tests.test_workspace_scope_sweep import (
 _PARAM = re.compile(r"\{(\w+)\}")
 
 # Path parameters addressed by a secret or by a recipient, not by a workspace (see above).
-_OUT_OF_SCOPE_PREFIXES = ("/agent", "/daemon", "/v1/invitations/by-token", "/v1/machines/link")
+# `/v1/hooks`: an automation's webhook (spec 006, R10) — no person calls it, the token in the URL
+# is the whole credential, and a wrong token is a 404 like any missing path.
+_OUT_OF_SCOPE_PREFIXES = (
+    "/agent",
+    "/daemon",
+    "/v1/invitations/by-token",
+    "/v1/machines/link",
+    "/v1/hooks",
+)
 _RECIPIENT_ADDRESSED = re.compile(r"^/v1/inbox/\{item_id\}")
 
 
@@ -149,6 +157,12 @@ async def test_no_door_reached_through_a_project_task_or_run_answers_an_outsider
         )
         seeds["automation_run_id"] = str(automation_run.id)
         seeds["file_id"] = str(published.file.id)
+        # A webhook automation with one real delivery, so the delivery doors and the secret
+        # doors are aimed at rows that exist.
+        _hooked, path = await a_webhook_automation(c, ha, ws_a, place)
+        landed = (await c.post(path, json={"seed": True})).json()
+        seeds["delivery_id"] = landed["delivery_id"]
+        seeds["kind"] = "webhook"
         hc, _ = await _register(c, "door-c@armarius.dev")
 
         spec = app.openapi()

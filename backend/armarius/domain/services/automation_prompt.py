@@ -75,7 +75,10 @@ def compose(
     if given.text:
         lines += ["", "Input text:", given.text]
     if given.event:
-        name = f"{given.event}.{given.action}" if given.action else given.event
+        # A webhook's event already ends with its action (`github.pull_request.opened`); say it
+        # once, not twice.
+        suffix = f".{given.action}" if given.action else ""
+        name = given.event if not suffix or given.event.endswith(suffix) else given.event + suffix
         lines += ["", f"Webhook event: {name}"]
     if given.payload is not None:
         lines += [

@@ -15,6 +15,7 @@ from armarius.domain.repositories.repositories import (
     ApprovalRepository,
     ArtifactRepository,
     AutoApprovalRepository,
+    AutomationDeliveryRepository,
     AutomationRepository,
     AutomationRunRepository,
     ChecklistItemRepository,
@@ -84,6 +85,7 @@ class UnitOfWork(ABC):
     automations: AutomationRepository
     automation_runs: AutomationRunRepository
     automation_run_files: RunFileRepository
+    automation_deliveries: AutomationDeliveryRepository
 
     @abstractmethod
     async def __aenter__(self) -> UnitOfWork: ...
