@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 )
 
@@ -245,4 +246,32 @@ func withCatalog(choices []Choice, catalog Choice) []Choice {
 		}
 	}
 	return append(choices, catalog)
+}
+
+// RefreshCatalog asks a CLI for its model catalog again and says whether the answer changed.
+//
+// The catalog is not a fact about the binary alone: Claude Code answers for the signed-in account,
+// and with nobody signed in — or a token that lapsed a minute before it renews — it lists bare
+// aliases without a version. A daemon that asked once at start-up kept that list for as long as
+// it ran (seen 2026-12-13). Asked again on a rhythm, the machine reports the catalog the person
+// actually has.
+//
+// `had` is never changed. An unanswered question keeps it as it was: a catalog that could not be
+// had this time is not a catalog that shrank.
+func RefreshCatalog(ctx context.Context, found Found, had Capabilities, opts Options) (Capabilities, bool) {
+	question, known := selfDescriptions[found.Kind]
+	if !known || question.catalog == nil {
+		return had, false
+	}
+	opts = opts.withDefaults()
+	catalog, listed := askCatalog(ctx, found, opts, *question.catalog)
+	if !listed {
+		return had, false
+	}
+	next := had
+	next.Choices = withCatalog(append([]Choice(nil), had.Choices...), catalog)
+	if reflect.DeepEqual(next.Choices, had.Choices) {
+		return had, false
+	}
+	return next, true
 }
