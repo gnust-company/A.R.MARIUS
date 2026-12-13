@@ -338,3 +338,34 @@ def _narrows_of(
         if kept:
             narrows[value] = kept
     return narrows
+
+
+async def automations_on_machine(
+    session: AsyncSession, machine_id: UUID, *, owner_user_id: UUID
+) -> list[tuple[UUID, str, str, UUID]] | None:
+    """What automations are set to run on this machine — for its owner only (spec 006 FR-011).
+
+    `None` when the machine is not the caller's: the answer is the same as for a machine that
+    does not exist (Constitution I). Otherwise one row per automation not archived whose place is
+    one of this machine's workplaces, as (automation id, name, creator's name, workspace id):
+    nothing of its prompt or its results, which belong to whoever may see the automation.
+    """
+    from armarius.infrastructure.database.models import AutomationModel, UserModel
+
+    machine = await session.get(MachineModel, machine_id)
+    if machine is None or machine.owner_user_id != owner_user_id:
+        return None
+    rows = await session.execute(
+        select(AutomationModel, UserModel)
+        .join(WorkplaceModel, WorkplaceModel.id == AutomationModel.place_id)
+        .outerjoin(UserModel, UserModel.id == AutomationModel.created_by_user_id)
+        .where(
+            WorkplaceModel.machine_id == machine_id,
+            AutomationModel.status != "archived",
+        )
+        .order_by(AutomationModel.name)
+    )
+    return [
+        (a.id, a.name, (u.full_name or u.email) if u is not None else "", a.workspace_id)
+        for a, u in rows.all()
+    ]

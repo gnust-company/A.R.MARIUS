@@ -452,6 +452,8 @@ def inbox_item_to_entity(
         last_reminded_at=m.last_reminded_at,
         resolved_at=m.resolved_at,
         answered_by_user_id=str(m.answered_by_user_id) if m.answered_by_user_id else None,
+        automation_id=m.automation_id,
+        automation_run_id=m.automation_run_id,
     )
 
 

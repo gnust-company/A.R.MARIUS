@@ -36,6 +36,7 @@ from armarius.application.ports.workspace_trace import (
 from armarius.application.use_cases.seats import holds_the_leader_seat
 from armarius.application.use_cases.skills import SkillService
 from armarius.application.use_cases.types import UowFactory
+from armarius.domain.entities.automation import AutomationKind
 from armarius.domain.entities.comment import Comment
 from armarius.domain.entities.marius import Liveness, Marius
 from armarius.domain.entities.project_context import ProjectContext
@@ -861,6 +862,8 @@ class WakeEngine:
             placement_options=tuple(sorted((automation.place_options or {}).items())),
             conversation="",
             fresh_prompt="",
+            # A Basic run may hand back files; a Workflow's Agent block may not (FR-015, FR-016).
+            tool_groups=("automation",) if automation.kind is AutomationKind.BASIC else (),
         )
 
     async def _bundles(self, marius: Marius) -> tuple[SkillBundle, ...]:

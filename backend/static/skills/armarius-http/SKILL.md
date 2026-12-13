@@ -76,6 +76,13 @@ not delivered; nobody but you can see it. If you produced something, publish it.
 Safe to repeat. The same name with the same bytes is recorded once, however many times you
 send it, so a publish that failed halfway is worth simply sending again.
 
+A run started by an **automation** has no task. Its result is your final message; to hand back
+files as well, use `automation publish` the same way (at most 10 files of 25 MiB each):
+
+```bash
+armarius automation publish -name report.md -content "..."
+```
+
 ## Handing it back
 
 ```bash

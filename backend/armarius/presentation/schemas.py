@@ -1159,6 +1159,9 @@ class InboxItemOut(_Out):
     recipient_marks: dict[str, list[str]] = Field(default_factory=dict)
     answered_by_user_id: str | None = None
     answered_by_name: str | None = None
+    # Spec 006 (R12): a letter about an automation opens it, at this run.
+    automation_id: UUID | None = None
+    automation_run_id: UUID | None = None
 
 
 class ThresholdsOut(_Out):
@@ -1469,9 +1472,33 @@ class AutomationRunOut(BaseModel):
     finished_at: datetime | None = None
     # Detail only.
     agent_run_ids: list[UUID] = Field(default_factory=list)
-    files: list[dict] = Field(default_factory=list)
+    files: list[AutomationRunFileOut] = Field(default_factory=list)
     blocks: list[dict] = Field(default_factory=list)
     can_manage: bool = False
+
+
+class AutomationRunFileOut(BaseModel):
+    """A file a run handed back (FR-015). Read through the run's own view rights."""
+
+    id: UUID
+    name: str
+    byte_size: int
+    media_type: str
+    content_hash: str
+    created_at: datetime | None = None
+
+
+class AutomationFileIn(BaseModel):
+    """What `automation publish` sends (spec 006, R6) — the shape of `task publish`."""
+
+    name: str = Field(min_length=1, max_length=200)
+    content: str | None = None
+    content_b64: str | None = None
+    content_sha256: str | None = None
+
+
+class AutomationFileReceiptOut(AutomationRunFileOut):
+    created: bool = True
 
 
 class AutomationRunIn(BaseModel):

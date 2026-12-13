@@ -24,7 +24,7 @@ import { useTranslation } from 'react-i18next';
 
 import PageTitle from '@/components/PageTitle';
 import InboxDetail from '@/components/inbox/InboxDetail';
-import { kindIcon, kindTone, relativeTime } from '@/components/inbox/inbox-utils';
+import { automationRunOf, kindIcon, kindTone, relativeTime } from '@/components/inbox/inbox-utils';
 import { getInbox, listMembers, type InboxItemDTO } from '@/lib/api';
 import { peopleIndex, type PeopleIndex } from '@/lib/people';
 import { lettersOf } from '@/lib/workspaceScope';
@@ -189,16 +189,19 @@ export default function Inbox() {
   const groups = useMemo(() => {
     const acc = new Map<string, Group>();
     for (const item of items) {
-      const key = item.project_id ?? '';
+      // Letters about automations sit together, apart from every project (spec 006, R12).
+      const key = item.automation_id ? 'automation' : (item.project_id ?? '');
       let group = acc.get(key);
       if (!group) {
-        group = { id: key, project: projectOf(item.project_id), name: projectName(item.project_id), rows: [] };
+        group = item.automation_id
+          ? { id: key, project: undefined, name: t('inbox.automation.group'), rows: [] }
+          : { id: key, project: projectOf(item.project_id), name: projectName(item.project_id), rows: [] };
         acc.set(key, group);
       }
       group.rows.push(item);
     }
     return [...acc.values()];
-  }, [items, projectOf, projectName]);
+  }, [items, projectOf, projectName, t]);
 
   // On a wide screen something is always open; on a narrow one only what the patron opened.
   const selected =
@@ -239,7 +242,14 @@ export default function Inbox() {
           {group.rows.map((item) => {
             const Icon = kindIcon(item.kind);
             const active = selected?.id === item.id;
-            const code = item.task_id ? taskCode(item.task_id) : t('inbox.projectLevel');
+            const news = item.automation_id ? automationRunOf(item) : null;
+            const code = item.automation_id
+              ? news
+                ? `${t(`automation.source.${news.source}`, { defaultValue: news.source })} · ${t(`automation.runStatus.${news.status}`, { defaultValue: news.status })}`
+                : undefined
+              : item.task_id
+                ? taskCode(item.task_id)
+                : t('inbox.projectLevel');
             const frozen = isFrozen(item.project_id);
             return (
               <button
@@ -275,7 +285,16 @@ export default function Inbox() {
                   <span className="my-0.5 block break-words font-display text-[17px] font-normal leading-snug text-ink-strong line-clamp-2">
                     {item.title}
                   </span>
-                  {code && <span className="task-code block truncate text-[10px]">{code}</span>}
+                  {code && (
+                    <span
+                      className={cn(
+                        'block truncate',
+                        item.automation_id ? 'font-body text-[12px] text-ink-light' : 'task-code text-[10px]'
+                      )}
+                    >
+                      {code}
+                    </span>
+                  )}
                 </span>
                 <ArrowRight className="h-[18px] w-[18px] shrink-0 text-ink-faint" aria-hidden />
               </button>

@@ -12,7 +12,7 @@ from armarius.domain.entities.agent_chat import AgentConversation
 from armarius.domain.entities.approval import Approval
 from armarius.domain.entities.artifact import Artifact
 from armarius.domain.entities.auto_approval import AutoApproval
-from armarius.domain.entities.automation import Automation, AutomationRun
+from armarius.domain.entities.automation import Automation, AutomationRun, RunFile
 from armarius.domain.entities.checklist_item import ChecklistItem, ChecklistTally
 from armarius.domain.entities.comment import Comment
 from armarius.domain.entities.inbox_item import InboxItem, InboxItemStatus
@@ -1000,3 +1000,21 @@ class AutomationRunRepository(ABC):
     @abstractmethod
     async def running_started_before(self, cutoff: datetime) -> Sequence[AutomationRun]:
         """Runs still running that started before `cutoff` — past their time limit (R5)."""
+
+
+class RunFileRepository(ABC):
+    """Files handed in during runs of Basic automations (spec 006, R6)."""
+
+    @abstractmethod
+    async def add(self, file: RunFile) -> RunFile: ...
+
+    @abstractmethod
+    async def get(self, file_id: UUID) -> RunFile | None: ...
+
+    @abstractmethod
+    async def list_by_run(self, automation_run_id: UUID) -> Sequence[RunFile]:
+        """Oldest first."""
+
+    @abstractmethod
+    async def count_by_run(self, automation_run_ids: Sequence[UUID]) -> Mapping[UUID, int]:
+        """How many files each run holds, in one query."""

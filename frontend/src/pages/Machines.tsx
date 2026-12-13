@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import {
   bringMachineIn,
+  listMachineAutomations,
   listMachines,
   myMachines,
   removeMachine,
@@ -47,7 +48,9 @@ import {
   type MachineDTO,
   type MachineWorkplaceDTO,
   type OwnedMachineDTO,
+  type MachineAutomationDTO,
 } from '@/lib/api';
+import { AUTOMATION_CHANGED } from '@/components/automation/scheduleText';
 import { machineRights, machinesToBringIn } from '@/lib/machineRights';
 import PageTitle from '@/components/PageTitle';
 import StatusChip from '@/components/StatusChip';
@@ -357,6 +360,44 @@ function MachineName({
   );
 }
 
+/** The automations set to run on one of my machines, with my CLI account (spec 006 FR-011).
+ *  Name and creator only; re-read when an automation of the workspace changes. Nothing is drawn
+ *  when there are none, so a machine card without automations looks as it always did. */
+function MachineAutomations({ machineId }: { machineId: string }) {
+  const { t } = useTranslation();
+  const [rows, setRows] = useState<MachineAutomationDTO[]>([]);
+  const load = useCallback(() => {
+    listMachineAutomations(machineId)
+      .then(setRows)
+      .catch(() => undefined);
+  }, [machineId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(
+    () =>
+      onWorkspaceEvent((event) => {
+        if (event.type === AUTOMATION_CHANGED) load();
+      }),
+    [load],
+  );
+  if (rows.length === 0) return null;
+  return (
+    <section className="border-t border-line px-[19px] py-3 md:px-6" aria-label={t('machines.automations.title')} data-testid="machine-automations">
+      <h4 className="font-mono text-[9px] uppercase tracking-[0.11em] text-ink-muted">{t('machines.automations.title')}</h4>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {rows.map((row) => (
+          <li key={row.automation_id} className="flex min-w-0 flex-wrap items-baseline gap-x-2 font-body text-body-sm">
+            <span className="min-w-0 truncate text-ink">{row.name}</span>
+            <span className="text-[12px] text-ink-muted">{t('machines.automations.by', { name: row.created_by_name })}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 font-body text-[12px] text-ink-muted">{t('machines.automations.hint')}</p>
+    </section>
+  );
+}
+
 function Machine({
   machine,
   onChanged,
@@ -511,6 +552,8 @@ function Machine({
           {withCode(machine.last_heartbeat_at === null ? t('machines.neverStarted') : t('machines.noCliFound'))}
         </p>
       )}
+
+      {mine && <MachineAutomations machineId={machine.id} />}
 
       {rights.mayLeave && (
       <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line px-[19px] py-3 md:px-6">

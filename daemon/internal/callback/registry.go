@@ -25,6 +25,9 @@ const (
 	// GroupWorkspace is what a run about neither may do — the team-building interview, which
 	// happens before there is a project to be about (FR-040c).
 	GroupWorkspace Group = "workspace"
+	// GroupAutomation is what a Basic automation's run may do: hand back files (spec 006, R6).
+	// Given only when the server says so, through the run's tool groups.
+	GroupAutomation Group = "automation"
 	// GroupAny is the handful that belong to no scope: who am I, and what is on this disk.
 	GroupAny Group = "any"
 )
@@ -152,6 +155,7 @@ func All() []Command {
 	all = append(all, taskCommands()...)
 	all = append(all, projectCommands()...)
 	all = append(all, onboardingCommands()...)
+	all = append(all, automationCommands()...)
 	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
 	return all
 }
@@ -163,6 +167,9 @@ func All() []Command {
 // two, and never the other two sets. A task-level run is deliberately **not** given the project
 // set: the Leader's tools are not a superset an ordinary worker happens to inherit.
 func Commands(env Environment) []Command {
+	if env.Has(GroupAutomation) {
+		return automationRun()
+	}
 	group := GroupWorkspace
 	switch {
 	case env.TaskID != "":

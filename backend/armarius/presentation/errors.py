@@ -19,6 +19,7 @@ from armarius.application.use_cases.approvals import (
     CriteriaNotScoredError,
     NotReadyForSignatureError,
 )
+from armarius.application.use_cases.automation_files import FileRejected
 from armarius.application.use_cases.automations import AutomationInvalid, InvalidSchedule
 from armarius.application.use_cases.onboarding_session import (
     OnboardingBusy,
@@ -75,6 +76,7 @@ from armarius.shared.errors import (
     Forbidden,
     Gone,
     NotFound,
+    PayloadTooLarge,
     TooManyRequests,
     Unauthorized,
 )
@@ -133,6 +135,7 @@ _ROUTING: tuple[tuple[type[Exception], int, str], ...] = (
     (EscalationAnswerInvalid, 409, "this escalation does not take that action"),
     (Conflict, 409, "a coded refusal that is about state and nothing more specific fits"),
     (Gone, 410, "spec 005 FR-005 — the invitation was real and is spent"),
+    (PayloadTooLarge, 413, "spec 006 FR-015 — a file of an automation run is at most 25 MiB"),
     # 502 — the artifact store failed the publish mid-write; the caller did nothing wrong
     # and should send it again (FR-020, FR-020b).
     (ArtifactStoreUnreliable, 502, "the store did not keep what it was given"),
@@ -148,6 +151,7 @@ _ROUTING: tuple[tuple[type[Exception], int, str], ...] = (
     (InvalidProjectKey, 422, "KEY malformed (2–10 uppercase, starts with a letter)"),
     (InvalidSchedule, 422, "spec 006 FR-040 — the cron or the timezone cannot be read"),
     (AutomationInvalid, 422, "spec 006 — what was sent cannot be made into an automation"),
+    (FileRejected, 422, "spec 006 FR-015 — the file sent cannot be made into a run's file"),
     (SystemOnlyOperation, 403, "this door is the system's, not a caller's"),
     (Forbidden, 403, "the caller is known and may not do this"),
 )

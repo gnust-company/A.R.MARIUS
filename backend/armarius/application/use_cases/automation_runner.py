@@ -43,7 +43,7 @@ logger = get_logger(__name__)
 QUEUE_LIMIT = 20
 #: Whether a Basic run is told it may hand back files. The `automation publish` tool reaches the
 #: daemon with T022; until then a run is not told about a tool it does not have.
-BASIC_CAN_PUBLISH_FILES = False
+BASIC_CAN_PUBLISH_FILES = True
 #: Longest one automation run may take, waiting for a slot included (FR-034).
 RUN_TIME_LIMIT = timedelta(minutes=60)
 

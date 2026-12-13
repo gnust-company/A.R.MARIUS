@@ -57,6 +57,10 @@ type GrantedRun struct {
 	// flags — turning one into the other is the runtime's job, and doing it here would put
 	// knowledge of a particular CLI in the part that only carries bytes.
 	RuntimeOptions map[string]string `json:"runtime_options"`
+	// ToolGroups are extra command groups the server decided this run's agent is handed, beyond
+	// what its task and project decide (spec 006, R6): ["automation"] for a Basic automation's
+	// run. Empty from a server older than the field, and for every other run.
+	ToolGroups []string `json:"tool_groups"`
 	// FirstSeq is the number this machine gives the first event it produces (FR-045).
 	//
 	// The server says it because the server owns the log: the message this run was given is

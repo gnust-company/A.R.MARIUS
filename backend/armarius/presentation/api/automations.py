@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from armarius.application.use_cases.automations import (
     AutomationView,
@@ -37,6 +38,7 @@ from armarius.presentation.schemas import (
     AutomationListItemOut,
     AutomationOut,
     AutomationPatchIn,
+    AutomationRunFileOut,
     AutomationRunIn,
     AutomationRunOut,
     PromptPreviewOut,
@@ -194,22 +196,43 @@ async def list_automation_runs(
     return [_run_out(r, brief=True) for r in runs]
 
 
-@router.get("/automation-runs/{run_id}", response_model=AutomationRunOut)
+@router.get("/automation-runs/{automation_run_id}", response_model=AutomationRunOut)
 async def get_automation_run(
-    run_id: UUID, container: ContainerDep, user: CurrentUser
+    automation_run_id: UUID, container: ContainerDep, user: CurrentUser
 ) -> AutomationRunOut:
-    who, role = await _caller_in_run(container, user, run_id)
-    return _detail_out(await container.automations.run_detail(run_id, who, role))
+    who, role = await _caller_in_run(container, user, automation_run_id)
+    return _detail_out(await container.automations.run_detail(automation_run_id, who, role))
 
 
-@router.post("/automation-runs/{run_id}/cancel", response_model=AutomationRunOut)
+@router.post("/automation-runs/{automation_run_id}/cancel", response_model=AutomationRunOut)
 async def cancel_automation_run(
-    run_id: UUID, container: ContainerDep, user: CurrentUser
+    automation_run_id: UUID, container: ContainerDep, user: CurrentUser
 ) -> AutomationRunOut:
     """Stop a queued or running run (FR-073). Sends no letter."""
-    who, role = await _caller_in_run(container, user, run_id)
-    await container.automations.cancel_run(run_id, who, role)
-    return _detail_out(await container.automations.run_detail(run_id, who, role))
+    who, role = await _caller_in_run(container, user, automation_run_id)
+    await container.automations.cancel_run(automation_run_id, who, role)
+    return _detail_out(await container.automations.run_detail(automation_run_id, who, role))
+
+
+@router.get("/automation-runs/{automation_run_id}/files/{file_id}/content")
+async def download_automation_file(
+    automation_run_id: UUID, file_id: UUID, container: ContainerDep, user: CurrentUser
+) -> Response:
+    """One file a run handed back, as an attachment, for whoever may see the run (FR-015)."""
+    who, role = await _caller_in_run(container, user, automation_run_id)
+    try:
+        await container.automations.run_detail(automation_run_id, who, role)
+        may_view = True
+    except LookupError:
+        may_view = False
+    file, data = await container.automation_files.content(
+        automation_run_id, file_id, may_view=may_view
+    )
+    return Response(
+        content=data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(file.name)}"},
+    )
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────────────────
@@ -257,6 +280,7 @@ def _run_out(
 def _detail_out(detail: RunDetail) -> AutomationRunOut:
     out = _run_out(detail.run, can_manage=detail.can_manage)
     out.agent_run_ids = list(detail.agent_run_ids)
+    out.files = [AutomationRunFileOut.model_validate(f, from_attributes=True) for f in detail.files]
     return out
 
 

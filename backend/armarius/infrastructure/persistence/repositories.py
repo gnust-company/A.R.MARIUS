@@ -2184,6 +2184,8 @@ class SqlInboxRepository(InboxRepository):
                 last_reminded_at=item.last_reminded_at,
                 resolved_at=item.resolved_at,
                 answered_by_user_id=_uuid_or_none(item.answered_by_user_id),
+                automation_id=item.automation_id,
+                automation_run_id=item.automation_run_id,
             )
         )
         await self._s.flush()

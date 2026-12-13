@@ -11,6 +11,7 @@ import { cn, wsHref } from '@/lib/utils';
 import type { Project } from '@/store/appStore';
 
 import AttemptDossier from './AttemptDossier';
+import AutomationLetter from './AutomationLetter';
 import EscalationActions from './EscalationActions';
 import { answeredElsewhere, relativeTime } from './inbox-utils';
 import OutputEvidence from './OutputEvidence';
@@ -169,11 +170,13 @@ export default function InboxDetail({
   const { t } = useTranslation();
   const pending = item.status === 'pending';
   const kindLabel = t(`inbox.kind.${item.kind}`, { defaultValue: item.kind });
+  // A letter about an automation belongs to no project and no task (spec 006, R12).
+  const aboutAutomation = Boolean(item.automation_id);
 
   return (
     <article className="surface min-w-0 p-5 sm:p-7" aria-labelledby={`inbox-detail-${item.id}`}>
       <p className="eyebrow break-words">
-        {kindLabel} · {project?.key ?? projectName}
+        {aboutAutomation ? kindLabel : `${kindLabel} · ${project?.key ?? projectName}`}
       </p>
       <h2
         id={`inbox-detail-${item.id}`}
@@ -205,6 +208,18 @@ export default function InboxDetail({
         </p>
       )}
 
+      {aboutAutomation && (
+        <AutomationLetter
+          item={item}
+          workspaceId={workspaceId}
+          busy={busy}
+          setBusy={setBusy}
+          onError={onError}
+          onDone={onDone}
+        />
+      )}
+
+      {!aboutAutomation && (
       <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line sm:grid-cols-4">
         <InfoCell label={t('inbox.info.project')}>{projectName}</InfoCell>
         <InfoCell label={t('inbox.info.task')}>
@@ -225,6 +240,7 @@ export default function InboxDetail({
           <InfoCell label={t('inbox.info.resolvedAt')}>{relativeTime(item.resolved_at, t) || '—'}</InfoCell>
         )}
       </dl>
+      )}
 
       {item.task_id && (
         <Link

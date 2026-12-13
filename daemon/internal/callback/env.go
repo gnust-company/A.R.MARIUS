@@ -35,6 +35,8 @@ type Environment struct {
 	// neither.
 	TaskID    string
 	ProjectID string
+	// ToolGroups are extra command groups the server decided this run gets (spec 006, R6).
+	ToolGroups []string
 	// WorkDir is the task's working directory on this machine, empty when this run has none.
 	// It is read rather than worked out from where the process happens to be standing: by the
 	// time an agent asks what it has changed, it may have moved into a subdirectory or into a
@@ -59,12 +61,13 @@ func FromEnvironment(get Lookup) Environment {
 		get = os.Getenv
 	}
 	return Environment{
-		Server:    strings.TrimRight(get(execenv.ServerVar), "/"),
-		RunToken:  get(execenv.RunTokenVar),
-		RunID:     get(execenv.RunIDVar),
-		TaskID:    get(execenv.TaskIDVar),
-		ProjectID: get(execenv.ProjectIDVar),
-		WorkDir:   get(execenv.WorkDirVar),
+		Server:     strings.TrimRight(get(execenv.ServerVar), "/"),
+		RunToken:   get(execenv.RunTokenVar),
+		RunID:      get(execenv.RunIDVar),
+		TaskID:     get(execenv.TaskIDVar),
+		ProjectID:  get(execenv.ProjectIDVar),
+		ToolGroups: groupsOf(get(execenv.ToolGroupsVar)),
+		WorkDir:    get(execenv.WorkDirVar),
 	}
 }
 
@@ -123,4 +126,25 @@ func RefuseCredentialsInArguments(args []string) error {
 		}
 	}
 	return nil
+}
+
+// groupsOf reads the comma-separated list the daemon wrote into the environment.
+func groupsOf(raw string) []string {
+	var groups []string
+	for _, g := range strings.Split(raw, ",") {
+		if g = strings.TrimSpace(g); g != "" {
+			groups = append(groups, g)
+		}
+	}
+	return groups
+}
+
+// Has says whether the server handed this run the named extra group.
+func (e Environment) Has(group Group) bool {
+	for _, g := range e.ToolGroups {
+		if g == string(group) {
+			return true
+		}
+	}
+	return false
 }

@@ -20,6 +20,7 @@ from armarius.domain.entities.automation import (
     AutomationRun,
     AutomationRunStatus,
     AutomationStatus,
+    RunFile,
     RunSource,
     TriggerMode,
     Visibility,
@@ -28,6 +29,7 @@ from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.repositories.repositories import (
     AutomationRepository,
     AutomationRunRepository,
+    RunFileRepository,
 )
 from armarius.infrastructure.database.models import (
     AutomationBlockResultModel,
@@ -362,6 +364,66 @@ class SqlAutomationRunRepository(AutomationRunRepository):
         return [_run_to_entity(m) for m in rows]
 
 
+def _file_to_entity(m: AutomationRunFileModel) -> RunFile:
+    return RunFile(
+        id=m.id,
+        automation_run_id=m.automation_run_id,
+        workspace_id=m.workspace_id,
+        name=m.name,
+        content_hash=m.content_hash,
+        byte_size=m.byte_size,
+        media_type=m.media_type,
+        storage_key=m.storage_key,
+        created_at=as_utc(m.created_at),
+    )
+
+
+class SqlRunFileRepository(RunFileRepository):
+    def __init__(self, session: AsyncSession) -> None:
+        self._s = session
+
+    async def add(self, file: RunFile) -> RunFile:
+        self._s.add(
+            AutomationRunFileModel(
+                id=file.id,
+                automation_run_id=file.automation_run_id,
+                workspace_id=file.workspace_id,
+                name=file.name,
+                content_hash=file.content_hash,
+                byte_size=file.byte_size,
+                media_type=file.media_type,
+                storage_key=file.storage_key,
+                created_at=file.created_at,
+            )
+        )
+        await self._s.flush()
+        return file
+
+    async def get(self, file_id: UUID) -> RunFile | None:
+        m = await self._s.get(AutomationRunFileModel, file_id)
+        return _file_to_entity(m) if m else None
+
+    async def list_by_run(self, automation_run_id: UUID) -> Sequence[RunFile]:
+        rows = (
+            await self._s.execute(
+                select(AutomationRunFileModel)
+                .where(AutomationRunFileModel.automation_run_id == automation_run_id)
+                .order_by(AutomationRunFileModel.created_at, AutomationRunFileModel.name)
+            )
+        ).scalars()
+        return [_file_to_entity(m) for m in rows]
+
+    async def count_by_run(self, automation_run_ids: Sequence[UUID]) -> Mapping[UUID, int]:
+        if not automation_run_ids:
+            return {}
+        rows = await self._s.execute(
+            select(AutomationRunFileModel.automation_run_id, func.count())
+            .where(AutomationRunFileModel.automation_run_id.in_(list(automation_run_ids)))
+            .group_by(AutomationRunFileModel.automation_run_id)
+        )
+        return {run_id: int(n) for run_id, n in rows.all()}
+
+
 async def purge_automation_results(session: AsyncSession, workspace_id: UUID) -> list[UUID]:
     """What points at `runs`, removed before those runs go (workspace delete).
 
@@ -413,6 +475,7 @@ async def purge_automations(session: AsyncSession, workspace_id: UUID) -> None:
 __all__: list[Any] = [
     "SqlAutomationRepository",
     "SqlAutomationRunRepository",
+    "SqlRunFileRepository",
     "purge_automation_results",
     "purge_automation_runs",
     "purge_automations",

@@ -7,12 +7,17 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, ArrowLeft, Check, Copy, ExternalLink, Loader2, Square } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Copy, Download, ExternalLink, FileText, Loader2, Square } from 'lucide-react'
 
 import StatusChip from '@/components/StatusChip'
 import { StaticMarkdown } from '@/components/chat/ChatBubbles'
 import { useRunTrace } from '@/hooks/use-run-trace'
-import { cancelAutomationRun, type AutomationRunDTO } from '@/lib/api'
+import {
+  cancelAutomationRun,
+  downloadAutomationRunFile,
+  type AutomationRunDTO,
+  type AutomationRunFileDTO,
+} from '@/lib/api'
 import { errorText } from '@/lib/errors'
 import { cn, wsHref } from '@/lib/utils'
 import { VirtualLog } from '@/pages/RunTrace'
@@ -41,6 +46,7 @@ export default function RunView({
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [fetching, setFetching] = useState<string | null>(null)
   const agentRunId = run.agent_run_ids[run.agent_run_ids.length - 1]
   const open = run.status === 'queued' || run.status === 'running'
 
@@ -59,6 +65,25 @@ export default function RunView({
       setError(errorText(e, t))
     } finally {
       setCancelling(false)
+    }
+  }
+
+  // Fetched with the session's token and handed to the browser as a blob, then released at once.
+  async function save(file: AutomationRunFileDTO) {
+    setFetching(file.id)
+    setError(null)
+    try {
+      const blob = await downloadAutomationRunFile(run.id, file.id)
+      const href = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = href
+      link.download = file.name
+      link.click()
+      URL.revokeObjectURL(href)
+    } catch (e) {
+      setError(errorText(e, t))
+    } finally {
+      setFetching(null)
     }
   }
 
@@ -177,6 +202,36 @@ export default function RunView({
         )}
       </section>
 
+      {run.files.length > 0 && (
+        <section className="flex flex-col gap-2" aria-label={t('automation.runs.files')}>
+          <h3 className="font-display text-[17px] font-normal text-ink-strong">
+            {t('automation.runs.files')} <span className="font-body text-[13px] text-ink-muted">({run.files.length})</span>
+          </h3>
+          <ul className="divide-y divide-line rounded-md border border-line" data-testid="automation-run-files">
+            {run.files.map((file) => (
+              <li key={file.id} className="flex items-center gap-3 px-3 py-2">
+                <FileText className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+                <span className="min-w-0 flex-1 truncate font-body text-[13px] text-ink">{file.name}</span>
+                <span className="shrink-0 font-body text-[12px] tabular-nums text-ink-muted">{sizeOf(file.byte_size)}</span>
+                <button
+                  type="button"
+                  className="btn-text shrink-0"
+                  disabled={fetching === file.id}
+                  onClick={() => void save(file)}
+                >
+                  {fetching === file.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" aria-hidden />
+                  )}
+                  {t('automation.runs.download')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {error && (
         <p className="flex items-start gap-1.5 rounded-md border border-danger/35 bg-danger/[0.08] px-3 py-2 font-body text-[12px] text-danger" role="alert">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -227,4 +282,11 @@ function RunLog({ runId }: { runId: string }) {
       <VirtualLog runId={runId} events={trace.events} />
     </div>
   )
+}
+
+/** A byte count in the unit a person reads it in. */
+function sizeOf(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }

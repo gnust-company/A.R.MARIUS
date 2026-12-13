@@ -496,11 +496,12 @@ func (o RunOptions) prepare(
 		// what this says is what the run is *about*, and that is what decides the toolset the
 		// agent is handed (FR-013d). A run id smuggled in here would hand an interview the
 		// commands of a task nobody assigned it.
-		TaskID:    grant.TaskID,
-		ProjectID: grant.ProjectID,
-		WorkDir:   workDir,
-		ToolsDir:  tools.Dir,
-		Inherited: os.Environ(),
+		TaskID:     grant.TaskID,
+		ProjectID:  grant.ProjectID,
+		ToolGroups: grant.ToolGroups,
+		WorkDir:    workDir,
+		ToolsDir:   tools.Dir,
+		Inherited:  os.Environ(),
 		Credentials: execenv.Credentials{
 			RunID:       grant.RunID,
 			RunToken:    grant.RunToken,

@@ -13,6 +13,7 @@ from armarius.infrastructure.database.engine import get_sessionmaker
 from armarius.infrastructure.persistence.automation_repositories import (
     SqlAutomationRepository,
     SqlAutomationRunRepository,
+    SqlRunFileRepository,
 )
 from armarius.infrastructure.persistence.membership_repositories import (
     SqlInvitationRepository,
@@ -92,6 +93,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.skills = SqlSkillRepository(s)
         self.automations = SqlAutomationRepository(s)
         self.automation_runs = SqlAutomationRunRepository(s)
+        self.automation_run_files = SqlRunFileRepository(s)
         return self
 
     async def __aexit__(
