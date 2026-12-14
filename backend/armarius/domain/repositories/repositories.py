@@ -12,7 +12,13 @@ from armarius.domain.entities.agent_chat import AgentConversation
 from armarius.domain.entities.approval import Approval
 from armarius.domain.entities.artifact import Artifact
 from armarius.domain.entities.auto_approval import AutoApproval
-from armarius.domain.entities.automation import Automation, AutomationRun, Delivery, RunFile
+from armarius.domain.entities.automation import (
+    Automation,
+    AutomationRun,
+    BlockResult,
+    Delivery,
+    RunFile,
+)
 from armarius.domain.entities.checklist_item import ChecklistItem, ChecklistTally
 from armarius.domain.entities.comment import Comment
 from armarius.domain.entities.inbox_item import InboxItem, InboxItemStatus
@@ -1030,6 +1036,22 @@ class AutomationRunRepository(ABC):
     @abstractmethod
     async def running_started_before(self, cutoff: datetime) -> Sequence[AutomationRun]:
         """Runs still running that started before `cutoff` — past their time limit (R5)."""
+
+
+class BlockResultRepository(ABC):
+    """What each block of a Workflow run did (spec 006, FR-071, R9)."""
+
+    @abstractmethod
+    async def list_by_run(self, automation_run_id: UUID) -> Sequence[BlockResult]:
+        """In the order they were first written."""
+
+    @abstractmethod
+    async def save(self, result: BlockResult) -> BlockResult:
+        """Write it, over the row with the same run, block and iteration if there is one."""
+
+    @abstractmethod
+    async def by_agent_run(self, run_id: UUID) -> BlockResult | None:
+        """The Agent block result a `runs` row was sent for."""
 
 
 class RunFileRepository(ABC):

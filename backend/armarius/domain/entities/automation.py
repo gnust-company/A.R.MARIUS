@@ -201,12 +201,42 @@ class AutomationRun:
     input_text: str | None = None
     input_payload: Any = None
     graph_version: int | None = None
+    # Workflow: the live graph as it was when the run started; the run walks this one (R9).
+    graph: dict[str, Any] | None = None
     status: AutomationRunStatus = AutomationRunStatus.QUEUED
     reason_code: str | None = None
     reason_params: dict[str, Any] | None = None
     output_text: str | None = None
     missed_count: int | None = None
     created_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class BlockStatus(StrEnum):
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    NOT_REACHED = "not_reached"  # on a branch a Condition did not take (FR-035)
+
+
+@dataclass
+class BlockResult:
+    """What one Workflow block did in one run, once per loop iteration (FR-071).
+
+    `output` is kept whole: a run that resumes after a restart reads its values from here. Only
+    `input` is cut, for the screen, since nothing reads it back.
+    """
+
+    automation_run_id: UUID
+    block_key: str
+    iteration: int = 0
+    status: BlockStatus = BlockStatus.RUNNING
+    input: dict[str, Any] | None = None
+    output: dict[str, Any] | None = None
+    run_id: UUID | None = None
+    reason_code: str | None = None
+    reason_params: dict[str, Any] | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
 

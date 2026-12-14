@@ -34,7 +34,8 @@ Một cửa vào nhận **đúng một** dây. Một cửa ra nối được nhi
 
 ## Luật kiểm khi bật (FR-036)
 
-Mỗi lỗi có `code`, `block` và (nếu có) `edge`; giao diện dựng câu qua i18n từ mã.
+Mỗi lỗi có `code`, `block` và (nếu có) `edge`; giao diện dựng câu qua i18n từ mã. `edge` là vị trí của dây trong mảng
+`edges` của đồ thị.
 
 | Mã | Điều kiện |
 |---|---|
@@ -48,7 +49,26 @@ Mỗi lỗi có `code`, `block` và (nếu có) `edge`; giao diện dựng câu 
 | `place_unusable` | chỗ đặt của khối Agent không dùng được với người bật (FR-011) |
 | `skill_not_in_workspace` | skill không thuộc workspace |
 | `invalid_regex` | biểu thức không dịch được |
+| `schema_invalid` | không đọc được hình dạng đồ thị (thiếu `schema: 1`, `blocks`, `edges`, dây thiếu đầu) |
+| `block_invalid` | khoá khối sai khuôn hay trùng, loại khối lạ, cấu hình sai; `params.field` nêu mục sai |
+| `unknown_port` | dây nối tới khối hay cửa không có |
+| `port_overbound` | một cửa vào có hơn một dây |
+| `loop_nested` | một khối Vòng lặp nằm trong thân một Vòng lặp khác (mỗi kết quả khối chỉ có một số `iteration`) |
+
+Năm mã cuối thêm khi làm T032 (2026-12-14): bảng gốc chưa nói gì về đồ thị đọc không được, dây tới cửa lạ, hai dây vào
+một cửa, hay Vòng lặp lồng nhau.
 | `too_many_blocks` | hơn 40 khối |
+
+## Chi tiết hành vi chốt khi làm T033 (2026-12-14)
+
+- `separator` của Trích dữ liệu (tách) và Gộp: hai ký tự `\n` và `\t` gõ trong ô nghĩa là xuống dòng và tab. Mặc định
+  tách theo dòng, gộp bằng một dòng trống. Phần tử sau khi tách được cắt khoảng trắng hai đầu rồi bỏ phần tử rỗng.
+- Gộp có `inputs` = 0 (mặc định, một cửa `values: list`) hoặc 2–10 (các cửa `t1`…`tN`, kiểu `text`).
+- Đổi `json → text`: một chuỗi JSON giữ nguyên chuỗi, không thêm ngoặc kép; giá trị khác in JSON gọn.
+- `case_sensitive` của Rẽ nhánh mặc định là `false`.
+- `datetime` khuôn `weekday` ra tên thứ tiếng Anh (`Monday`): chữ này thường đi vào prompt, mà chữ gửi agent là tiếng Anh.
+- Khối nhận một giá trị *không có* (nhánh không chọn, khối không chạy tới) thì cũng *không chạy tới*. Trong thân Vòng
+  lặp, vòng nào không đưa được giá trị về `collect` thì không góp phần tử vào `done`: Rẽ nhánh trong thân thành bộ lọc.
 
 ## Luật khi chạy
 

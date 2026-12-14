@@ -14,6 +14,7 @@ from armarius.infrastructure.persistence.automation_repositories import (
     SqlAutomationDeliveryRepository,
     SqlAutomationRepository,
     SqlAutomationRunRepository,
+    SqlBlockResultRepository,
     SqlRunFileRepository,
 )
 from armarius.infrastructure.persistence.membership_repositories import (
@@ -96,6 +97,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.automation_runs = SqlAutomationRunRepository(s)
         self.automation_run_files = SqlRunFileRepository(s)
         self.automation_deliveries = SqlAutomationDeliveryRepository(s)
+        self.automation_block_results = SqlBlockResultRepository(s)
         return self
 
     async def __aexit__(

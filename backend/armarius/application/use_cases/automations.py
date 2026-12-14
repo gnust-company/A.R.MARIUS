@@ -16,6 +16,7 @@ re-derived here:
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -41,6 +42,7 @@ from armarius.domain.entities.automation import (
     AutomationKind,
     AutomationRun,
     AutomationStatus,
+    BlockResult,
     Delivery,
     RunFile,
     RunSource,
@@ -50,8 +52,9 @@ from armarius.domain.entities.automation import (
 )
 from armarius.domain.entities.membership import WorkspaceRole
 from armarius.domain.entities.placement import PLACEMENT_CARRIES_NOTHING
-from armarius.domain.services import automation_prompt
+from armarius.domain.services import automation_prompt, workflow_graph
 from armarius.domain.services.webhook_event import clean_filters
+from armarius.domain.services.workflow_graph import BlockType, GraphError
 from armarius.infrastructure.security.automation_secrets import (
     SecretKind,
     derive,
@@ -59,7 +62,7 @@ from armarius.infrastructure.security.automation_secrets import (
     new_nonce,
 )
 from armarius.shared.clock import utcnow
-from armarius.shared.errors import BadRequest, Conflict, Forbidden, NotFound
+from armarius.shared.errors import BadRequest, CodedError, Conflict, Forbidden, NotFound
 
 #: How many upcoming runs a schedule preview shows (FR-040).
 PREVIEW_COUNT = 5
@@ -82,6 +85,22 @@ class AutomationInvalid(BadRequest):
     """What was sent cannot be made into an automation (empty name, missing prompt…) — 422."""
 
 
+class WorkflowInvalid(AutomationInvalid):
+    """A draft graph that did not pass the check, refused by Enable — 422 with its errors
+    (FR-036). The errors ride in the body as codes tied to blocks and edges, not as text."""
+
+    def __init__(self, code: str, errors: list[GraphError]) -> None:
+        super().__init__(code, count=len(errors))
+        self.errors = [e.as_dict() for e in errors]
+
+    def to_payload(self) -> dict[str, object]:
+        return {**super().to_payload(), "errors": self.errors}
+
+
+#: Largest draft graph accepted, in characters of JSON. Forty blocks fit many times over.
+GRAPH_SIZE_MAX = 512 * 1024
+
+
 @dataclass
 class AutomationView:
     """One automation as one caller may see it."""
@@ -93,6 +112,8 @@ class AutomationView:
     skill_ids: list[str] = field(default_factory=list)
     options: dict[str, str] = field(default_factory=dict)
     last_run: AutomationRun | None = None
+    # Workflow: what is wrong with the draft as it stands, for its managers (FR-036).
+    draft_errors: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -104,6 +125,7 @@ class RunDetail:
     can_manage: bool
     agent_run_ids: list[UUID] = field(default_factory=list)
     files: list[RunFile] = field(default_factory=list)
+    blocks: list[BlockResult] = field(default_factory=list)
 
 
 @dataclass
@@ -209,14 +231,19 @@ class AutomationService:
         async with self._uow() as uow:
             a = await self._visible(uow, automation_id, user_id, role)
             latest = await uow.automation_runs.latest_of([a.id])
+            can_manage = a.may_manage(user_id, role)
+            errors: list[GraphError] = []
+            if a.kind is AutomationKind.WORKFLOW and can_manage:
+                errors = await _graph_errors(uow, a, a.draft_graph, user_id)
         return AutomationView(
             automation=a,
-            can_manage=a.may_manage(user_id, role),
+            can_manage=can_manage,
             can_set_visibility=a.may_set_visibility(user_id),
             place_id=a.place_id,
             skill_ids=list(a.skill_ids),
             options=dict(a.place_options),
             last_run=latest.get(a.id),
+            draft_errors=[e.as_dict() for e in errors],
         )
 
     async def workspace_of(self, automation_id: UUID) -> UUID | None:
@@ -356,6 +383,58 @@ class AutomationService:
         if closed_to_workspace and self._revoke is not None:
             await self._revoke(a.id)
         await self._changed(a)
+        return await self.view(automation_id, user_id, role)
+
+    # ── Workflow graphs (FR-030 – FR-036, R9) ─────────────────────────────────
+
+    async def save_graph(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None, graph: Any
+    ) -> AutomationView:
+        """Keep the draft, whatever is wrong with it, and say what is (FR-036). The live graph —
+        what runs — changes only through Enable."""
+        if not isinstance(graph, dict):
+            raise AutomationInvalid("schema_invalid")
+        if len(_json(graph)) > GRAPH_SIZE_MAX:
+            raise AutomationInvalid("workflow_graph_too_large", most=GRAPH_SIZE_MAX)
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+            if a.kind is not AutomationKind.WORKFLOW:
+                raise AutomationInvalid("automation_workflow_only")
+            a.draft_graph = graph
+            a.updated_at = self._now()
+            await uow.automations.update(a)
+            await uow.commit()
+        await self._changed(a)
+        return await self.view(automation_id, user_id, role)
+
+    async def enable(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None
+    ) -> AutomationView:
+        """Make the draft live and the automation active (FR-005, FR-036).
+
+        A Workflow's draft must pass the whole check, with each Agent block's place read as the
+        person enabling it — but only for blocks whose place changed since the live graph, as
+        everywhere else (R13). A Basic automation, or a Workflow with nothing to check, just
+        moves from paused to active.
+        """
+        now = self._now()
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+            if a.kind is AutomationKind.WORKFLOW:
+                errors = await _graph_errors(uow, a, a.draft_graph, user_id)
+                if errors:
+                    raise WorkflowInvalid("workflow_invalid", errors)
+                a.live_graph = a.draft_graph
+                a.graph_version += 1
+            if a.status is AutomationStatus.PAUSED:
+                a.move_to(AutomationStatus.ACTIVE, now=now)
+            a.next_run_at = next_run_for(a, now)
+            a.updated_at = now
+            await uow.automations.update(a)
+            await uow.commit()
+        await self._changed(a)
+        if self._runner is not None:
+            await self._runner.advance(a.id)
         return await self.view(automation_id, user_id, role)
 
     # ── secrets (R7, FR-050, FR-054) ──────────────────────────────────────────
@@ -532,12 +611,14 @@ class AutomationService:
                 raise NotFound("automation_run_not_found")
             agent_runs = await uow.runs.list_by_automation_run(run.id)
             files = list(await uow.automation_run_files.list_by_run(run.id))
+            blocks = list(await uow.automation_block_results.list_by_run(run.id))
         return RunDetail(
             run=run,
             automation=a,
             can_manage=a.may_manage(user_id, role),
             agent_run_ids=[r.id for r in agent_runs],
             files=files,
+            blocks=blocks,
         )
 
     async def cancel_run(
@@ -698,3 +779,66 @@ async def _usable_place(
     if not placement.carried_by:
         raise PlacementNotReady("placement_not_ready", reason=PLACEMENT_CARRIES_NOTHING)
     return placement, chosen
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+async def _graph_errors(
+    uow: UnitOfWork, a: Automation, graph: Any, user_id: UUID
+) -> list[GraphError]:
+    """The whole check of FR-036 on `graph`, the database questions answered first.
+
+    The place of an Agent block is read as `user_id`, and only when it differs from the same
+    block's place in the live graph (R13): an owner may have put a block on a machine the person
+    now editing the prompt could not choose, and that is not this person's error.
+    """
+    assert a.workspace_id is not None
+    parsed, _ = workflow_graph.read(graph)
+    live, _ = workflow_graph.read(a.live_graph) if a.live_graph else (None, [])
+    agents = [b for b in parsed.blocks.values() if b.type == BlockType.AGENT]
+    reasons: dict[str, str | None] = {}
+    for b in agents:
+        place = b.config.get("place_id")
+        before = live.blocks.get(b.key) if live else None
+        if not isinstance(place, str) or not place:
+            continue
+        if before is not None and before.config.get("place_id") == place:
+            continue
+        reasons[b.key] = await _place_problem(uow, a.workspace_id, place, user_id, b.config)
+    wanted = {str(s) for b in agents for s in (b.config.get("skill_ids") or []) if s}
+    known = set(await _known_skills(uow, a.workspace_id, wanted))
+    return workflow_graph.check(
+        graph,
+        place_check=lambda b: reasons.get(b.key),
+        skill_check=lambda s: s in known,
+    )
+
+
+async def _place_problem(
+    uow: UnitOfWork, workspace_id: UUID, place: str, user_id: UUID, config: Mapping[str, Any]
+) -> str | None:
+    try:
+        place_id = UUID(place)
+    except ValueError:
+        return "placement_not_found"
+    options = config.get("options") or {}
+    try:
+        await _usable_place(
+            uow, workspace_id, place_id, user_id, options if isinstance(options, Mapping) else {}
+        )
+    except CodedError as exc:
+        return exc.code
+    return None
+
+
+async def _known_skills(uow: UnitOfWork, workspace_id: UUID, wanted: set[str]) -> list[str]:
+    ids: list[UUID] = []
+    for raw in wanted:
+        try:
+            ids.append(UUID(raw))
+        except ValueError:
+            continue
+    found = await uow.skills.list_by_ids(ids) if ids else []
+    return [str(s.id) for s in found if s.workspace_id in (workspace_id, None)]

@@ -963,6 +963,7 @@ class AutomationRunModel(Base):
     input_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     input_payload: Mapped[object | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     graph_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    graph: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="queued")
     reason_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
     reason_params: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
@@ -992,7 +993,9 @@ class AutomationBlockResultModel(Base):
     status: Mapped[str] = mapped_column(String(16))
     input: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     output: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
-    run_id: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("runs.id"), nullable=True)
+    run_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("runs.id"), nullable=True, index=True
+    )
     reason_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
     reason_params: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

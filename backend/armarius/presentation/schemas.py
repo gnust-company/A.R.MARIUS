@@ -1480,6 +1480,12 @@ class AutomationRunOut(BaseModel):
     can_manage: bool = False
 
 
+class WorkflowGraphIn(BaseModel):
+    """A draft graph (`schema: 1`), kept as sent; checked, not refused, on save (FR-036)."""
+
+    graph: dict
+
+
 class AutomationRunFileOut(BaseModel):
     """A file a run handed back (FR-015). Read through the run's own view rights."""
 
@@ -1575,6 +1581,8 @@ class AutomationOut(AutomationListItemOut):
     draft_graph: dict | None = None
     live_graph: dict | None = None
     graph_version: int = 0
+    # Workflow, managers only: what is wrong with the draft as it stands (FR-036).
+    draft_errors: list[dict] = Field(default_factory=list)
     event_filters: list[dict] = Field(default_factory=list)
     config_warnings: list[dict] = Field(default_factory=list)
     api_enabled: bool = False

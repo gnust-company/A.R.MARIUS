@@ -24,6 +24,7 @@ from armarius.application.use_cases.automations import (
 from armarius.domain.entities.automation import (
     AutomationKind,
     AutomationRun,
+    BlockResult,
     Delivery,
     TriggerMode,
     Visibility,
@@ -49,6 +50,7 @@ from armarius.presentation.schemas import (
     SchedulePreviewIn,
     SchedulePreviewOut,
     SigningIn,
+    WorkflowGraphIn,
 )
 from armarius.shared.errors import NotFound
 
@@ -190,6 +192,24 @@ async def rotate_secret(
     who, role = await _caller_in(container, user, automation_id)
     value = await container.automations.rotate(automation_id, who, role, kind)
     return _secret_out(kind, value)
+
+
+@router.put("/automations/{automation_id}/graph", response_model=AutomationOut)
+async def save_graph(
+    automation_id: UUID, body: WorkflowGraphIn, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    """Keep a Workflow's draft; always 200, with what is wrong in `draft_errors` (FR-036)."""
+    who, role = await _caller_in(container, user, automation_id)
+    return _full(await container.automations.save_graph(automation_id, who, role, body.graph))
+
+
+@router.post("/automations/{automation_id}/enable", response_model=AutomationOut)
+async def enable_automation(
+    automation_id: UUID, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    """Make the draft live and the automation active; 422 `workflow_invalid` with `errors[]`."""
+    who, role = await _caller_in(container, user, automation_id)
+    return _full(await container.automations.enable(automation_id, who, role))
 
 
 @router.put("/automations/{automation_id}/signing", response_model=AutomationOut)
@@ -402,7 +422,45 @@ def _detail_out(detail: RunDetail) -> AutomationRunOut:
     out = _run_out(detail.run, can_manage=detail.can_manage)
     out.agent_run_ids = list(detail.agent_run_ids)
     out.files = [AutomationRunFileOut.model_validate(f, from_attributes=True) for f in detail.files]
+    out.blocks = [_block_out(b) for b in detail.blocks]
     return out
+
+
+#: Longest text of one port a block result shows (data-model); the rest stays in the database.
+_SHOWN = 64 * 1024
+
+
+def _shown(values: dict | None) -> dict | None:
+    if values is None:
+        return None
+    out: dict = {}
+    cut = list(values.get("_truncated") or [])
+    for port, value in values.items():
+        if port == "_truncated":
+            continue
+        if isinstance(value, str) and len(value) > _SHOWN:
+            out[port] = value[:_SHOWN]
+            cut.append(port)
+        else:
+            out[port] = value
+    if cut:
+        out["_truncated"] = sorted(set(cut))
+    return out
+
+
+def _block_out(b: BlockResult) -> dict:
+    return {
+        "block_key": b.block_key,
+        "iteration": b.iteration,
+        "status": b.status.value,
+        "input": _shown(b.input),
+        "output": _shown(b.output),
+        "run_id": str(b.run_id) if b.run_id else None,
+        "reason_code": b.reason_code,
+        "reason_params": b.reason_params,
+        "started_at": b.started_at.isoformat() if b.started_at else None,
+        "finished_at": b.finished_at.isoformat() if b.finished_at else None,
+    }
 
 
 
@@ -485,6 +543,7 @@ def _full(view: AutomationView) -> AutomationOut:
         draft_graph=a.draft_graph,
         live_graph=a.live_graph,
         graph_version=a.graph_version,
+        draft_errors=view.draft_errors,
         event_filters=a.event_filters,
         config_warnings=a.config_warnings,
         api_enabled=a.api_enabled,

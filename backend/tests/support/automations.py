@@ -195,3 +195,62 @@ async def a_webhook_automation(
     r = await client.get(f"/v1/automations/{made['id']}/secrets/webhook", headers=headers)
     assert r.status_code == 200, r.text
     return made, r.json()["url_path"]
+
+
+async def a_workflow(
+    client: AsyncClient,
+    headers: dict[str, str],
+    workspace_id: str | UUID,
+    **overrides: Any,
+) -> dict[str, Any]:
+    """POST one empty Workflow (paused, `not_enabled_yet`) and return the door's answer."""
+    body: dict[str, Any] = {
+        "name": "Tóm tắt từng dòng",
+        "kind": "workflow",
+        "trigger_mode": "schedule",
+        "cron": "0 8 * * 1-5",
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    body.update(overrides)
+    r = await client.post(
+        f"/v1/workspaces/{workspace_id}/automations", headers=headers, json=body
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def wf_block(key: str, type_: str, **config: Any) -> dict[str, Any]:
+    return {"key": key, "type": type_, "position": {"x": 0, "y": 0}, "config": config}
+
+
+def wf_wire(a: str, ap: str, b: str, bp: str) -> dict[str, Any]:
+    return {"from": {"block": a, "port": ap}, "to": {"block": b, "port": bp}}
+
+
+def wf_agent(key: str, place_id: str | UUID, prompt: str, **more: Any) -> dict[str, Any]:
+    return wf_block(
+        key, "agent", place_id=str(place_id), skill_ids=[], options={}, prompt=prompt, **more
+    )
+
+
+def lines_graph(place_id: str | UUID) -> dict[str, Any]:
+    """Input → Extract (split by line) → Loop(Agent) → Join → Output: the shape of Q14/Q15."""
+    return {
+        "schema": 1,
+        "blocks": [
+            wf_block("in", "input"),
+            wf_block("lines", "extract", mode="split", separator="\\n"),
+            wf_block("each", "loop"),
+            wf_agent("sum", place_id, "Summarise this line in one sentence: {{line}}"),
+            wf_block("all", "join"),
+            wf_block("out", "output"),
+        ],
+        "edges": [
+            wf_wire("in", "text", "lines", "value"),
+            wf_wire("lines", "result", "each", "list"),
+            wf_wire("each", "item", "sum", "line"),
+            wf_wire("sum", "result", "each", "collect"),
+            wf_wire("each", "done", "all", "values"),
+            wf_wire("all", "text", "out", "text"),
+        ],
+    }
