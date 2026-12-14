@@ -66,6 +66,11 @@ class AutomationScheduler:
             self._task = None
 
     async def _run(self) -> None:
+        # Workflow runs the server left mid-walk go on from their last block result (R9).
+        try:
+            await self._runner.resume()
+        except Exception:  # pragma: no cover - a failed resume must not stop the schedule
+            logger.exception("could not resume workflow runs")
         while True:
             try:
                 await self.sweep()

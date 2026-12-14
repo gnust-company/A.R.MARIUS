@@ -18,6 +18,7 @@ from armarius.domain.repositories.repositories import (
     AutomationDeliveryRepository,
     AutomationRepository,
     AutomationRunRepository,
+    BlockResultRepository,
     ChecklistItemRepository,
     CommentRepository,
     InboxRepository,
@@ -86,6 +87,7 @@ class UnitOfWork(ABC):
     automation_runs: AutomationRunRepository
     automation_run_files: RunFileRepository
     automation_deliveries: AutomationDeliveryRepository
+    automation_block_results: BlockResultRepository
 
     @abstractmethod
     async def __aenter__(self) -> UnitOfWork: ...

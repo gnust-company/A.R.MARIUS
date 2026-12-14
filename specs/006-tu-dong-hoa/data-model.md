@@ -84,6 +84,7 @@ Tạm dừng, tay hay `failing_too_often`, huỷ các lượt `queued` với mã
 | `input_text` | text NULL | chạy tay, API |
 | `input_payload` | JSON NULL | webhook |
 | `graph_version` | int NULL | Workflow |
+| `graph` | JSON NULL | Workflow; bản chụp `live_graph` lúc lượt chạy khởi chạy, lượt chạy đi theo bản này (R9). Thêm khi làm T035 |
 | `status` | text NOT NULL, CHECK `queued` \| `running` \| `completed` \| `failed` \| `skipped` \| `cancelled` | |
 | `reason_code`, `reason_params` | text NULL, JSON NULL | hỏng, bỏ qua, huỷ |
 | `output_text` | text NULL | chữ kết quả (R3) |
@@ -112,7 +113,7 @@ queued ──► running ──► completed
 | `iteration` | int default 0 | vòng thứ mấy khi khối nằm trong thân Vòng lặp |
 | `status` | text CHECK `running` \| `completed` \| `failed` \| `not_reached` | FR-035 |
 | `input` | JSON NULL | giá trị các cửa vào, cắt ở 64 KiB một cửa, có cờ đã cắt |
-| `output` | JSON NULL | giá trị các cửa ra, cắt như trên |
+| `output` | JSON NULL | giá trị các cửa ra, giữ **nguyên vẹn**: lượt chạy đi tiếp sau khi server khởi động lại đọc lại từ đây. Chỉ cắt 64 KiB khi trả qua API (đổi khi làm T035) |
 | `run_id` | UUID FK `runs` NULL | khối Agent |
 | `reason_code`, `reason_params` | | |
 | `started_at`, `finished_at` | timestamptz | |

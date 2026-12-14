@@ -9,6 +9,11 @@ A run of a Basic automation is one `runs` row with **no agent** (R1): it is sent
 place the automation chose, and the place is checked when the run starts, not when it was asked
 for — a machine that was online at 08:00 and is gone by the time the queue reaches it is a
 skipped run, not a run that hangs.
+
+A run of a Workflow walks its graph one block at a time (R9). The places of **all** its Agent
+blocks are checked when it starts (FR-037), so a run never stops halfway for a machine that was
+already gone. Each step is a pure walk (`workflow_walk`) over the block results written so far;
+an Agent block sends one `runs` row and the walk resumes when that run ends.
 """
 
 from __future__ import annotations
@@ -23,16 +28,20 @@ from uuid import UUID
 from armarius.application.ports.adapter import AdapterRegistry, ExecContext
 from armarius.application.use_cases.run_reply import last_said_in
 from armarius.application.use_cases.types import UowFactory
+from armarius.application.use_cases.workflow_walk import Ask, End, RunFacts, Walk
 from armarius.domain.entities.automation import (
     AutomationKind,
     AutomationRun,
     AutomationRunStatus,
     AutomationStatus,
+    BlockResult,
+    BlockStatus,
     RunSource,
 )
 from armarius.domain.entities.run import ACTIVE_RUN_STATUSES, Run, RunStatus, WakeSource
 from armarius.domain.entities.wakeup import WakeupRequest, WakeupStatus
-from armarius.domain.services import automation_prompt
+from armarius.domain.services import automation_prompt, workflow_graph
+from armarius.domain.services.workflow_graph import BlockType, GraphInvalid
 from armarius.shared.clock import utcnow
 from armarius.shared.errors import NotFound
 from armarius.shared.logging import get_logger
@@ -60,6 +69,7 @@ class ReasonCode:
     CANCELLED_BY_USER = "cancelled_by_user"
     SCHEDULE_MISSED = "schedule_missed"
     AUTOMATION_PAUSED = "automation_paused"
+    GRAPH_INVALID = "workflow_invalid"
 
 
 @dataclass(frozen=True)
@@ -77,6 +87,7 @@ class Trigger:
 
 
 RunListener = Callable[[AutomationRun], Awaitable[None]]
+BlockListener = Callable[[AutomationRun, BlockResult], Awaitable[None]]
 StopRuns = Callable[..., Awaitable[Any]]
 
 
@@ -101,6 +112,8 @@ class AutomationRunner:
         self._on_change: list[RunListener] = []
         # Told once, when a run reaches an ending a person should hear about (T020).
         self._on_end: list[RunListener] = []
+        # Told of every block result a Workflow run writes: the canvas (T037).
+        self._on_block: list[BlockListener] = []
         # One lock per automation for what must read and write as one step: counting the queue
         # before adding to it, and checking nothing runs before starting. The row lock does this
         # on Postgres; this does it on SQLite, which ignores FOR UPDATE, and costs nothing on a
@@ -115,6 +128,9 @@ class AutomationRunner:
 
     def when_a_run_ends(self, listener: RunListener) -> None:
         self._on_end.append(listener)
+
+    def when_a_block_changes(self, listener: BlockListener) -> None:
+        self._on_block.append(listener)
 
     # ── triggers ─────────────────────────────────────────────────────────────
 
@@ -200,12 +216,15 @@ class AutomationRunner:
             if dispatch is None:
                 # Skipped at the start; the next queued run may still go.
                 continue
+            if dispatch == "workflow":
+                await self.step(run.id)
+                return
             await self._hand_over(run, *dispatch)
             return
 
     async def _start_next(
         self, automation_id: UUID
-    ) -> tuple[AutomationRun, tuple[str, ExecContext] | None] | None:
+    ) -> tuple[AutomationRun, tuple[str, ExecContext] | str | None] | None:
         now = self._now()
         async with self._lock(automation_id), self._uow() as uow:
             a = await uow.automations.get_for_update(automation_id)
@@ -220,10 +239,24 @@ class AutomationRunner:
             if nxt is None:
                 await uow.commit()
                 return None
-            if a.kind is not AutomationKind.BASIC:
-                # Workflow runs are started by the workflow interpreter (US3), not here.
+            if a.kind is AutomationKind.WORKFLOW:
+                problem = await self._workflow_cannot_start(uow, a)
+                if problem is None:
+                    nxt.status = AutomationRunStatus.RUNNING
+                    nxt.started_at = now
+                    nxt.graph = a.live_graph
+                    nxt.graph_version = a.graph_version
+                    await uow.automation_runs.update(nxt)
+                    await uow.commit()
+                    await self._changed(nxt)
+                    return nxt, "workflow"
+                code, params = problem
+                _end(nxt, AutomationRunStatus.SKIPPED, code, now, params=params)
+                await uow.automation_runs.update(nxt)
                 await uow.commit()
-                return None
+                await self._changed(nxt)
+                await self._ended(nxt)
+                return nxt, None
 
             placement = (
                 await uow.placements.get(a.workspace_id, a.place_id, reachable_now=True)
@@ -302,6 +335,218 @@ class AutomationRunner:
             params={"error": (error or "")[:300]},
         )
 
+    # ── a Workflow's walk (R9) ───────────────────────────────────────────────
+
+    async def _workflow_cannot_start(self, uow, a) -> tuple[str, dict[str, Any] | None] | None:  # noqa: ANN001
+        """Why a Workflow run cannot start now, or None. Every Agent block's place is checked
+        here, before any block runs: a run is skipped whole rather than stopped halfway (FR-037).
+        """
+        try:
+            graph, _ = workflow_graph.read(a.live_graph)
+            workflow_graph.plan(a.live_graph)
+        except GraphInvalid:
+            return ReasonCode.GRAPH_INVALID, None
+        for block in graph.blocks.values():
+            if block.type != BlockType.AGENT:
+                continue
+            placement = await uow.placements.get(
+                a.workspace_id, _uuid(block.config.get("place_id")), reachable_now=True
+            )
+            if placement is None:
+                return ReasonCode.PLACE_GONE, {"block": block.key}
+            if not placement.ready:
+                return ReasonCode.PLACE_OFFLINE, {"block": block.key}
+        return None
+
+    async def step(self, automation_run_id: UUID) -> None:
+        """Walk a Workflow run as far as it can go now: send its next Agent block, or end it."""
+        while True:
+            run = await self.get(automation_run_id)
+            if run is None or run.status is not AutomationRunStatus.RUNNING or run.graph is None:
+                return
+            assert run.automation_id is not None
+            async with self._lock(run.automation_id):
+                taken = await self._walk_once(automation_run_id)
+            if taken is None:
+                return
+            run, written, send, end = taken
+            for result in written:
+                await self._block_changed(run, result)
+            if end is not None:
+                await self._finish(
+                    run.id,
+                    AutomationRunStatus.COMPLETED if end.completed else AutomationRunStatus.FAILED,
+                    end.reason,
+                    output=end.output,
+                    params=end.params,
+                )
+                return
+            if send is None:
+                return  # an Agent block is at work; its run's end steps the walk again
+            if await self._send_block(run, *send):
+                return
+            # Refused at the door: that block failed, and the next walk ends the run on it.
+
+    async def _walk_once(self, automation_run_id: UUID):  # noqa: ANN202
+        now = self._now()
+        async with self._uow() as uow:
+            run = await uow.automation_runs.get(automation_run_id)
+            if run is None or run.status is not AutomationRunStatus.RUNNING or run.graph is None:
+                await uow.commit()
+                return None
+            a = await uow.automations.get(run.automation_id)
+            graph, _ = workflow_graph.read(run.graph)
+            try:
+                plan = workflow_graph.plan(run.graph)
+            except GraphInvalid:
+                await uow.commit()
+                return run, [], None, End(False, reason=ReasonCode.GRAPH_INVALID)
+            results = {(r.block_key, r.iteration): r for r in
+                       await uow.automation_block_results.list_by_run(run.id)}
+            written: list[BlockResult] = []
+            # An Agent block whose run has ended — while we were away, too — gets its result.
+            for r in results.values():
+                if r.status is BlockStatus.RUNNING and r.run_id is not None:
+                    agent_run = await uow.runs.get(r.run_id)
+                    if agent_run is None or agent_run.status in ACTIVE_RUN_STATUSES:
+                        continue
+                    if agent_run.status is RunStatus.COMPLETED:
+                        r.status = BlockStatus.COMPLETED
+                        r.output = {"result": await last_said_in(uow, r.run_id) or ""}
+                    else:
+                        r.status = BlockStatus.FAILED
+                        r.reason_code = ReasonCode.AGENT_RUN_FAILED
+                        r.reason_params = (
+                            {"error": (agent_run.error or "")[:300]} if agent_run.error else None
+                        )
+                    r.finished_at = now
+                    await uow.automation_block_results.save(r)
+                    written.append(r)
+            payload = run.input_payload if isinstance(run.input_payload, dict) else None
+            facts = RunFacts(
+                automation_run_id=run.id,
+                input_text=run.input_text,
+                payload=(payload or {}).get("body"),
+                trigger_at=run.trigger_at or now,
+                timezone=a.timezone if a else "UTC",
+                now=now,
+            )
+            outcome = Walk(graph, plan, results, facts).go()
+            for r in outcome.writes:
+                await uow.automation_block_results.save(r)
+            written += outcome.writes
+            send = None
+            if outcome.ask is not None and a is not None:
+                send = await self._open_block_run(uow, run, a, outcome.ask, now)
+                written.append(send[0])
+            await uow.commit()
+        return run, written, (send[1:] if send else None), outcome.end
+
+    async def _open_block_run(self, uow, run: AutomationRun, a, ask: Ask, now: datetime):  # noqa: ANN001, ANN202
+        """The `runs` row of one Agent block, written down with its block result."""
+        place_id = _uuid(ask.block.config.get("place_id"))
+        placement = await uow.placements.get(a.workspace_id, place_id, reachable_now=True)
+        result = BlockResult(
+            automation_run_id=run.id,
+            block_key=ask.block.key,
+            iteration=ask.iteration,
+            status=BlockStatus.RUNNING,
+            input=ask.shown_input,
+            started_at=now,
+        )
+        if placement is None or not placement.ready:
+            # Gone since the run started: the block fails, and the next walk ends the run on it.
+            result.status = BlockStatus.FAILED
+            result.reason_code = (
+                ReasonCode.PLACE_GONE if placement is None else ReasonCode.PLACE_OFFLINE
+            )
+            result.finished_at = now
+            await uow.automation_block_results.save(result)
+            return result, None, None
+        prompt = automation_prompt.compose(
+            ask.prompt,
+            source=run.source,
+            at=run.trigger_at or now,
+            timezone=a.timezone,
+            can_publish_files=False,  # an Agent block of a Workflow hands back text only (FR-016)
+        )
+        agent_run = Run(
+            adapter_type=placement.carried_by,
+            wake_source=WakeSource.AUTOMATION,
+            trigger_detail="automation",
+            status=RunStatus.QUEUED,
+            automation_run_id=run.id,
+            created_at=now,
+        )
+        await uow.runs.add(agent_run)
+        await uow.wakeups.add(
+            WakeupRequest(
+                source=WakeSource.AUTOMATION,
+                reason="automation",
+                prompt=prompt,
+                status=WakeupStatus.DISPATCHED,
+                run_id=agent_run.id,
+                created_at=now,
+            )
+        )
+        result.run_id = agent_run.id
+        await uow.automation_block_results.save(result)
+        ctx = ExecContext(
+            prompt=prompt,
+            adapter_config={},
+            run_id=agent_run.id,
+            place_id=place_id,
+            workspace_id=a.workspace_id,
+            timeout_seconds=int(self._time_limit.total_seconds()),
+        )
+        return result, placement.carried_by, ctx
+
+    async def _send_block(self, run: AutomationRun, carried_by: str | None, ctx) -> bool:  # noqa: ANN001
+        """Hand an Agent block's run over. False when it was refused and the block failed."""
+        if carried_by is None or ctx is None:
+            return False
+        error: str | None = None
+        try:
+            result = await self._registry.get(carried_by).dispatch(ctx)
+            if result.status in ACTIVE_RUN_STATUSES:
+                return True
+            error = result.error or str(result.status)
+        except Exception as exc:  # the door threw; nothing is coming for this run
+            logger.exception("an agent block of automation run %s could not be handed over", run.id)
+            error = str(exc)
+        async with self._uow() as uow:
+            found = await uow.automation_block_results.by_agent_run(ctx.run_id)
+            if found is not None and found.status is BlockStatus.RUNNING:
+                found.status = BlockStatus.FAILED
+                found.reason_code = ReasonCode.AGENT_RUN_FAILED
+                found.reason_params = {"error": (error or "")[:300]}
+                found.finished_at = self._now()
+                await uow.automation_block_results.save(found)
+            await uow.commit()
+        await self._close_agent_runs(run.id, cause=error or ReasonCode.AGENT_RUN_FAILED)
+        if found is not None:
+            await self._block_changed(run, found)
+        return False
+
+    async def resume(self) -> list[UUID]:
+        """Step every Workflow run left running — after a restart, say. Safe to call any time."""
+        async with self._uow() as uow:
+            open_runs = await uow.automation_runs.running_started_before(self._now())
+        stepped = [r.id for r in open_runs if r.graph is not None]
+        for run_id in stepped:
+            try:
+                await self.step(run_id)
+            except Exception:  # one run's trouble must not keep the others waiting
+                logger.exception("could not resume workflow run %s", run_id)
+        return stepped
+
+    async def _block_changed(self, run: AutomationRun, result: BlockResult) -> None:
+        for listener in self._on_block:
+            try:
+                await listener(run, result)
+            except Exception:  # a canvas not told is not a reason to lose the run
+                logger.exception("could not announce a block of automation run %s", run.id)
+
     # ── the ending ───────────────────────────────────────────────────────────
 
     async def run_ended(self, run_id: UUID) -> None:
@@ -314,6 +559,10 @@ class AutomationRunner:
             if ar is None or not ar.status.is_open:
                 return
             text = await last_said_in(uow, run_id)
+        if ar.graph is not None:
+            # One Agent block of a Workflow ended; the walk reads its result and goes on.
+            await self.step(ar.id)
+            return
         if agent_run.status is RunStatus.COMPLETED:
             await self._finish(ar.id, AutomationRunStatus.COMPLETED, None, output=text)
         else:
@@ -390,7 +639,19 @@ class AutomationRunner:
             if output is not None:
                 run.output_text = output
             await uow.automation_runs.update(run)
+            closed: list[BlockResult] = []
+            if run.graph is not None:
+                # Blocks still marked at work stop with the run (cancelled, timed out).
+                for r in await uow.automation_block_results.list_by_run(run.id):
+                    if r.status is BlockStatus.RUNNING:
+                        r.status = BlockStatus.FAILED
+                        r.reason_code = r.reason_code or reason
+                        r.finished_at = now
+                        await uow.automation_block_results.save(r)
+                        closed.append(r)
             await uow.commit()
+        for r in closed:
+            await self._block_changed(run, r)
         await self._changed(run)
         if status is not AutomationRunStatus.CANCELLED:
             await self._ended(run)
@@ -446,3 +707,10 @@ def _given(run: AutomationRun) -> automation_prompt.RunInput:
         payload=(payload or {}).get("body"),
     )
 
+
+
+def _uuid(raw: Any) -> UUID | None:
+    try:
+        return UUID(str(raw))
+    except (TypeError, ValueError):
+        return None

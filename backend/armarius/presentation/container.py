@@ -46,7 +46,7 @@ from armarius.application.use_cases.trace_retention import TraceRetention
 from armarius.application.use_cases.wake_engine import WakeEngine
 from armarius.application.use_cases.workspace_agent import WorkspaceAgentService
 from armarius.application.use_cases.workspaces import WorkspaceService
-from armarius.domain.entities.automation import AutomationRun, Delivery
+from armarius.domain.entities.automation import AutomationRun, BlockResult, Delivery
 from armarius.domain.entities.project import ProjectThresholds
 from armarius.infrastructure.adapters.daemon_adapter import DaemonAdapter
 from armarius.infrastructure.adapters.echo import EchoAdapter
@@ -154,6 +154,8 @@ EVENT_AUTOMATION_RUN_CHANGED = "automation.run_changed"
 EVENT_AUTOMATION_DELIVERY_RECEIVED = "automation.delivery_received"
 #: Pushed on the automation's own channel when it stops being open to the workspace (R13).
 EVENT_AUTOMATION_ACCESS_REVOKED = "automation.access_revoked"
+#: Pushed on the automation's own channel when a Workflow block moves: the canvas (T037).
+EVENT_AUTOMATION_BLOCK_CHANGED = "automation.block_changed"
 
 
 def _announce_automation(bus: TopicEventBus):  # noqa: ANN202
@@ -185,6 +187,24 @@ def _revoke_automation(bus: TopicEventBus):  # noqa: ANN202
         await bus.publish(automation_topic(automation_id), EVENT_AUTOMATION_ACCESS_REVOKED, {})
 
     return revoke
+
+
+def _announce_block(bus: TopicEventBus):  # noqa: ANN202
+    async def announce(run: AutomationRun, result: BlockResult) -> None:
+        if run.automation_id is None:
+            return
+        await bus.publish(
+            automation_topic(run.automation_id),
+            EVENT_AUTOMATION_BLOCK_CHANGED,
+            {
+                "automation_run_id": str(run.id),
+                "block_key": result.block_key,
+                "iteration": result.iteration,
+                "status": result.status.value,
+            },
+        )
+
+    return announce
 
 
 def _announce_automation_run(bus: TopicEventBus):  # noqa: ANN202
@@ -404,6 +424,7 @@ def build_container() -> Container:
     # through the registry, so the order is safe.
     automation_runner = AutomationRunner(uow_factory, registry, stop_runs=wake_engine.stop_runs)
     automation_runner.when_a_run_changes(_announce_automation_run(control_bus))
+    automation_runner.when_a_block_changes(_announce_block(control_bus))
     # The creator hears how each run ended, in the inbox (FR-076).
     automation_runner.when_a_run_ends(letter_when_a_run_ends(uow_factory, inbox))
     automation_scheduler = AutomationScheduler(uow_factory, automation_runner)

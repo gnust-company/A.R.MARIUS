@@ -852,14 +852,25 @@ class WakeEngine:
         automation = await uow.automations.get(ar.automation_id) if ar else None
         if automation is None:
             return None
+        skill_ids: list[str] = list(automation.skill_ids)
+        options: dict[str, str] = dict(automation.place_options or {})
+        if ar is not None and ar.graph is not None:
+            # An Agent block of a Workflow: its own skills and options, from the graph the run
+            # walks (R9), found through the block result the run was sent for.
+            block = await uow.automation_block_results.by_agent_run(run.id)
+            config = _block_config(ar.graph, block.block_key) if block else None
+            if config is None:
+                return None
+            skill_ids = [str(s) for s in config.get("skill_ids") or []]
+            options = {str(k): str(v) for k, v in (config.get("options") or {}).items()}
         if self._skills is None:
             skills: tuple[SkillBundle, ...] = ()
         else:
-            skills = self._pack(await self._skills.resolve(list(automation.skill_ids)))
+            skills = self._pack(await self._skills.resolve(skill_ids))
         return WorkPacket(
             prompt=standing.prompt,
             skills=skills,
-            placement_options=tuple(sorted((automation.place_options or {}).items())),
+            placement_options=tuple(sorted(options.items())),
             conversation="",
             fresh_prompt="",
             # A Basic run may hand back files; a Workflow's Agent block may not (FR-015, FR-016).
@@ -1443,3 +1454,11 @@ def _stays_inside(path: str) -> bool:
         return False
     parts = path.replace("\\", "/").split("/")
     return bool(parts) and all(_is_safe_segment(part) for part in parts)
+
+
+def _block_config(graph: dict, key: str) -> dict | None:
+    for block in graph.get("blocks") or []:
+        if isinstance(block, dict) and block.get("key") == key:
+            config = block.get("config")
+            return config if isinstance(config, dict) else {}
+    return None

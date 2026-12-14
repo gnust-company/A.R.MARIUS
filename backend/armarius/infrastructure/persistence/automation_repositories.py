@@ -21,6 +21,8 @@ from armarius.domain.entities.automation import (
     AutomationRun,
     AutomationRunStatus,
     AutomationStatus,
+    BlockResult,
+    BlockStatus,
     Delivery,
     RunFile,
     RunSource,
@@ -32,6 +34,7 @@ from armarius.domain.repositories.repositories import (
     AutomationDeliveryRepository,
     AutomationRepository,
     AutomationRunRepository,
+    BlockResultRepository,
     DuplicateDelivery,
     RunFileRepository,
 )
@@ -127,6 +130,7 @@ def _run_to_entity(m: AutomationRunModel) -> AutomationRun:
         input_text=m.input_text,
         input_payload=m.input_payload,
         graph_version=m.graph_version,
+        graph=m.graph,
         status=AutomationRunStatus(m.status),
         reason_code=m.reason_code,
         reason_params=m.reason_params,
@@ -148,6 +152,7 @@ def _run_write(m: AutomationRunModel, r: AutomationRun) -> None:
     m.input_text = r.input_text
     m.input_payload = r.input_payload
     m.graph_version = r.graph_version
+    m.graph = r.graph
     m.status = r.status.value
     m.reason_code = r.reason_code
     m.reason_params = r.reason_params
@@ -483,6 +488,74 @@ def _file_to_entity(m: AutomationRunFileModel) -> RunFile:
         storage_key=m.storage_key,
         created_at=as_utc(m.created_at),
     )
+
+
+def _block_to_entity(m: AutomationBlockResultModel) -> BlockResult:
+    return BlockResult(
+        automation_run_id=m.automation_run_id,
+        block_key=m.block_key,
+        iteration=m.iteration,
+        status=BlockStatus(m.status),
+        input=m.input,
+        output=m.output,
+        run_id=m.run_id,
+        reason_code=m.reason_code,
+        reason_params=m.reason_params,
+        started_at=as_utc(m.started_at),
+        finished_at=as_utc(m.finished_at),
+    )
+
+
+class SqlBlockResultRepository(BlockResultRepository):
+    def __init__(self, session: AsyncSession) -> None:
+        self._s = session
+
+    async def list_by_run(self, automation_run_id: UUID) -> Sequence[BlockResult]:
+        rows = (
+            await self._s.execute(
+                select(AutomationBlockResultModel)
+                .where(AutomationBlockResultModel.automation_run_id == automation_run_id)
+                .order_by(
+                    AutomationBlockResultModel.started_at,
+                    AutomationBlockResultModel.iteration,
+                    AutomationBlockResultModel.block_key,
+                )
+            )
+        ).scalars()
+        return [_block_to_entity(m) for m in rows]
+
+    async def save(self, result: BlockResult) -> BlockResult:
+        m = await self._s.get(
+            AutomationBlockResultModel,
+            (result.automation_run_id, result.block_key, result.iteration),
+        )
+        if m is None:
+            m = AutomationBlockResultModel(
+                automation_run_id=result.automation_run_id,
+                block_key=result.block_key,
+                iteration=result.iteration,
+            )
+            self._s.add(m)
+        m.status = result.status.value
+        m.input = result.input
+        m.output = result.output
+        m.run_id = result.run_id
+        m.reason_code = result.reason_code
+        m.reason_params = result.reason_params
+        m.started_at = result.started_at
+        m.finished_at = result.finished_at
+        await self._s.flush()
+        return result
+
+    async def by_agent_run(self, run_id: UUID) -> BlockResult | None:
+        m = (
+            await self._s.execute(
+                select(AutomationBlockResultModel).where(
+                    AutomationBlockResultModel.run_id == run_id
+                )
+            )
+        ).scalars().first()
+        return _block_to_entity(m) if m else None
 
 
 class SqlRunFileRepository(RunFileRepository):

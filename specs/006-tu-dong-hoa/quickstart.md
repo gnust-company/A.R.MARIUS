@@ -32,7 +32,7 @@ bằng signing secret chép từ giao diện.
 | Q11 | Bấm *Đổi URL*, gửi vào URL cũ ngay sau đó | 404 | SC-005 |
 | Q12 | Phát lại một lượt nhận đã xong | lượt nhận mới, lượt chạy mới, cùng payload; bản ghi cũ không đổi | FR-056 |
 | Q13 | Gửi 3 webhook liên tiếp khi lượt đầu đang chạy; đồng thời tới giờ lịch (automation lịch khác dùng cùng máy) | 3 lượt chạy lần lượt, không chen; lượt lịch gặp lượt trước chưa xong thì *bỏ qua* với lý do | FR-052, Edge Cases |
-| Q14 | A tạo Workflow *Đầu vào → Trích dữ liệu (tách theo dòng) → Vòng lặp(Agent tóm tắt) → Gộp → Đầu ra*; thử bật khi thiếu Đầu ra, khi nối `list` vào cửa `text` của Agent, khi có vòng không qua Vòng lặp | vừa tạo thì ở *tạm dừng*, lý do *chưa bật lần nào*, Chạy thử khoá; mỗi lần bật bị chặn, lỗi chỉ đúng khối hay dây; nháp vẫn lưu; canvas không cho kéo dây sai kiểu | US3, FR-030–FR-036, SC-006 |
+| Q14 | A tạo Workflow *Đầu vào → Trích dữ liệu (tách theo dòng) → Vòng lặp(Agent tóm tắt) → Gộp → Đầu ra*; thử bật khi thiếu Đầu ra, khi nối `text` vào cửa `list` của Vòng lặp, khi có vòng không qua Vòng lặp | vừa tạo thì ở *tạm dừng*, lý do *chưa bật lần nào*, Chạy thử khoá; mỗi lần bật bị chặn, lỗi chỉ đúng khối hay dây; nháp vẫn lưu; canvas không cho kéo dây sai kiểu | US3, FR-030–FR-036, SC-006 |
 | Q15 | Sửa cho hợp lệ, bật, chạy thử với 3 dòng | kết quả 3 phần; canvas tô từng khối theo trạng thái trực tiếp; khối Agent có 3 vòng, mỗi vòng xem được log | US3, FR-071, FR-072 |
 | Q16 | Workflow có Rẽ nhánh `contains "khẩn"`; chạy với chữ có và không có từ ấy | chỉ một nhánh chạy, nhánh kia *không chạy tới* | FR-035 |
 | Q17 | Workflow có hai khối Agent trên MA và MB; tắt daemon MB rồi chạy | lượt chạy *bỏ qua*, lý do nêu khối trên MB; không khối nào chạy | FR-037 |
