@@ -721,6 +721,11 @@ binary đang cài (kimi 2.5.3) trước khi khai. Họ ACP có lại một CLI s
   *Theo review PR #327*: vòng hỏi lại tách thành `supervisor.RunCatalogLoop`; một thay đổi chỉ coi là đã
   gửi khi server nhận, lần báo lỗi thì nhịp sau gửi lại dù danh mục không đổi thêm. Test
   `TestACatalogChangeThatFailedToReachTheServerIsSentAgainNextBeat` đỏ với cách cũ, xanh sau khi sửa.
+- [ ] T217 **Gửi lại lời kết thúc lượt chạy khi server lỗi tạm** per FR-007v. `RunOptions.close` (và lần xả sự kiện
+  cuối) thử lại với nhịp lùi dần khi gặp 5xx hay lỗi mạng, dừng khi server nhận, khi `404`, hoặc khi quá hạn chót.
+  Test: server giả trả `502` hai lần rồi `200` thì lời kết thúc tới đủ một lần, sự kiện không mất, không gửi trùng;
+  `404` thì dừng ngay. *Đo*: khởi động lại backend thật đúng lúc một lượt chạy vừa xong trên máy; lượt chạy trên
+  server khép đúng *completed* với câu trả lời của agent, không chờ bộ dọn lượt treo.
 
 **Xong 2026-11-15** (T207–T212). `make check` và `go test -race ./...` sạch. **Đo trên máy thật**, kimi 2.5.3
 đã đăng nhập:

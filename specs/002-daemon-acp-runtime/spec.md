@@ -917,6 +917,17 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
     trống trả 5 dòng tên trần; mỗi lần hỏi khoảng một giây, không chạy model nào. Daemon thử khởi động lúc
     19:05, tệp đăng nhập được ghi lại lúc 19:06:07, và DB giữ danh mục tên trần suốt buổi. Trạng thái đăng
     nhập báo lúc khởi động vẫn là *có*, nên chỉ hỏi lại khi trạng thái đăng nhập đổi là không đủ.)*
+- **FR-007v**: Lời báo **kết thúc** một lượt chạy (`/daemon/runs/{id}/finish`), và các sự kiện chưa gửi được trước nó,
+  PHẢI được daemon **gửi lại** khi server trả lỗi tạm (5xx, mất kết nối) cho tới khi server nhận, hoặc server trả
+  `404` (lượt không còn là của máy này), hoặc quá một hạn chót có giới hạn *(thêm 2026-12-14)*. Hôm nay daemon chỉ thử
+  một lần trong `flushDeadline` (10 giây) rồi bỏ.
+  - **Vì sao**: đo spec 006 (T035) trên stack thật: khởi động lại backend đúng lúc một khối Agent của Workflow vừa chạy
+    xong trên máy. Daemon gửi sự kiện và lời kết thúc, nhận `502` (backend đang tắt), ghi *ended: completed* ở phía
+    máy rồi bỏ. Server không bao giờ biết: lượt chạy giữ `running`, lượt giữ việc đã thôi đếm giờ (`start` xoá hạn),
+    nên chỉ bộ dọn lượt treo (FR-062, 600 + 120 giây im lặng) mới kết thúc nó, và kết thúc là *timed_out*: câu trả
+    lời agent đã viết bị mất. Một lần khởi động lại backend, việc thường ngày khi triển khai, đủ để làm mất kết quả
+    của mọi lượt chạy vừa xong trong mấy giây ấy, dù là đầu việc, chat hay automation.
+
 - **FR-007d**: Hệ thống PHẢI bảo đảm **một lượt chạy chỉ được đúng một máy nhận**. Khi một lượt chạy bị
   tuyên là hỏng, **token của lượt chạy ấy** PHẢI bị thu hồi ngay, để một tiến trình ngủ dậy muộn không ghi
   thêm được gì vào đầu việc.
