@@ -143,8 +143,10 @@ export default function AutomationDetail() {
   // The Workflow draft as the canvas edits it; kept here so another tab and back loses nothing.
   const [graph, setGraphState] = useState<WorkflowGraph | null>(null)
   const [graphDirty, setGraphDirty] = useState(false)
-  // The graph on screen right now, for a save that comes back after the person kept editing:
-  // state seen from that save's callback is the state from when it was sent.
+  // How many edits the person has made to the draft. A save that comes back reads the count as
+  // it is now, not as its callback saw it when sent, to tell whether anything was edited since.
+  const [revision, setRevision] = useState(0)
+  const revisionNow = useRef(0)
   const graphNow = useRef<WorkflowGraph | null>(null)
   const setGraph = useCallback((next: WorkflowGraph | null) => {
     graphNow.current = next
@@ -374,15 +376,22 @@ export default function AutomationDetail() {
           automation={automation}
           graph={graph}
           dirty={graphDirty}
+          revision={revision}
           onGraph={(next) => {
+            revisionNow.current += 1
+            setRevision(revisionNow.current)
             setGraph(next)
             setGraphDirty(true)
           }}
-          onSaved={(updated, sent) => {
+          onSaved={(updated, sentRevision) => {
             setAutomation(updated)
             const saved = asGraph(updated.draft_graph)
             if (!graphNow.current || !saved) return openGraph(updated)
-            const next = afterSave(graphNow.current, sent, saved)
+            const next = afterSave(
+              { graph: graphNow.current, revision: revisionNow.current, dirty: true },
+              sentRevision,
+              saved,
+            )
             setGraph(next.graph)
             setGraphDirty(next.dirty)
           }}
