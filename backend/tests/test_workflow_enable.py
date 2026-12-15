@@ -40,9 +40,7 @@ async def test_a_webhook_to_a_workflow_never_enabled_is_ignored() -> None:
     async with _client() as c:
         s = await _setup(c)
         b = s["p"]["B"].headers
-        r = await c.patch(
-            f"/v1/automations/{s['id']}", headers=b, json={"trigger_mode": "webhook"}
-        )
+        r = await c.patch(f"/v1/automations/{s['id']}", headers=b, json={"trigger_mode": "webhook"})
         assert r.status_code == 200, r.text
         url = (await c.get(f"/v1/automations/{s['id']}/secrets/webhook", headers=b)).json()
         hit = await c.post(url["url_path"], json={"hello": 1})
@@ -143,3 +141,25 @@ async def test_only_managers_save_or_enable_and_a_basic_has_no_graph() -> None:
         basic = await a_basic_automation(c, b, s["ws"], s["mb"])
         r = await c.put(f"/v1/automations/{basic['id']}/graph", headers=b, json={"graph": graph})
         assert r.status_code == 422 and r.json()["code"] == "automation_workflow_only"
+
+
+async def test_router_requires_usable_place() -> None:
+    async with _client() as c:
+        s = await _setup(c)
+        graph = {
+            "schema": 1,
+            "blocks": [
+                wf_block("i", "input"),
+                wf_block(
+                    "r", "router", place_id=str(s["ma"]), routes=[{"name": "a"}, {"name": "b"}]
+                ),
+                wf_block("o", "output"),
+            ],
+            "edges": [wf_wire("i", "text", "r", "value"), wf_wire("r", "a", "o", "text")],
+        }
+        r = await c.put(
+            f"/v1/automations/{s['id']}/graph", headers=s["p"]["B"].headers, json={"graph": graph}
+        )
+        assert any(
+            e["code"] == "place_unusable" and e["block"] == "r" for e in r.json()["draft_errors"]
+        )

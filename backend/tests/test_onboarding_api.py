@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 
 from armarius.domain.entities.marius import Liveness
@@ -306,7 +307,13 @@ async def test_the_machine_is_handed_the_interview_through_the_real_claim_door()
     assert mine[0].run_token  # và nó giữ token, thay vì bị thu hồi ngay sau khi đúc
 
 
-async def test_a_turn_that_ends_silent_closes_the_chat_through_the_real_wiring() -> None:
+@pytest.mark.parametrize(
+    ("ending","reason"),
+    [("completed","workspace_agent_silent"),("failed","workspace_agent_run_failed")],
+)
+async def test_a_turn_that_ends_silent_closes_the_chat_through_the_real_wiring(
+    ending: str, reason: str
+) -> None:
     """Không ai đứng đợi câu trả lời nữa, nên cú khép lượt chạy phải là chỗ bắt cái hỏng.
 
     Đây là bài canh **dây nối** trong bộ dựng: cửa khép lượt chạy nói cho buổi phỏng vấn biết.
@@ -327,12 +334,13 @@ async def test_a_turn_that_ends_silent_closes_the_chat_through_the_real_wiring()
 
         # Máy chạy xong lượt ấy và không nói gì.
         await app.state.container.daemon_claims.finish(
-            machine, run.id, status=RunStatus.COMPLETED
+            machine, run.id, status=RunStatus(ending)
         )
 
         read = await c.get(f"/v1/onboarding/{sid}", headers=h)
     assert read.status_code == 200, read.text
     assert read.json()["status"] == "abandoned"
+    assert read.json()["collected"]["end_reason"] == reason
 
 
 # ── một token còn sống không phải là một lượt còn được nói (review #253) ────────

@@ -17,7 +17,7 @@ import { Bot, Loader2, Sparkles, AlertCircle, Check, ArrowRight, RotateCcw } fro
 import { useTranslation } from 'react-i18next';
 import { useAppStore, type OnboardingTurn } from '@/store/appStore';
 import { onWorkspaceEvent } from '@/hooks/use-workspace-events';
-import { ApiError, type OnboardingQuestion, type OnboardingDraft } from '@/lib/api';
+import { ApiError, getOnboarding, type OnboardingQuestion, type OnboardingDraft } from '@/lib/api';
 
 /** An option whose label invites a typed answer (mirrors the backend's is_free_text_option). */
 const FREE_TEXT = /i'?ll type|type it|type my|other|custom|free\s*text/i;
@@ -40,22 +40,20 @@ export default function OnboardingChat({ onCreated }: OnboardingChatProps) {
 
   const [phase, setPhase] = useState<Phase>('starting');
   const [error, setError] = useState<string | null>(null);
-  // The Workspace Agent is not online (409 at start, or it dropped mid-interview). There is no
-  // fallback — show a not-ready panel with Retry instead of a half-built chat (#61, v3).
-  const [waOffline, setWaOffline] = useState(false);
+  const [problem, setProblem] = useState<InterviewProblem | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const startedRef = useRef(false);
 
   const tryStart = useCallback(async () => {
     setError(null);
-    setWaOffline(false);
+    setProblem(null);
     setPhase('starting');
     try {
       await startOnboarding();
     } catch (e) {
       // 409 = the Workspace Agent is not online (or a wake failed). Cancel into the not-ready
       // panel rather than rendering an empty/stuck chat. Other errors are transient (network).
-      if (e instanceof ApiError && e.status === 409) setWaOffline(true);
+      if (e instanceof ApiError && e.status === 409) setProblem(interviewProblem(e.code));
       else setError(t('onboarding.errorStart'));
     }
     setPhase('ready');
@@ -74,7 +72,7 @@ export default function OnboardingChat({ onCreated }: OnboardingChatProps) {
         // The agent went offline mid-interview (server abandoned the session) → cancel the chat
         // into the not-ready panel. Any other failure is transient; let the panel retry.
         if (e instanceof ApiError && e.status === 409) {
-          setWaOffline(true);
+          setProblem(interviewProblem(e.code));
           throw e;
         }
         setError(t('onboarding.errorAnswer'));
@@ -98,15 +96,22 @@ export default function OnboardingChat({ onCreated }: OnboardingChatProps) {
     () =>
       onWorkspaceEvent((event) => {
         if (event.type !== 'onboarding.changed') return;
+        const id = event.payload?.session_id;
+        if (typeof id !== 'string' || id !== useAppStore.getState().activeOnboarding?.id) return;
         void (async () => {
-          await hydrateActiveOnboarding();
-          // The chat is gone: the turn ended with the agent saying nothing, and the server
-          // closed it. Same panel the patron gets when the agent is offline, because it is
-          // the same problem — there is nobody to interview with.
-          if (useAppStore.getState().activeOnboarding === null) setWaOffline(true);
+          try {
+            await hydrateActiveOnboarding();
+            if (useAppStore.getState().activeOnboarding) return;
+            const ended = await getOnboarding(id);
+            if (ended.status === 'abandoned' && !useAppStore.getState().activeOnboarding) {
+              setProblem(interviewProblem(ended.collected.end_reason));
+            }
+          } catch {
+            setError(t('onboarding.errorAnswer'));
+          }
         })();
       }),
-    [hydrateActiveOnboarding],
+    [hydrateActiveOnboarding, t],
   );
 
   // Keep the newest turn in view as the transcript grows.
@@ -162,8 +167,8 @@ export default function OnboardingChat({ onCreated }: OnboardingChatProps) {
 
       {/* Body */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto bg-canvas/50 px-4 sm:px-5 py-5 space-y-4">
-        {waOffline ? (
-          <NotReadyPanel onRetry={restart} />
+        {problem ? (
+          <NotReadyPanel problem={problem} onRetry={restart} />
         ) : (
           <>
             <AnimatePresence initial={false}>
@@ -372,8 +377,15 @@ function DraftCard({
   );
 }
 
-// ─── Not-online panel (no fallback — the agent must be woken/enrolled) ────────
-function NotReadyPanel({ onRetry }: { onRetry: () => void }) {
+type InterviewProblem = 'waOffline' | 'waSilent' | 'waFailed';
+
+function interviewProblem(code?: string): InterviewProblem {
+  if (code === 'workspace_agent_silent' || code === 'workspace_agent_no_interview') return 'waSilent';
+  if (code === 'workspace_agent_run_failed' || code === 'workspace_agent_unreachable') return 'waFailed';
+  return 'waOffline';
+}
+
+function NotReadyPanel({ problem, onRetry }: { problem: InterviewProblem; onRetry: () => void }) {
   const { t } = useTranslation();
   return (
     <motion.div
@@ -384,8 +396,8 @@ function NotReadyPanel({ onRetry }: { onRetry: () => void }) {
       <div className="w-12 h-12 rounded-full border border-danger/30 bg-danger-soft flex items-center justify-center">
         <AlertCircle className="w-6 h-6 text-danger" aria-hidden />
       </div>
-      <p className="font-display font-normal text-display-sm text-ink-strong">{t('onboarding.waOffline')}</p>
-      <p className="font-body text-body-md text-ink-light max-w-sm">{t('onboarding.waOfflineHint')}</p>
+      <p className="font-display font-normal text-display-sm text-ink-strong">{t(`onboarding.${problem}`)}</p>
+      <p className="font-body text-body-md text-ink-light max-w-sm">{t(`onboarding.${problem}Hint`)}</p>
       <button
         type="button"
         onClick={onRetry}

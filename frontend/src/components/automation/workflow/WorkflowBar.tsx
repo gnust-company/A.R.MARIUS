@@ -95,7 +95,7 @@ export default function WorkflowBar({
           )}
           value={name}
           maxLength={120}
-          readOnly={!automation.can_manage}
+          readOnly={!automation.can_manage || automation.status === 'archived'}
           onChange={(e) => setTyped(e.target.value)}
           onBlur={() => void commit()}
           onKeyDown={(e) => {

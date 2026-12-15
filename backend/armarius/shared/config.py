@@ -233,6 +233,7 @@ class Settings(BaseSettings):
     # derived from. Its own key, never `jwt_secret`: signing everybody out after an incident must
     # not break every webhook URL and script, and one leaked key must expose one domain only.
     automation_secret: str = "change-me-automation-secret-dev-only"
+    flow_wait_seconds: float = 300
 
     @property
     def cors_origin_list(self) -> list[str]:

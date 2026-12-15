@@ -34,6 +34,7 @@ from armarius.shared.clock import utcnow
 from armarius.shared.logging import get_logger
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from armarius.application.use_cases.automations import AutomationService
     from armarius.application.use_cases.inbox import InboxService
     from armarius.application.use_cases.liveness import LivenessEngine
     from armarius.application.use_cases.wake_engine import WakeEngine
@@ -65,6 +66,7 @@ class DepartureService:
         wake: WakeEngine,
         inbox: InboxService,
         control_bus: TopicEventBus | None = None,
+        automations: AutomationService | None = None,
     ) -> None:
         self._uow = uow_factory
         self._places = places
@@ -72,11 +74,13 @@ class DepartureService:
         self._wake = wake
         self._inbox = inbox
         self._bus = control_bus
+        self._automations = automations
 
     async def carry_out(self, workspace_id: UUID, user_id: UUID) -> None:
         """Every consequence of `user_id` no longer being in `workspace_id`. Each step is
         guarded on its own: one failing must not leave the others undone."""
         steps = (
+            ("automations", self._pause_automations),
             ("places", self._withdraw_places),
             ("agents", self._stop_agents),
             ("chats", self._free_chats),
@@ -92,6 +96,10 @@ class DepartureService:
                 )
 
     # ── steps ─────────────────────────────────────────────────────────────────────
+
+    async def _pause_automations(self,workspace_id: UUID,user_id: UUID) -> None:
+        if self._automations:
+            await self._automations.creator_left(workspace_id,user_id)
 
     async def _withdraw_places(self, workspace_id: UUID, user_id: UUID) -> None:
         homeless = await self._places.withdraw(workspace_id, user_id)

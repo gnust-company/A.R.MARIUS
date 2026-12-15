@@ -95,8 +95,11 @@ def test_condition_sends_the_value_out_of_one_port(
         ({"mode": "regex", "pattern": r"#(\d+)"}, "fix #42 and #7", "42"),
         ({"mode": "regex", "pattern": r"\d+"}, "abc 123", "123"),
         ({"mode": "regex", "pattern": r"zzz"}, "abc", ""),
-        ({"mode": "json_path", "path": "pr.labels[1].name"},
-         {"pr": {"labels": [{"name": "a"}, {"name": "b"}]}}, "b"),
+        (
+            {"mode": "json_path", "path": "pr.labels[1].name"},
+            {"pr": {"labels": [{"name": "a"}, {"name": "b"}]}},
+            "b",
+        ),
         ({"mode": "json_path", "path": "a.b"}, '{"a": {"b": [1, 2]}}', [1, 2]),
         ({"mode": "json_path", "path": "missing.x"}, {"a": 1}, None),
         ({"mode": "json_path", "path": ""}, {"a": 1}, {"a": 1}),
@@ -150,3 +153,16 @@ def test_a_regex_on_more_than_a_mebibyte_is_refused() -> None:
     with pytest.raises(BlockFailed) as caught:
         run("extract", {"value": "x" * (REGEX_INPUT_LIMIT + 1)}, mode="regex", pattern="x")
     assert caught.value.code == "input_too_large"
+
+
+def test_structured_optional_and_lists():
+    from armarius.domain.services.workflow_blocks import structured
+
+    fields = [
+        {"name": "items", "list": True, "type": "boolean"},
+        {"name": "label", "type": "text", "required": False},
+    ]
+    assert structured(fields, '{"items":[true,false]}') == {"items": [True, False], "label": None}
+    for answer in ['{"items":true}', '{"items":[false,0]}', '{"items":null}']:
+        with pytest.raises(BlockFailed):
+            structured(fields, answer)

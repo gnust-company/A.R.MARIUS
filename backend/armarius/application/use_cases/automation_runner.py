@@ -43,7 +43,7 @@ from armarius.domain.entities.wakeup import WakeupRequest, WakeupStatus
 from armarius.domain.services import automation_prompt, workflow_graph
 from armarius.domain.services.workflow_graph import BlockType, GraphInvalid
 from armarius.shared.clock import utcnow
-from armarius.shared.errors import NotFound
+from armarius.shared.errors import Conflict, NotFound
 from armarius.shared.logging import get_logger
 
 logger = get_logger(__name__)
@@ -134,7 +134,9 @@ class AutomationRunner:
 
     # ── triggers ─────────────────────────────────────────────────────────────
 
-    async def enqueue(self, automation_id: UUID, trigger: Trigger) -> AutomationRun:
+    async def enqueue(
+        self, automation_id: UUID, trigger: Trigger, *, api_digest: str | None = None
+    ) -> AutomationRun:
         """Record a trigger as a run — queued, or skipped with its reason — then try to start it."""
         now = self._now()
         async with self._lock(automation_id), self._uow() as uow:
@@ -143,6 +145,19 @@ class AutomationRunner:
             a = await uow.automations.get_for_update(automation_id)
             if a is None:
                 raise NotFound("automation_not_found")
+            if trigger.source is RunSource.API:
+                if (
+                    not a.api_enabled
+                    or not api_digest
+                    or a.api_key_hash != api_digest
+                    or a.status is AutomationStatus.ARCHIVED
+                    or a.kind is not AutomationKind.WORKFLOW
+                ):
+                    raise NotFound("automation_not_found")
+            if a.status is AutomationStatus.ARCHIVED:
+                raise NotFound("automation_not_found")
+            if a.status is AutomationStatus.PAUSED:
+                raise Conflict("automation_paused")
             open_runs = await uow.automation_runs.open_runs(automation_id)
             run = AutomationRun(
                 automation_id=a.id,
@@ -347,7 +362,7 @@ class AutomationRunner:
         except GraphInvalid:
             return ReasonCode.GRAPH_INVALID, None
         for block in graph.blocks.values():
-            if block.type != BlockType.AGENT:
+            if block.type not in (BlockType.AGENT, BlockType.ROUTER):
                 continue
             placement = await uow.placements.get(
                 a.workspace_id, _uuid(block.config.get("place_id")), reachable_now=True
@@ -404,6 +419,7 @@ class AutomationRunner:
             results = {(r.block_key, r.iteration): r for r in
                        await uow.automation_block_results.list_by_run(run.id)}
             written: list[BlockResult] = []
+            answers = {}
             # An Agent block whose run has ended — while we were away, too — gets its result.
             for r in results.values():
                 if r.status is BlockStatus.RUNNING and r.run_id is not None:
@@ -411,8 +427,7 @@ class AutomationRunner:
                     if agent_run is None or agent_run.status in ACTIVE_RUN_STATUSES:
                         continue
                     if agent_run.status is RunStatus.COMPLETED:
-                        r.status = BlockStatus.COMPLETED
-                        r.output = {"result": await last_said_in(uow, r.run_id) or ""}
+                        answers[r.block_key,r.iteration] = await last_said_in(uow, r.run_id) or ""
                     else:
                         r.status = BlockStatus.FAILED
                         r.reason_code = ReasonCode.AGENT_RUN_FAILED
@@ -420,7 +435,6 @@ class AutomationRunner:
                             {"error": (agent_run.error or "")[:300]} if agent_run.error else None
                         )
                     r.finished_at = now
-                    await uow.automation_block_results.save(r)
                     written.append(r)
             payload = run.input_payload if isinstance(run.input_payload, dict) else None
             facts = RunFacts(
@@ -431,8 +445,8 @@ class AutomationRunner:
                 timezone=a.timezone if a else "UTC",
                 now=now,
             )
-            outcome = Walk(graph, plan, results, facts).go()
-            for r in outcome.writes:
+            outcome = Walk(graph, plan, results, facts, answers).go()
+            for r in written + outcome.writes:
                 await uow.automation_block_results.save(r)
             written += outcome.writes
             send = None
@@ -574,17 +588,17 @@ class AutomationRunner:
                 params={"error": (agent_run.error or "")[:300]} if agent_run.error else None,
             )
 
-    async def cancel(self, automation_run_id: UUID) -> AutomationRun:
+    async def cancel(
+        self, automation_run_id: UUID, *, reason: str = ReasonCode.CANCELLED_BY_USER
+    ) -> AutomationRun:
         """Stop a queued or running run (FR-073). Sends no letter."""
         run = await self.get(automation_run_id)
         if run is None:
             raise NotFound("automation_run_not_found")
         if not run.status.is_open:
             return run
-        await self._close_agent_runs(run.id, cause=ReasonCode.CANCELLED_BY_USER)
-        return await self._finish(
-            run.id, AutomationRunStatus.CANCELLED, ReasonCode.CANCELLED_BY_USER
-        ) or run
+        await self._close_agent_runs(run.id, cause=reason)
+        return await self._finish(run.id, AutomationRunStatus.CANCELLED, reason) or run
 
     async def cancel_queued(self, automation_id: UUID, *, reason: str) -> None:
         """Drop every waiting run, e.g. when the automation is paused (FR-005a). No letters."""

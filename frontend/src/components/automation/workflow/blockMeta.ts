@@ -8,6 +8,7 @@ import {
   CalendarClock,
   Combine,
   GitBranch,
+  Route,
   Repeat,
   ScanText,
   type LucideIcon,
@@ -20,6 +21,8 @@ import { variablesIn, type WorkflowBlock } from '@/lib/workflowPorts'
 export const BLOCK_ICON: Record<string, LucideIcon> = {
   input: ArrowRightToLine,
   agent: Bot,
+  router: Route,
+  structured: Braces,
   template: Braces,
   condition: GitBranch,
   extract: ScanText,
@@ -64,7 +67,7 @@ export function blockSummary(block: WorkflowBlock, t: TFunction): string {
 }
 
 export function needsPlace(block: WorkflowBlock): boolean {
-  return block.type === 'agent' && !block.config.place_id
+  return (block.type === 'agent' || block.type === 'router') && !block.config.place_id
 }
 
 export function promptVariables(block: WorkflowBlock): string[] {

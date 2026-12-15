@@ -1300,6 +1300,7 @@ export interface OnboardingDraft {
 }
 
 export interface OnboardingCollected {
+  end_reason?: 'workspace_agent_silent' | 'workspace_agent_run_failed'
   phase?: 'asking' | 'complete'
   answers?: Record<string, string>
   pending_question?: OnboardingQuestion | null
@@ -1752,8 +1753,12 @@ export async function saveWorkflowGraph(automationId: string, graph: WorkflowGra
 
 /** Check the draft and, when it holds, make it the graph every run walks. A draft that does not
  *  hold is refused with `workflow_invalid` and the list of what is wrong (`ApiError.errors`). */
+export async function changeAutomationState(id: string, action: 'pause' | 'archive' | 'take-over' | 'enable'): Promise<AutomationDTO> {
+  return post<AutomationDTO>(`/v1/automations/${id}/${action}`, {})
+}
+
 export async function enableAutomation(automationId: string): Promise<AutomationDTO> {
-  return post<AutomationDTO>(`/v1/automations/${automationId}/enable`, {})
+  return changeAutomationState(automationId, 'enable')
 }
 
 /** The next five times a schedule fires, as the server reads it in the automation's zone. */
@@ -1894,6 +1899,10 @@ export async function getAutomationSecret(automationId: string, kind: Automation
 
 export async function rotateAutomationSecret(automationId: string, kind: AutomationSecretKind): Promise<AutomationSecretDTO> {
   return post<AutomationSecretDTO>(`/v1/automations/${automationId}/secrets/${kind}/rotate`, {})
+}
+
+export async function setAutomationApi(automationId: string, enabled: boolean): Promise<AutomationDTO> {
+  return put<AutomationDTO>(`/v1/automations/${automationId}/api`, { enabled })
 }
 
 export async function setAutomationSigning(automationId: string, enabled: boolean): Promise<AutomationDTO> {

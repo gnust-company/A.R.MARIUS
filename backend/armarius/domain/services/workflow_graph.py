@@ -1,4 +1,4 @@
-"""Workflow graphs: the nine blocks, their ports, and the check a graph passes before it goes live.
+"""Workflow graphs: the ten blocks, their ports, and the check a graph passes before it goes live.
 
 Spec 006, FR-030 – FR-036, research R9, contract `workflow-blocks.md`.
 
@@ -50,6 +50,7 @@ class PortType(StrEnum):
 class BlockType(StrEnum):
     INPUT = "input"
     AGENT = "agent"
+    ROUTER = "router"
     TEMPLATE = "template"
     CONDITION = "condition"
     EXTRACT = "extract"
@@ -59,9 +60,7 @@ class BlockType(StrEnum):
     OUTPUT = "output"
 
 
-CONDITION_OPERATORS = frozenset(
-    {"equals", "contains", "starts_with", "matches_regex", "is_empty"}
-)
+CONDITION_OPERATORS = frozenset({"equals", "contains", "starts_with", "matches_regex", "is_empty"})
 EXTRACT_MODES = frozenset({"json_path", "regex", "split"})
 DATETIME_FORMATS = frozenset({"iso", "date", "datetime", "weekday"})
 
@@ -189,7 +188,7 @@ def in_ports(block: Block) -> dict[str, frozenset[PortType]]:
         return {name: text for name in variables_in(block.config.get("prompt"))}
     if t == BlockType.TEMPLATE:
         return {name: text for name in variables_in(block.config.get("template"))}
-    if t == BlockType.CONDITION:
+    if t in (BlockType.CONDITION, BlockType.ROUTER):
         return {"value": text}
     if t == BlockType.EXTRACT:
         return {"value": frozenset(PortType)}
@@ -210,7 +209,21 @@ def out_ports(block: Block) -> dict[str, PortType]:
     if t == BlockType.INPUT:
         return {"text": PortType.TEXT, "payload": PortType.JSON, "time": PortType.TEXT}
     if t == BlockType.AGENT:
-        return {"result": PortType.TEXT}
+        return {
+            "result": PortType.JSON if block.config.get("output_mode") == "json" else PortType.TEXT
+        }
+    if t == BlockType.ROUTER:
+        routes = block.config.get("routes")
+        ports = (
+            {
+                r["name"]: PortType.TEXT
+                for r in routes
+                if isinstance(r, dict) and isinstance(r.get("name"), str)
+            }
+            if isinstance(routes, list)
+            else {}
+        )
+        return {**ports, "else": PortType.TEXT}
     if t in (BlockType.TEMPLATE, BlockType.JOIN, BlockType.DATETIME):
         return {"text": PortType.TEXT}
     if t == BlockType.CONDITION:
@@ -352,6 +365,33 @@ def _check_blocks(
     return errors
 
 
+def _valid_entries(entries: Any, *, routes: bool) -> bool:
+    low, high = (2, 8) if routes else (1, 20)
+    if not isinstance(entries, list) or not low <= len(entries) <= high:
+        return False
+    seen = {"else"} if routes else set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return False
+        name = entry.get("name")
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch("[a-z][a-z0-9_]{0,31}", name)
+            or name in seen
+        ):
+            return False
+        seen.add(name)
+        desc = entry.get("description", "")
+        if not isinstance(desc, str) or len(desc) > 500:
+            return False
+        if not routes:
+            if entry.get("type") not in ("text", "boolean", "number"):
+                return False
+            if any(not isinstance(entry.get(k, False), bool) for k in ("list", "required")):
+                return False
+    return True
+
+
 def _check_config(
     b: Block, place_check: PlaceCheck | None, skill_check: SkillCheck | None
 ) -> list[GraphError]:
@@ -361,15 +401,29 @@ def _check_config(
     c = b.config
     if b.type not in BlockType.__members__.values():
         return [bad("type")]
-    if b.type == BlockType.AGENT:
+    if b.type in (BlockType.AGENT, BlockType.ROUTER):
         found: list[GraphError] = []
-        if not isinstance(c.get("prompt"), str) or not c["prompt"].strip():
-            found.append(bad("prompt"))
+        if b.type == BlockType.ROUTER:
+            if not _valid_entries(c.get("routes"), routes=True):
+                found.append(bad("routes"))
+            instructions = c.get("instructions", "")
+            if not isinstance(instructions, str) or len(instructions) > 2000:
+                found.append(bad("instructions"))
+            if "skill_ids" in c:
+                found.append(bad("skill_ids"))
+        else:
+            if not isinstance(c.get("prompt"), str) or not c["prompt"].strip():
+                found.append(bad("prompt"))
+            mode = c.get("output_mode", "text")
+            if mode not in ("text", "json"):
+                found.append(bad("output_mode"))
+            if mode == "json" and not _valid_entries(c.get("fields"), routes=False):
+                found.append(bad("fields"))
         if not isinstance(c.get("place_id"), str) or not c["place_id"]:
             found.append(bad("place_id"))
         elif place_check is not None and (reason := place_check(b)) is not None:
             found.append(GraphError(GraphCode.PLACE_UNUSABLE, b.key, params={"reason": reason}))
-        skills = c.get("skill_ids", [])
+        skills = c.get("skill_ids", []) if b.type == BlockType.AGENT else []
         if not isinstance(skills, list) or not all(isinstance(s, str) for s in skills):
             found.append(bad("skill_ids"))
         elif skill_check is not None:
@@ -488,9 +542,7 @@ def _check_structure(graph: Graph) -> list[GraphError]:
     bodies = _bodies(graph)
     for loop, body in bodies.items():
         for e in edges:
-            starts_inside = e.from_block in body or (
-                e.from_block == loop and e.from_port == "item"
-            )
+            starts_inside = e.from_block in body or (e.from_block == loop and e.from_port == "item")
             if starts_inside and not (
                 e.to_block in body or (e.to_block == loop and e.to_port == "collect")
             ):

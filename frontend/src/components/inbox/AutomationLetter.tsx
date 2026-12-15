@@ -50,6 +50,7 @@ export default function AutomationLetter({
 
   return (
     <div className="mt-5 flex flex-col gap-4" data-testid="inbox-automation-letter">
+      {item.kind === 'automation_paused' && <p>{t('automation.lifecycle.autoPaused')}</p>}
       {run && (
         <div className="flex flex-col gap-2 rounded-md border border-line px-4 py-3">
           <span className="flex flex-wrap items-center gap-2">

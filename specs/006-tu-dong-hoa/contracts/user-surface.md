@@ -46,7 +46,7 @@ Mọi tab của Workflow dùng **một thanh mảnh** thay cho phần đầu tra
 và nút của tab ở bên phải. Tab Canvas chiếm trọn chiều cao còn lại dưới thanh của app.
 
 Tab **Canvas** (`@xyflow/react`):
-- Bảng khối là một dock nổi dọc bên trái canvas, đúng chín loại, chỉ biểu tượng (tên và một dòng mô tả hiện khi rê chuột);
+- Bảng khối là một dock nổi dọc bên trái canvas, đúng mười loại, thêm mục *Ra dữ liệu có cấu trúc* tạo Agent ở chế độ JSON, chỉ biểu tượng (tên và một dòng mô tả hiện khi rê chuột);
   kéo vào canvas, hoặc bấm để thêm vào chỗ trống giữa khung nhìn.
 - Bảng cấu hình là một ngăn nổi bên phải, chỉ mở khi chọn khối hay dây (trên điện thoại: ngăn dưới); bản đồ thu nhỏ ở góc dưới khi
   không có ngăn nào mở.

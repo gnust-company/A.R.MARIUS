@@ -226,3 +226,16 @@ describe('shared port cases', () => {
     }
   })
 })
+
+it('prunes renamed routes and incompatible result wires, preserving JSON to text', () => {
+  const graph: WorkflowGraph = {
+    schema: 1,
+    blocks: [block('r','router',{routes:[{name:'new'}]}),block('a','agent',{output_mode:'json'}),block('l','loop'),block('o','output')],
+    edges: [
+      {from:{block:'r',port:'old'},to:{block:'o',port:'text'}},
+      {from:{block:'a',port:'result'},to:{block:'l',port:'list'}},
+      {from:{block:'a',port:'result'},to:{block:'o',port:'text'}},
+    ],
+  }
+  expect(pruneWires(graph).edges).toEqual(graph.edges.slice(2))
+})

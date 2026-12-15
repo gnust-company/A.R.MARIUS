@@ -281,3 +281,47 @@ def test_plan_refuses_an_invalid_graph() -> None:
     with pytest.raises(GraphInvalid) as caught:
         plan(graph([], []))
     assert [e.code for e in caught.value.errors] == ["input_missing", "output_missing"]
+
+
+@pytest.mark.parametrize("name", ["else", "bad-name", "A", "a", "x" * 33, "0", None])
+def test_bad_route(name):
+    b = blk("r", "router", routes=[{"name": "a"}, {"name": name}], place_id=PLACE)
+    assert any(e.params == {"field": "routes"} for e in check(graph([b], [])))
+
+
+@pytest.mark.parametrize(
+    "field", [{}, {"type": "int"}, {"list": 1}, {"required": None}, {"description": "x" * 501}]
+)
+def test_bad_structured_field(field):
+    b = agent("a", output_mode="json", fields=[{"name": "x", **field}])
+    assert any(e.params == {"field": "fields"} for e in check(graph([b], [])))
+
+
+@pytest.mark.parametrize(
+    ("patch", "field"),
+    [
+        ({"routes": [{"name": "a"}]}, "routes"),
+        ({"routes": [{"name": "a" + str(i)} for i in range(9)]}, "routes"),
+        ({"routes": [{"name": "a", "description": "x" * 501}, {"name": "b"}]}, "routes"),
+        ({"instructions": "x" * 2001}, "instructions"),
+        ({"skill_ids": []}, "skill_ids"),
+        ({"options": 1}, "options"),
+    ],
+)
+def test_bad_router_config(patch, field):
+    cfg = {"place_id": PLACE, "routes": [{"name": "a"}, {"name": "b"}], **patch}
+    errors = check(graph([blk("r", "router", **cfg)], []))
+    assert any(e.params == {"field": field} for e in errors)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        [],
+        [{"name": "a", "type": "text"}] * 2,
+        [{"name": "a" + str(i), "type": "text"} for i in range(21)],
+    ],
+)
+def test_bad_fields_count_or_duplicate(fields):
+    errors = check(graph([agent("a", output_mode="json", fields=fields)], []))
+    assert any(e.params == {"field": "fields"} for e in errors)

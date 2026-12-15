@@ -12,6 +12,7 @@ export const BLOCK_TYPES = [
   'agent',
   'template',
   'condition',
+  'router',
   'extract',
   'loop',
   'join',
@@ -90,6 +91,7 @@ export function inPorts(block: WorkflowBlock): InPort[] {
       return variablesIn(block.config.prompt).map((name) => ({ name, accepts: text }))
     case 'template':
       return variablesIn(block.config.template).map((name) => ({ name, accepts: text }))
+    case 'router':
     case 'condition':
       return [{ name: 'value', accepts: text }]
     case 'extract':
@@ -120,7 +122,12 @@ export function outPorts(block: WorkflowBlock): OutPort[] {
         { name: 'time', type: 'text' },
       ]
     case 'agent':
-      return [{ name: 'result', type: 'text' }]
+      return [{ name: 'result', type: block.config.output_mode === 'json' ? 'json' : 'text' }]
+    case 'router': {
+      const routes = Array.isArray(block.config.routes) ? block.config.routes : []
+      const names = new Set<string>(routes.map(r => r?.name).filter(n => typeof n === 'string' && n && n !== 'else'))
+      return [...names, 'else'].map(name => ({ name, type: 'text' }))
+    }
     case 'template':
     case 'join':
     case 'datetime':
@@ -186,6 +193,8 @@ export function defaultConfig(type: BlockType): Record<string, unknown> {
   switch (type) {
     case 'agent':
       return { place_id: null, skill_ids: [], options: {}, prompt: '' }
+    case 'router':
+      return { place_id: null, options: {}, routes: [{ name: 'a' }, { name: 'b' }] }
     case 'template':
       return { template: '' }
     case 'condition':
@@ -328,8 +337,12 @@ export function renameBlock(graph: WorkflowGraph, from: string, to: string): Wor
 /** Drop the wires whose ports a block no longer has, after its configuration changed. A prompt
  *  that loses `{{text}}` loses the wire into `text`, rather than leaving one into nothing. */
 export function pruneWires(graph: WorkflowGraph): WorkflowGraph {
-  const ins = new Map(graph.blocks.map((b) => [b.key, new Set(inPorts(b).map((p) => p.name))]))
-  const outs = new Map(graph.blocks.map((b) => [b.key, new Set(outPorts(b).map((p) => p.name))]))
-  const edges = graph.edges.filter((e) => outs.get(e.from.block)?.has(e.from.port) && ins.get(e.to.block)?.has(e.to.port))
+  const ins = new Map(graph.blocks.map((b) => [b.key, new Map(inPorts(b).map((p) => [p.name, p.accepts]))]))
+  const outs = new Map(graph.blocks.map((b) => [b.key, new Map(outPorts(b).map((p) => [p.name, p.type]))]))
+  const edges = graph.edges.filter((e) => {
+    const source = outs.get(e.from.block)?.get(e.from.port)
+    const accepts = ins.get(e.to.block)?.get(e.to.port)
+    return source && accepts && canFlow(source, accepts)
+  })
   return edges.length === graph.edges.length ? graph : { ...graph, edges }
 }

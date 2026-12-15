@@ -47,6 +47,7 @@ from armarius.application.use_cases.wake_engine import WakeEngine
 from armarius.application.use_cases.workspace_agent import WorkspaceAgentService
 from armarius.application.use_cases.workspaces import WorkspaceService
 from armarius.domain.entities.automation import AutomationRun, BlockResult, Delivery
+from armarius.domain.entities.inbox_item import InboxItemKind
 from armarius.domain.entities.project import ProjectThresholds
 from armarius.infrastructure.adapters.daemon_adapter import DaemonAdapter
 from armarius.infrastructure.adapters.echo import EchoAdapter
@@ -274,7 +275,7 @@ def build_container() -> Container:
 
     # Built before the wake engine: the engine hands an agent its skills as part of the
     # packet it composes, so it needs the one object that knows what a skill is.
-    skills = SkillService(uow_factory)
+    skills = SkillService(uow_factory, announce=_announce_automation(control_bus))
 
     # One publisher for the per-task channel, shared: a run carried out in this process and a
     # run carried out on somebody's machine both appear on the same channel, so a screen
@@ -572,9 +573,31 @@ def build_container() -> Container:
     # What follows a person leaving a workspace (spec 005 FR-016, R9): every step down a road
     # that already exists — machines taken out, agents suspended and offline, chats freed,
     # projects and letters handed on.
+    automations = AutomationService(
+        uow_factory,
+        announce=_announce_automation(control_bus),
+        revoke=_revoke_automation(control_bus),
+        runner=automation_runner,
+        webhooks=automation_webhooks,
+    )
+
+    async def check_failure_rate(run: AutomationRun) -> None:
+        a = await automations.pause_if_failing(run)
+        if a and a.workspace_id and a.created_by_user_id:
+            await inbox.place_addressed(
+                workspace_id=a.workspace_id,
+                kind=InboxItemKind.AUTOMATION_PAUSED,
+                recipient_user_ids=[str(a.created_by_user_id)],
+                title=a.name,
+                params={"reason": "failing_too_often"},
+                automation_id=a.id,
+            )
+
+    automation_runner.when_a_run_ends(check_failure_rate)
     members.attach_departure(
         DepartureService(
             uow_factory,
+            automations=automations,
             places=workplaces_service,
             liveness=liveness,
             wake=wake_engine,
@@ -637,13 +660,7 @@ def build_container() -> Container:
         runs=RunQueryService(uow_factory),
         auth=AuthService(uow_factory, workspaces, jwt_service, password_service),
         skills=skills,
-        automations=AutomationService(
-            uow_factory,
-            announce=_announce_automation(control_bus),
-            revoke=_revoke_automation(control_bus),
-            runner=automation_runner,
-            webhooks=automation_webhooks,
-        ),
+        automations=automations,
         automation_webhooks=automation_webhooks,
         automation_runner=automation_runner,
         automation_scheduler=automation_scheduler,

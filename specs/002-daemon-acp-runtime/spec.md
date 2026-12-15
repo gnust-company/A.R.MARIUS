@@ -1488,10 +1488,9 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
   bị dọn theo hạn (FR-023, FR-027); (3) không chép brief vào đầu prompt như Multica làm cho Kimi, vì ở
   Armarius thông điệp của server **chính là** prompt và daemon không được soạn phần nào của nó (FR-011a).
 
-  **Chưa làm, ghi thẳng:** chọn model và mức suy luận cho từng agent (Kimi khai danh mục trong câu trả lời
-  mở phiên và nhận `session/set_model`; chưa nối vào FR-007k, nên agent chạy bằng model mặc định trong
-  `config.toml` của người vận hành); số token của lượt chạy (Kimi không gửi qua ACP, Multica đọc từ nhật
-  ký phiên); nhận ra *cạn hạn mức* (chưa ai thấy Kimi 2.5.3 chạm trần, nên không có câu nào để đọc).
+  Đã nối lựa chọn model và mức suy luận theo FR-007k. Ngày 15/12/2026, Kimi 2.8.1 nhận
+  `session/set_model` và `session/set_config_option` với `thinking` trong phiên ACP trống.
+  Chưa xác nhận số token từng lượt từ nhật ký phiên và dấu hiệu cạn hạn mức (T214, T215).
 - **FR-039h**: Họ ACP PHẢI theo bốn điều sau, đo ra khi nối Kimi Code và đúng cho mọi peer của họ này
   *(thêm 2026-11-15)*:
   - **Nối phiên bằng đúng từ agent tự khai.** Agent khai `session/resume` trong lời bắt tay thì daemon gọi

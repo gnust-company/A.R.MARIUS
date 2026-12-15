@@ -957,6 +957,10 @@ class AutomationRepository(ABC):
         """Active scheduled automations whose next run is due (R4)."""
 
     @abstractmethod
+    async def for_skill_cleanup(self, workspace_id: UUID) -> Sequence[Automation]:
+        """All automation configurations in this workspace, including archived ones."""
+
+    @abstractmethod
     async def created_by_in(self, workspace_id: UUID, user_id: UUID) -> Sequence[Automation]:
         """Everything one person made in one workspace — for when they leave (FR-062)."""
 
@@ -1032,6 +1036,10 @@ class AutomationRunRepository(ABC):
     @abstractmethod
     async def latest_of(self, automation_ids: Sequence[UUID]) -> Mapping[UUID, AutomationRun]:
         """The newest run of each automation, in one query."""
+
+    @abstractmethod
+    async def outcomes_since(self, automation_id: UUID, since: datetime) -> tuple[int,int]:
+        """Completed plus failed runs, and failed runs, by finish time."""
 
     @abstractmethod
     async def running_started_before(self, cutoff: datetime) -> Sequence[AutomationRun]:

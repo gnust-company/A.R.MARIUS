@@ -836,6 +836,11 @@ def a_placement(store_owner, workspace_id: UUID, *, ready: bool = True,
     return placement
 
 
+class _EmptyAutomations:
+    async def for_skill_cleanup(self, workspace_id: UUID) -> list:
+        return []
+
+
 class FakeUnitOfWork(UnitOfWork):
     """A UoW backed by an in-memory store. Only the repos the Sprint-2 use cases need."""
 
@@ -863,6 +868,7 @@ class FakeUnitOfWork(UnitOfWork):
         self.mariuses = _FakeMariusRepo(s)  # type: ignore[assignment]
         self.placements = _FakePlacementRepo(s)  # type: ignore[assignment]
         self.queue = _FakeQueueView(s)  # type: ignore[assignment]
+        self.automations = _EmptyAutomations()  # type: ignore[assignment]
         self.skills = _FakeSkillRepo(s)  # type: ignore[assignment]
         self.wakeups = _FakeWakeupRepo(s)  # type: ignore[assignment]
         return self

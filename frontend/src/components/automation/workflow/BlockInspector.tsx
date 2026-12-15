@@ -201,7 +201,7 @@ function BlockSettings({
         )}
       </div>
 
-      {block.type === 'agent' && (
+      {(block.type === 'agent' || block.type === 'router') && (
         <AgentFields block={block} graph={graph} editable={editable} offer={offer} machines={machines} skills={skills} set={set} />
       )}
       {block.type === 'template' && <TemplateFields block={block} graph={graph} editable={editable} set={set} />}
@@ -444,6 +444,7 @@ function AgentFields({
           onChange={(key, value) => set({ options: { ...options, [key]: value } })}
         />
       )}
+      {block.type === 'agent' && <>
       <div>
         <span className={LABEL}>{t('automation.form.skills')}</span>
         {skills.length === 0 ? (
@@ -468,6 +469,8 @@ function AgentFields({
         editable={editable}
         onChange={(prompt) => set({ prompt })}
       />
+      </>}
+      <OutputFields block={block} editable={editable} set={set} />
     </>
   )
 }
@@ -647,5 +650,76 @@ function JoinFields({
         <p className={HINT}>{t('automation.workflow.inspector.separatorHint')}</p>
       </div>
     </>
+  )
+}
+
+function OutputFields({ block, editable, set }: {
+  block: WorkflowBlock
+  editable: boolean
+  set: (patch: Record<string, unknown>) => void
+}) {
+  const { t } = useTranslation()
+  const label = (key: string) => t(`automation.workflow.inspector.llm.${key}`)
+  const router = block.type === 'router'
+  const json = block.config.output_mode === 'json'
+  const key = router ? 'routes' : 'fields'
+  const entries = block.config[key]
+  const rows: Record<string, unknown>[] = Array.isArray(entries) ? entries.map(e => e ?? {}) : []
+  function update(i: number, patch: Record<string, unknown>) {
+    set({ [key]: rows.map((row, j) => i === j ? { ...row, ...patch } : row) })
+  }
+  function add() {
+    let n = 1
+    const prefix = router ? 'route' : 'field'
+    while (rows.some(row => row.name === prefix + n)) n++
+    set({ [key]: [...rows, router ? { name: prefix + n } : { name: prefix + n, type: 'text' }] })
+  }
+  return (
+    <fieldset disabled={!editable} className="flex min-w-0 flex-col gap-3 text-body-sm text-ink">
+      {!router && (
+        <label>
+          <input type="checkbox" checked={json} onChange={e => set({
+            output_mode: e.target.checked ? 'json' : 'text',
+            fields: rows.length ? rows : [{ name: 'title', type: 'text' }],
+          })} /> {t('automation.workflow.blocks.structured')}
+        </label>
+      )}
+      {(router || json) && <>
+        <p className={HINT}>{label('hint')}</p>
+        {rows.map((row, i) => (
+          <div className="flex flex-col gap-2 rounded-md border border-line p-2" key={i}>
+            <label>{label('name')}
+              <input className="field font-mono" maxLength={32} value={String(row.name ?? '')}
+                onChange={e => update(i, { name: e.target.value })} />
+            </label>
+            {!router && <>
+              <label>{label('type')}
+                <select className="field" value={String(row.type ?? 'text')} onChange={e => update(i, { type: e.target.value })}>
+                  {['text', 'number', 'boolean'].map(kind => <option key={kind} value={kind}>{label(kind)}</option>)}
+                </select>
+              </label>
+              <div className="flex flex-wrap gap-3">
+                {['list', 'required'].map(flag => <label key={flag}>
+                  <input type="checkbox" checked={Boolean(row[flag] ?? (flag === 'required'))}
+                    onChange={e => update(i, { [flag]: e.target.checked })} /> {label(flag)}
+                </label>)}
+              </div>
+            </>}
+            <label>{label('description')}
+              <textarea className="field" maxLength={500} value={String(row.description ?? '')}
+                onChange={e => update(i, { description: e.target.value })} />
+            </label>
+            {editable && <button type="button" className="btn-text self-end text-danger" disabled={rows.length <= (router ? 2 : 1)}
+              onClick={() => set({ [key]: rows.filter((_, j) => j !== i) })}>{label('remove')}</button>}
+          </div>
+        ))}
+        {editable && <button type="button" className="btn btn-ghost" disabled={rows.length >= (router ? 8 : 20)}
+          onClick={add}>{label(router ? 'addRoute' : 'addField')}</button>}
+        {router && <label>{label('instructions')}
+          <textarea className="field" maxLength={2000} value={String(block.config.instructions ?? '')}
+            onChange={e => set({ instructions: e.target.value })} />
+        </label>}
+      </>}
+    </fieldset>
   )
 }

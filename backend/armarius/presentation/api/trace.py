@@ -8,17 +8,22 @@ reading someone else's is reading their work.
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import AsyncIterator
-from typing import Annotated
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import ExitStack, aclosing
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from sse_starlette.sse import EventSourceResponse
 
 from armarius.domain.entities.run import RunEvent, RunStatus
+from armarius.infrastructure.events.topic_bus import automation_topic, patron_topic
+from armarius.infrastructure.events.workspace_trace import EVENT_MEMBERSHIP_REVOKED
 from armarius.presentation.api.auth import CurrentUser
-from armarius.presentation.api.scoping import own_run, own_task
+from armarius.presentation.api.scoping import own_run, own_task, run_scope
+from armarius.presentation.container import EVENT_AUTOMATION_ACCESS_REVOKED
 from armarius.presentation.deps import ContainerDep
 from armarius.presentation.schemas import RunEventFullOut, RunEventOut, RunOut
 from armarius.shared.errors import NotFound
@@ -28,7 +33,7 @@ router = APIRouter(prefix="/v1", tags=["trace"])
 _TERMINAL = {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.TIMED_OUT, RunStatus.STOPPED}
 
 
-def about_the_record(event: RunEvent) -> dict:
+def about_the_record(event: RunEvent) -> dict[str, Any]:
     """What a stored row keeps beside its payload, carried beside it on the stream too.
 
     The backlog a stream replays and the live tail after it are the same run, and a reader
@@ -53,18 +58,14 @@ def about_the_record(event: RunEvent) -> dict:
 
 
 @router.get("/tasks/{task_id}/runs", response_model=list[RunOut])
-async def list_runs(
-    task_id: UUID, container: ContainerDep, user: CurrentUser
-) -> list[RunOut]:
+async def list_runs(task_id: UUID, container: ContainerDep, user: CurrentUser) -> list[RunOut]:
     await own_task(container, user, task_id)
     items = await container.runs.list_by_task(task_id)
     return [RunOut.model_validate(r) for r in items]
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)
-async def get_run(
-    run_id: UUID, container: ContainerDep, user: CurrentUser
-) -> RunOut:
+async def get_run(run_id: UUID, container: ContainerDep, user: CurrentUser) -> RunOut:
     return RunOut.model_validate(await own_run(container, user, run_id))
 
 
@@ -126,9 +127,14 @@ async def stream_run_events(
     run_id: UUID, request: Request, container: ContainerDep, user: CurrentUser
 ) -> EventSourceResponse:
     """Replay the durable trace, then live-tail until the run finishes."""
-    await own_run(container, user, run_id)
+    scope = await run_scope(container, user, run_id)
 
-    def frame(event_type: str, seq: int | None, payload: dict, about: dict | None = None) -> dict:
+    def frame(
+        event_type: str,
+        seq: int | None,
+        payload: dict[str, Any],
+        about: dict[str, Any] | None = None,
+    ) -> dict[str, str]:
         # Emit as default "message" events so the browser EventSource.onmessage
         # receives every event type (event names are carried inside the JSON).
         return {
@@ -137,7 +143,7 @@ async def stream_run_events(
             )
         }
 
-    async def generator() -> AsyncIterator[dict]:
+    async def frames() -> AsyncGenerator[dict[str, str], None]:
         for event in await container.runs.events(run_id):
             yield frame(event.type, event.seq, event.payload, about_the_record(event))
         fresh = await container.runs.get(run_id)
@@ -149,8 +155,61 @@ async def stream_run_events(
         async for live in container.event_bus.subscribe(run_id):
             if await request.is_disconnected():
                 break
-            yield frame(
-                live.get("type", "message"), live.get("seq"), live.get("payload", {})
-            )
+            yield frame(live.get("type", "message"), live.get("seq"), live.get("payload", {}))
+
+    async def generator() -> AsyncIterator[dict[str, str]]:
+        bus = container.control_bus
+        with ExitStack() as stack:
+            member, stop = bus.register(patron_topic(user.id))
+            stack.callback(stop)
+            access = None
+            if scope.watch_automation is not None:
+                access, stop = bus.register(automation_topic(scope.watch_automation))
+                stack.callback(stop)
+
+            # Close the gap between authorisation and attaching both listeners.
+            try:
+                fresh_scope = await run_scope(container, user, run_id)
+                if (fresh_scope.workspace_id, fresh_scope.watch_automation) != (
+                    scope.workspace_id,
+                    scope.watch_automation,
+                ):
+                    return
+            except NotFound:
+                return
+
+            async def revoked() -> None:
+                while True:
+                    event = await member.get()
+                    if event.type == EVENT_MEMBERSHIP_REVOKED and event.data.get(
+                        "workspace_id"
+                    ) == str(scope.workspace_id):
+                        return
+
+            async def made_private() -> None:
+                assert access is not None
+                while (await access.get()).type != EVENT_AUTOMATION_ACCESS_REVOKED:
+                    pass
+
+            watchers = {asyncio.create_task(revoked())}
+            if access is not None:
+                watchers.add(asyncio.create_task(made_private()))
+            async with aclosing(frames()) as source:
+                try:
+                    while True:
+                        item = asyncio.ensure_future(anext(source))
+                        done, _ = await asyncio.wait(
+                            watchers | {item}, return_when=asyncio.FIRST_COMPLETED
+                        )
+                        if done & watchers:
+                            return
+                        try:
+                            yield item.result()
+                        except StopAsyncIteration:
+                            return
+                finally:
+                    for task in watchers | {item}:
+                        task.cancel()
+                    await asyncio.gather(*watchers, item, return_exceptions=True)
 
     return EventSourceResponse(generator())

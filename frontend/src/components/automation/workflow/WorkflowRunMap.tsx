@@ -45,16 +45,14 @@ export default function WorkflowRunMap({
   const graph = useMemo(() => asGraph(run.graph), [run.graph])
   const byBlock = useMemo(() => {
     const out = new Map<string, AutomationBlockResultDTO[]>()
-    for (const r of run.blocks) out.set(r.block_key, [...(out.get(r.block_key) ?? []), r])
+    for (const r of run.blocks) {
+      const list = out.get(r.block_key)
+      if (list) list.push(r)
+      else out.set(r.block_key, [r])
+    }
     for (const list of out.values()) list.sort((a, b) => a.iteration - b.iteration)
     return out
   }, [run.blocks])
-  const statuses = useMemo(() => {
-    const out = new Map<string, { status?: AutomationBlockStatus; iterations: number }>()
-    for (const [key, list] of byBlock) out.set(key, { status: blockStatus(list), iterations: list.length })
-    return out
-  }, [byBlock])
-
   // Open the block that failed, so the reason is one look away; else nothing until a click.
   const failedKey = run.blocks.find((b) => b.status === 'failed')?.block_key ?? null
   const [selection, setSelection] = useState<CanvasSelection>(failedKey ? { kind: 'block', key: failedKey } : null)
@@ -68,6 +66,19 @@ export default function WorkflowRunMap({
     results.find((r) => r.iteration === iteration) ??
     results.find((r) => r.status === 'running' || r.status === 'failed') ??
     results[results.length - 1]
+
+  const shownPort = Object.keys(shown?.output ?? {})[0]
+  const statuses = useMemo(() => {
+    const out = new Map<string, { status?: AutomationBlockStatus; iterations: number; selectedPort?: string }>()
+    for (const [key, list] of byBlock) {
+      out.set(key, {
+        status: blockStatus(list),
+        iterations: list.length,
+        selectedPort: key === chosenKey ? shownPort : Object.keys(list[list.length - 1]?.output ?? {})[0],
+      })
+    }
+    return out
+  }, [byBlock, chosenKey, shownPort])
 
   if (!graph) return null
 
@@ -121,6 +132,9 @@ export default function WorkflowRunMap({
                   {shown.status === 'failed' && <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />}
                   {reasonText(shown.reason_code, shown.reason_params)}
                 </p>
+              )}
+              {graph.blocks.some(b => b.key === chosenKey && b.type === 'router') && shown.output && (
+                <p>{t('automation.workflow.inspector.llm.selected')} · <strong>{Object.keys(shown.output)[0]}</strong></p>
               )}
               <Values label={t('automation.workflow.run.input')} values={shown.input} />
               <Values label={t('automation.workflow.run.output')} values={shown.output} />
