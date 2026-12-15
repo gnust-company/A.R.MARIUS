@@ -322,6 +322,9 @@ func Probe(ctx context.Context, found Found, opts Options) Capabilities {
 	if err != nil {
 		return unanswered(ReasonProbeFailed)
 	}
+	if found.Kind == agentcli.Kimi {
+		answered.Choices = kimiCatalog(ctx, found, opts)
+	}
 	return answered
 }
 

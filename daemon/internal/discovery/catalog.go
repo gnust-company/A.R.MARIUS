@@ -9,6 +9,8 @@ import (
 	"io"
 	"reflect"
 	"strings"
+
+	"github.com/gnust-company/armarius-daemon/internal/agentcli"
 )
 
 // Asking a tool for its model catalog rather than reading examples off its help (FR-007k,
@@ -259,6 +261,14 @@ func withCatalog(choices []Choice, catalog Choice) []Choice {
 // `had` is never changed. An unanswered question keeps it as it was: a catalog that could not be
 // had this time is not a catalog that shrank.
 func RefreshCatalog(ctx context.Context, found Found, had Capabilities, opts Options) (Capabilities, bool) {
+	if found.Kind == agentcli.Kimi {
+		choices := kimiCatalog(ctx, found, opts.withDefaults())
+		if choices == nil || reflect.DeepEqual(choices, had.Choices) {
+			return had, false
+		}
+		had.Choices = choices
+		return had, true
+	}
 	question, known := selfDescriptions[found.Kind]
 	if !known || question.catalog == nil {
 		return had, false

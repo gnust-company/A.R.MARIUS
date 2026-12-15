@@ -140,12 +140,20 @@ func (s *stream) deliver(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			// The run is over — or this daemon is being stopped. Either way the tail of the
-			// record is worth one more call on a context of its own: the one that just ended
+			// record is worth a bounded retry on a context of its own: the one that just ended
 			// would refuse it, and what is in the buffer is the end of the run, which is the
 			// part anybody reading it afterwards most wants.
 			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushDeadline)
 			defer cancel()
-			s.flush(last)
+			for delay := 100 * time.Millisecond; last.Err() == nil; delay = min(delay*2, time.Second) {
+				s.flush(last)
+				s.mu.Lock()
+				empty := s.gone || len(s.pending) == 0
+				s.mu.Unlock()
+				if empty || !waitForRetry(last, delay) {
+					return
+				}
+			}
 			return
 		case <-s.woken:
 			s.flush(ctx)
@@ -158,6 +166,17 @@ func (s *stream) deliver(ctx context.Context) {
 // flushDeadline bounds the final send, so a run cannot be held open by a server that has
 // stopped answering.
 const flushDeadline = 10 * time.Second
+
+func waitForRetry(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return ctx.Err() == nil
+	}
+}
 
 // flush sends everything buffered, once.
 //
