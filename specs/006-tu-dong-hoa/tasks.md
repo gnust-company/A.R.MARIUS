@@ -233,7 +233,8 @@ nó.
   *Đo*: `backend/tests/test_workflow_runner.py` qua cửa daemon thật (`take`/`report`): câu trả lời `Bug.`, `"feature"`,
   hai dòng kể rồi `docs`, `NONE`, tên lạ; JSON trong hàng rào, JSON lẫn chữ, thiếu trường bắt buộc, sai kiểu, `true` cho
   trường số, trường thừa bị bỏ; prompt gửi đi không có chữ tiếng Việt nào do hệ thống thêm.
-- [ ] T060 [US3] Giao diện ở `frontend/src/components/automation/workflow/`: mục *Rẽ nhánh bằng LLM* và *Ra dữ liệu có cấu
+- [ ] T060 [US3] Giao diện ở `frontend/src/components/automation/workflow/` (thư mục PR #331 đặt các tệp canvas, ghi ở
+  T036 và `plan.md`): mục *Rẽ nhánh bằng LLM* và *Ra dữ liệu có cấu
   trúc* trong dock khối (`BlockPalette.tsx`, `blockMeta.ts`); ngăn cấu hình (`BlockInspector.tsx`) cho danh sách nhánh
   (thêm, xoá, đổi tên, mô tả, hướng dẫn) và danh sách trường (tên, kiểu, danh sách, bắt buộc, mô tả), dùng lại
   `RuntimePicker` / `RuntimeOptionFields`; đổi tên hay xoá nhánh, đổi chế độ ra thì gỡ dây không còn hợp (`pruneWires`);

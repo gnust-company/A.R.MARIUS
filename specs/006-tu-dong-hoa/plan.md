@@ -184,7 +184,8 @@ daemon/internal/
 
 frontend/src/
 ├── pages/Automations.tsx, pages/AutomationDetail.tsx   # MỚI
-├── components/automation/              # MỚI: ScheduleEditor, WebhookPanel, ApiPanel, RunList, RunView, WorkflowCanvas, BlockPalette, BlockInspector
+├── components/automation/              # MỚI: ScheduleEditor, WebhookPanel, ApiPanel, RunList, RunView
+├── components/automation/workflow/     # MỚI (PR #331): WorkflowEditor, WorkflowCanvas, BlockPalette, BlockInspector, BlockNode, WorkflowRunMap, blockMeta
 ├── components/skills/SkillChips.tsx    # tách từ pages/Directory.tsx
 ├── components/inbox/InboxDetail.tsx, pages/Inbox.tsx   # đường mở, nhóm Automation
 ├── pages/Machines.tsx                  # mục Automation đang chạy trên máy này

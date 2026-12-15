@@ -2,7 +2,7 @@
 
 **Đặc tả**: FR-030 – FR-037 · **Research**: R9
 
-Đúng chín loại khối, không hơn. Không khối nào gọi mạng, đọc ghi tệp, truy vấn cơ sở dữ liệu hay chạy mã người dùng viết.
+Đúng mười loại khối, không hơn. Không khối nào gọi mạng, đọc ghi tệp, truy vấn cơ sở dữ liệu hay chạy mã người dùng viết.
 Mọi thứ chạm ra ngoài đi qua skill của khối Agent.
 
 ## Kiểu cửa
@@ -82,8 +82,9 @@ lời gọi LLM nhẹ.
   buộc, tối đa 500 ký tự. Đổi tên hay xoá nhánh thì dây ra từ cửa cũ bị gỡ, như khi đổi số cửa của Gộp.
 - `instructions`: không bắt buộc, tối đa 2000 ký tự, gắn sau câu hỏi.
 - Không có `skill_ids`: khối chỉ phân loại. Cần thêm ngữ cảnh thì đặt một khối Agent trước nó.
-- Luật kiểm và lý do offline y như khối Agent: `place_unusable` khi bật, `runtime_offline_block` / `runtime_gone_block` lúc
-  khởi chạy.
+- Luật kiểm và lý do offline y như khối Agent: `place_unusable` khi bật; lúc khởi chạy, chỗ đặt offline hay không còn thì
+  lượt chạy *bỏ qua* với `runtime_offline` / `runtime_gone` và `params.block` nêu khối (giao diện chọn câu có tên khối
+  khi có `params.block`).
 
 **Câu hỏi gửi agent** (tiếng Anh theo Hiến pháp VII; chữ vào là dữ liệu, R8):
 
@@ -105,7 +106,7 @@ Additional instructions:
 {instructions}
 ```
 
-Dòng mô tả trống thì chỉ in tên nhánh; `instructions` trống thì bỏ cả mục cuối.
+Dòng mô tả trống thì chỉ in tên nhánh (`- bug`); `instructions` trống thì bỏ cả mục cuối.
 
 **Đọc câu trả lời**: lấy tin `assistant.message` cuối (R3), lấy dòng không trống cuối cùng, bỏ khoảng trắng, dấu nháy,
 backtick, `*` bao quanh và dấu chấm cuối, so không phân biệt hoa thường với `name` của các nhánh. Khớp thì đi nhánh ấy;
@@ -129,6 +130,9 @@ Reply with ONLY one JSON object, with no prose before or after it and no code fe
 - score (number, optional): <description>
 - tags (array of strings, required): <description>
 ```
+
+Trường có `description` trống thì bỏ phần `: <description>` (`- title (string, required)`). Kiểu in ra: `text` →
+`string`, `number` → `number`, `boolean` → `boolean`; cờ `list` → `array of <kiểu>s`.
 
 **Kiểm câu trả lời**, theo thứ tự:
 
