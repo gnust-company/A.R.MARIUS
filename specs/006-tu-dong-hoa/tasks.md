@@ -221,7 +221,8 @@ nó.
   trúc* trong dock khối (`BlockPalette.tsx`, `blockMeta.ts`); ngăn cấu hình (`BlockInspector.tsx`) cho danh sách nhánh
   (thêm, xoá, đổi tên, mô tả, hướng dẫn) và danh sách trường (tên, kiểu, danh sách, bắt buộc, mô tả), dùng lại
   `RuntimePicker` / `RuntimeOptionFields`; đổi tên hay xoá nhánh, đổi chế độ ra thì gỡ dây không còn hợp (`pruneWires`);
-  canvas lượt chạy tô cửa của nhánh đã chọn, bấm khối thấy nhánh đã chọn và mở được log có câu trả lời gốc; câu cho
+  sửa câu *đúng chín loại* của dock trong `contracts/user-surface.md` thành mười loại, kèm mục *Ra dữ liệu có cấu
+  trúc* (không sửa ở PR docs vì PR #331 đang viết lại đúng dòng ấy); canvas lượt chạy tô cửa của nhánh đã chọn, bấm khối thấy nhánh đã chọn và mở được log có câu trả lời gốc; câu cho
   `structured_output_invalid` trong `frontend/src/i18n/vi.ts`, `en.ts`. *Đo*: Vitest cho `pruneWires` khi đổi
   nhánh và đổi chế độ; dùng thử trên stack thật như người dùng, khổ máy tính và điện thoại.
 - [ ] T061 [US3] Đo trên stack thật với daemon thật `claude`: quickstart **Q31**, **Q32**. *Đo*: mọi dòng đạt; bằng chứng
