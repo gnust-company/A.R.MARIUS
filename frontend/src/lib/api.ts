@@ -12,6 +12,7 @@
 import type { WorkspaceRole } from './permissions'
 import { getToken, logout, refreshAccessToken, type UserDTO } from './auth'
 import { ApiError, throwApiError } from './errors'
+import type { WorkflowError, WorkflowGraph } from './workflowPorts'
 import { API_BASE } from './env'
 
 // The refusal type and the body reader both live in `./errors`, below this module and
@@ -1684,6 +1685,8 @@ export interface AutomationDTO extends AutomationListItemDTO {
   draft_graph?: Record<string, unknown> | null
   live_graph?: Record<string, unknown> | null
   graph_version: number
+  // Workflow, managers only: what is wrong with the draft as it stands (FR-036).
+  draft_errors: WorkflowError[]
   event_filters: WebhookEventFilter[]
   config_warnings: { code: string; params?: Record<string, string> }[]
   api_enabled: boolean
@@ -1742,6 +1745,17 @@ export async function updateAutomation(
   return patch<AutomationDTO>(`/v1/automations/${automationId}`, body)
 }
 
+/** Keep a Workflow's draft as it is, right or wrong; its faults come back as `draft_errors`. */
+export async function saveWorkflowGraph(automationId: string, graph: WorkflowGraph): Promise<AutomationDTO> {
+  return put<AutomationDTO>(`/v1/automations/${automationId}/graph`, { graph })
+}
+
+/** Check the draft and, when it holds, make it the graph every run walks. A draft that does not
+ *  hold is refused with `workflow_invalid` and the list of what is wrong (`ApiError.errors`). */
+export async function enableAutomation(automationId: string): Promise<AutomationDTO> {
+  return post<AutomationDTO>(`/v1/automations/${automationId}/enable`, {})
+}
+
 /** The next five times a schedule fires, as the server reads it in the automation's zone. */
 export async function previewSchedule(
   workspaceId: string,
@@ -1779,8 +1793,26 @@ export interface AutomationRunDTO {
   finished_at?: string | null
   agent_run_ids: string[]
   files: AutomationRunFileDTO[]
-  blocks: Record<string, unknown>[]
+  blocks: AutomationBlockResultDTO[]
+  // Workflow, detail only: the graph this run walks, as it was when the run began.
+  graph?: WorkflowGraph | null
   can_manage: boolean
+}
+
+export type AutomationBlockStatus = 'running' | 'completed' | 'failed' | 'not_reached'
+
+/** What one Workflow block did in one run, once per loop iteration (FR-071). */
+export interface AutomationBlockResultDTO {
+  block_key: string
+  iteration: number
+  status: AutomationBlockStatus
+  input?: Record<string, unknown> | null
+  output?: Record<string, unknown> | null
+  run_id?: string | null
+  reason_code?: string | null
+  reason_params?: Record<string, string> | null
+  started_at?: string | null
+  finished_at?: string | null
 }
 
 /** A file a run handed back (FR-015). */

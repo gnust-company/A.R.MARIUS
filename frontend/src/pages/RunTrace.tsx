@@ -82,12 +82,32 @@ function useBody(event: RunEventDTO): { text: string; args?: Record<string, unkn
   return { text, args };
 }
 
-function formatTime(iso?: string | null): string {
+// The browser's own zone unless one is given: an automation's run page reads every time in the
+// automation's zone, and a log an hour off from the header above it reads as wrong (spec 006 T037).
+function formatTime(iso?: string | null, timeZone?: string): string {
   if (!iso) return '';
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  // A zone given means an automation's page, whose header reads 24-hour time: match it.
+  return new Date(iso).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    ...(timeZone ? { timeZone, hourCycle: 'h23' as const } : {}),
+  });
 }
 
-function EventRow({ runId, event, first, last }: { runId: string; event: RunEventDTO; first?: boolean; last?: boolean }) {
+function EventRow({
+  runId,
+  event,
+  first,
+  last,
+  timeZone,
+}: {
+  runId: string;
+  event: RunEventDTO;
+  first?: boolean;
+  last?: boolean;
+  timeZone?: string;
+}) {
   const { t } = useTranslation();
   const { text, args } = useBody(event);
   const [whole, setWhole] = useState<string | null>(null);
@@ -120,7 +140,7 @@ function EventRow({ runId, event, first, last }: { runId: string; event: RunEven
     >
       {/* When and which, in mono beside the spine — a log is read down this column. */}
       <div className="hidden w-[78px] shrink-0 pt-1.5 text-right font-mono text-[10px] leading-relaxed text-ink-muted sm:block">
-        <div>{formatTime(event.created_at)}</div>
+        <div>{formatTime(event.created_at, timeZone)}</div>
         <div>#{event.seq}</div>
       </div>
 
@@ -146,7 +166,7 @@ function EventRow({ runId, event, first, last }: { runId: string; event: RunEven
             </span>
           )}
           <span className="ml-auto font-mono text-[10px] text-ink-muted sm:hidden">
-            #{event.seq} · {formatTime(event.created_at)}
+            #{event.seq} · {formatTime(event.created_at, timeZone)}
           </span>
         </div>
 
@@ -211,7 +231,7 @@ function EventRow({ runId, event, first, last }: { runId: string; event: RunEven
  *  React Compiler will not memoize a component that uses the virtualizer — the API hands back
  *  functions that cannot be memoized without going stale — so it is kept to the one component
  *  that has to have it, and the header and filters above stay compiled. */
-export function VirtualLog({ runId, events }: { runId: string; events: RunEventDTO[] }) {
+export function VirtualLog({ runId, events, timeZone }: { runId: string; events: RunEventDTO[]; timeZone?: string }) {
   const scroller = useRef<HTMLDivElement>(null);
   // The list has to be told how tall it is, and nothing above it says. The app shell grows with
   // its content, so `flex-1` here resolves to *as tall as everything inside* — which is a list
@@ -259,7 +279,13 @@ export function VirtualLog({ runId, events }: { runId: string; events: RunEventD
               transform: `translateY(${row.start}px)`,
             }}
           >
-            <EventRow runId={runId} event={events[row.index]} first={row.index === 0} last={row.index === events.length - 1} />
+            <EventRow
+              runId={runId}
+              event={events[row.index]}
+              first={row.index === 0}
+              last={row.index === events.length - 1}
+              timeZone={timeZone}
+            />
           </div>
         ))}
       </div>

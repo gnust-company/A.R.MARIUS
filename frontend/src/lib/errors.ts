@@ -19,12 +19,16 @@ export class ApiError extends Error {
    *  build has no phrase for yet. */
   code?: string
   params?: Record<string, string>
-  constructor(detail: string, status?: number, code?: string, params?: Record<string, string>) {
+  /** A refusal that lists several faults at once, such as a Workflow that cannot be turned on
+   *  (spec 006 FR-036): each with its own code, block and wire. */
+  errors?: unknown[]
+  constructor(detail: string, status?: number, code?: string, params?: Record<string, string>, errors?: unknown[]) {
     super(detail)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.params = params
+    this.errors = errors
   }
 }
 
@@ -34,6 +38,7 @@ export async function throwApiError(res: Response): Promise<never> {
   let detail = `${res.status} ${res.statusText}`
   let code: string | undefined
   let params: Record<string, string> | undefined
+  let errors: unknown[] | undefined
   try {
     const data = await res.json()
     if (data?.detail) detail = typeof data.detail === 'string' ? data.detail : detail
@@ -46,10 +51,11 @@ export async function throwApiError(res: Response): Promise<never> {
     }
     if (typeof data?.code === 'string') code = data.code
     if (data?.params && typeof data.params === 'object') params = data.params as Record<string, string>
+    if (Array.isArray(data?.errors)) errors = data.errors
   } catch {
     // non-JSON error body — keep the status-line fallback
   }
-  throw new ApiError(detail, res.status, code, params)
+  throw new ApiError(detail, res.status, code, params, errors)
 }
 
 /** The sentence to put on screen. A code this build has no phrase for falls back to the

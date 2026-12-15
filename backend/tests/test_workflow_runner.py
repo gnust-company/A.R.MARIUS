@@ -225,6 +225,11 @@ async def test_a_failed_agent_block_fails_the_run_and_stops_the_walk() -> None:
     assert detail["status"] == "failed"
     assert detail["reason_params"]["block"] == "sum"
     assert detail["reason_params"]["code"] == "agent_run_failed"
+    # The Loop around it fails with the run and says which block brought it down (T037).
+    loop = _blocks(detail)[("each", 0)]
+    assert loop["status"] == "failed" and loop["reason_code"] == "block_failed"
+    assert loop["reason_params"]["block"] == "sum"
+    assert loop["reason_params"]["code"] == "agent_run_failed"
 
 
 async def test_a_restart_in_loop_iteration_two_does_not_run_iteration_one_again() -> None:
@@ -307,9 +312,12 @@ async def test_a_run_keeps_walking_the_graph_it_started_with() -> None:
     detail = await _detail(s, run["id"])
     assert detail["status"] == "completed" and detail["output_text"] == "Một."
     assert _blocks(detail)[("sum", 0)]["run_id"] == str(g.run_id)
+    # The canvas draws a run on the graph it walked, not on the one turned on since (T037).
+    assert {blk["key"] for blk in detail["graph"]["blocks"]} >= {"sum", "each"}
     after = await _detail(s, (await _run(s, "trực tiếp"))["id"])
     assert after["output_text"] == "trực tiếp"
     assert {b["block_key"] for b in after["blocks"]} == {"in", "out"}
+    assert {blk["key"] for blk in after["graph"]["blocks"]} == {"in", "out"}
 
 
 async def test_block_results_are_announced_for_the_canvas() -> None:

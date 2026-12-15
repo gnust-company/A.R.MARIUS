@@ -181,14 +181,26 @@ chạy 3 lần (Q15).
 
 ### Giao diện
 
-- [ ] T036 [US3] Canvas ở `frontend/src/components/automation/WorkflowCanvas.tsx`, `BlockPalette.tsx`, `BlockInspector.tsx` (`@xyflow/react`), nối vào tab *Canvas* của `frontend/src/pages/AutomationDetail.tsx`: bảng chín khối; cấu hình từng khối (khối Agent dùng lại `RuntimePicker`, `RuntimeOptionFields`, `SkillChips`, gợi ý `{{biến}}` từ dây); luật nối dây theo kiểu ở `frontend/src/lib/workflowPorts.ts` dùng cho `isValidConnection`; *Lưu nháp*, *Bật*, dải lỗi bấm được nhảy tới khối hay dây và tô đỏ; nhãn *Nháp chưa bật*. Tạo Workflow từ hộp chọn dạng ở T012. *Đo*: `frontend/src/lib/workflowPorts.test.ts`; quickstart **Q14** trên stack thật.
-- [ ] T037 [US3] Xem lượt chạy trên canvas: tô khối theo trạng thái trực tiếp qua `automation.block_changed`; bấm khối xem chữ vào, chữ ra, log `runs` của khối Agent; ô chọn vòng cho khối trong thân Vòng lặp; tab Lượt chạy dùng lại `RunList`/`RunView` của T019. *Đo*: quickstart **Q15** trên stack thật.
+- [X] T036 [US3] Canvas ở `frontend/src/components/automation/WorkflowCanvas.tsx`, `BlockPalette.tsx`, `BlockInspector.tsx` (`@xyflow/react`), nối vào tab *Canvas* của `frontend/src/pages/AutomationDetail.tsx`: bảng chín khối; cấu hình từng khối (khối Agent dùng lại `RuntimePicker`, `RuntimeOptionFields`, `SkillChips`, gợi ý `{{biến}}` từ dây); luật nối dây theo kiểu ở `frontend/src/lib/workflowPorts.ts` dùng cho `isValidConnection`; *Lưu nháp*, *Bật*, dải lỗi bấm được nhảy tới khối hay dây và tô đỏ; nhãn *Nháp chưa bật*. Tạo Workflow từ hộp chọn dạng ở T012. *Đo*: `frontend/src/lib/workflowPorts.test.ts`; quickstart **Q14** trên stack thật.
+- [X] T037 [US3] Xem lượt chạy trên canvas: tô khối theo trạng thái trực tiếp qua `automation.block_changed`; bấm khối xem chữ vào, chữ ra, log `runs` của khối Agent; ô chọn vòng cho khối trong thân Vòng lặp; tab Lượt chạy dùng lại `RunList`/`RunView` của T019. *Đo*: quickstart **Q15** trên stack thật.
   - *Thấy khi đo T035 trên stack thật (2026-12-14), làm cùng T037*: trang chi tiết hôm nay hiện lượt chạy Workflow như
     Basic. Khối Log chỉ hiện lượt Agent cuối (1 trong 3 vòng); nút *Xem chữ gửi agent* và câu "Gửi kèm dưới prompt, ở
     mục Input text" là của Basic; lý do `block_failed` hiện mã con thô (`agent_run_failed`), cần dịch qua
     `automation.workflowCheck` / `runReason`; giờ trong log theo múi giờ trình duyệt (22:11) trong khi phần trên theo
     múi giờ automation (21:11).
-- [ ] T038 [US3] Đo trọn US3 trên stack thật: quickstart **Q14–Q17** với daemon thật trên MA và MB. *Đo*: mọi dòng đạt; bằng chứng trong PR.
+  - *Làm xong (2026-12-15), lệch so với dòng task*: các tệp canvas nằm trong `frontend/src/components/automation/workflow/`
+    (thêm `BlockNode.tsx`, `WorkflowEditor.tsx`, `WorkflowRunMap.tsx`, `blockMeta.ts`, `useFaultText.ts`); bảng khối là một
+    hàng nút phía trên canvas, không phải cột bên trái (ở khổ 1440px cột ấy làm canvas chỉ còn ~550px); chi tiết lượt chạy
+    trả thêm `graph` (đồ thị lượt chạy đã đi) để canvas vẽ đúng bản cũ; một Workflow vừa tạo có đồ thị rỗng nên canvas dựng sẵn
+    Đầu vào và Đầu ra như thay đổi chưa lưu; khối Vòng lặp hỏng theo lượt chạy giờ mang cả tham số lý do (trước chỉ mang mã,
+    màn hình đọc thành "Khối ? hỏng"); lượt bị bỏ qua vì máy của một khối nêu tên khối ấy (`runtime_offline_block`).
+  - *Đo trên stack thật (2026-12-15)*, như B, daemon thật `claude` (Haiku 5.5) trên gnust-Nitro: Q14 dựng hoàn toàn bằng giao
+    diện (thêm khối, đổi mã, kéo dây; dây `text` vào cửa `list` của Vòng lặp bị chặn lúc kéo; Bật bị chặn với `port_unbound`,
+    `output_missing`, `cycle_outside_loop`, bấm lỗi nhảy tới khối); Q15 3 dòng ra 3 câu trong 19 giây, khối tô trực tiếp,
+    khối Agent có 3 vòng, mỗi vòng xem được chữ vào, chữ ra và log; Q16 đạt cả hai chiều; Q17 khối trên MB làm lượt chạy *bỏ
+    qua*, câu lý do nêu khối `second`. Q16 và Q17 nạp đồ thị qua API (phần dựng bằng tay đã đo ở Q14), bật và chạy trên giao
+    diện. Người chỉ xem (K) thấy canvas khoá, phím Delete không xoá gì.
+- [X] T038 [US3] Đo trọn US3 trên stack thật: quickstart **Q14–Q17** với daemon thật trên MA và MB. *Đo*: mọi dòng đạt; bằng chứng trong PR.
 
 **Chốt Phase 5**: PR thứ năm (T032–T035) và thứ sáu (T036–T038).
 

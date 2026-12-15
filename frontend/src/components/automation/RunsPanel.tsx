@@ -18,7 +18,12 @@ import {
 } from '@/lib/api'
 import { errorText } from '@/lib/errors'
 import { notifyLoadFailed } from '@/lib/notify'
-import { AUTOMATION_ACCESS_REVOKED, AUTOMATION_RUN_CHANGED, subscribeAutomationEvents } from '@/lib/sse'
+import {
+  AUTOMATION_ACCESS_REVOKED,
+  AUTOMATION_BLOCK_CHANGED,
+  AUTOMATION_RUN_CHANGED,
+  subscribeAutomationEvents,
+} from '@/lib/sse'
 import { cn } from '@/lib/utils'
 
 import RunList from './RunList'
@@ -60,6 +65,8 @@ export default function RunsPanel({
 
   const automationId = automation.id
   const paused = automation.status !== 'active'
+  const workflow = automation.kind === 'workflow'
+  const neverEnabled = automation.status_reason_code === 'not_enabled_yet'
 
   const reload = useCallback(() => {
     listAutomationRuns(automationId, { limit: PAGE })
@@ -93,6 +100,10 @@ export default function RunsPanel({
       subscribeAutomationEvents(automationId, (event) => {
         if (event.type === AUTOMATION_RUN_CHANGED) {
           reload()
+          const runId = String(event.data.automation_run_id ?? '')
+          if (runId && runId === chosenRef.current) reloadOpened(runId)
+        } else if (event.type === AUTOMATION_BLOCK_CHANGED) {
+          // Only the open run's canvas cares which block moved; the list waits for the run to.
           const runId = String(event.data.automation_run_id ?? '')
           if (runId && runId === chosenRef.current) reloadOpened(runId)
         } else if (event.type === AUTOMATION_ACCESS_REVOKED && !automation.can_manage) {
@@ -164,13 +175,21 @@ export default function RunsPanel({
             onChange={(e) => setInput(e.target.value)}
           />
           <p className="font-body text-[12px] text-ink-muted">
-            {paused ? t('automation.runs.pausedHint') : t('automation.runs.inputHint')}
+            {neverEnabled
+              ? t('automation.runs.notEnabledHint')
+              : paused
+                ? t('automation.runs.pausedHint')
+                : workflow
+                  ? t('automation.runs.inputHintWorkflow')
+                  : t('automation.runs.inputHint')}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="btn btn-primary" disabled={paused || starting} onClick={() => void runNow()}>
               {starting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
               {starting ? t('automation.runs.running') : t('automation.runs.runNow')}
             </button>
+            {/* A Workflow has no single prompt to show: each Agent block builds its own. */}
+            {!workflow && (
             <button type="button" className="btn btn-ghost" disabled={previewing} onClick={() => void togglePreview()}>
               {previewing ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -181,6 +200,7 @@ export default function RunsPanel({
               )}
               {preview !== null ? t('automation.runs.hidePrompt') : t('automation.runs.showPrompt')}
             </button>
+            )}
           </div>
           {runError && (
             <p className="flex items-start gap-1.5 rounded-md border border-danger/35 bg-danger/[0.08] px-3 py-2 font-body text-[12px] text-danger" role="alert">
@@ -222,6 +242,7 @@ export default function RunsPanel({
             <div className="surface px-4 py-5 sm:px-6">
               <RunView
                 run={shown}
+                workflow={workflow}
                 workspaceId={workspaceId}
                 timeZone={automation.timezone}
                 personName={personName}

@@ -423,6 +423,7 @@ def _detail_out(detail: RunDetail) -> AutomationRunOut:
     out.agent_run_ids = list(detail.agent_run_ids)
     out.files = [AutomationRunFileOut.model_validate(f, from_attributes=True) for f in detail.files]
     out.blocks = [_block_out(b) for b in detail.blocks]
+    out.graph = detail.run.graph
     return out
 
 

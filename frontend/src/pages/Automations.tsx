@@ -183,13 +183,14 @@ export default function Automations() {
               navigate(wsHref(workspaceId, '/automation/new'))
             }}
           />
-          {/* Built in a later release (spec 006 US3). Shown, not hidden, so the person knows the
-              second kind exists and is not left wondering why it is missing. */}
           <KindCard
             icon={Workflow}
             title={t('automation.kind.workflow')}
             hint={t('automation.kind.workflowHint')}
-            badge={t('automation.kind.comingSoon')}
+            onClick={() => {
+              setChoosing(false)
+              navigate(wsHref(workspaceId, '/automation/new?kind=workflow'))
+            }}
           />
         </div>
       </Modal>
