@@ -294,16 +294,23 @@ export function sameLogic(a: WorkflowGraph | null, b: WorkflowGraph | null): boo
   return strip(a) === strip(b)
 }
 
+/** The draft on the canvas: the graph, how many edits the person has made to it, and whether
+ *  any of them is not saved yet. */
+export interface DraftState {
+  graph: WorkflowGraph
+  revision: number
+  dirty: boolean
+}
+
 /** What the canvas holds once a save (or a turn-on) comes back. The canvas stays usable while the
- *  request is out, so the person may have changed the graph since it was sent: then their graph
- *  stays on screen, still marked unsaved, and the server's copy of the older one is not let in
- *  over it. Only when nothing changed meanwhile does the saved copy replace it. */
-export function afterSave(
-  current: WorkflowGraph,
-  sent: WorkflowGraph,
-  saved: WorkflowGraph,
-): { graph: WorkflowGraph; dirty: boolean } {
-  return current === sent ? { graph: saved, dirty: false } : { graph: current, dirty: true }
+ *  request is out, so the person may have edited since it was sent: then their graph stays on
+ *  screen, still marked unsaved, and the server's copy of the older one is not let in over it.
+ *  Only when no edit was made meanwhile does the saved copy replace it.
+ *
+ *  Edits are counted, not compared by object: a save puts a fresh copy of the same graph on the
+ *  canvas, and "Turn on" saves first and then comes back a second time (review of PR #331). */
+export function afterSave(state: DraftState, sentRevision: number, saved: WorkflowGraph): DraftState {
+  return state.revision === sentRevision ? { ...state, graph: saved, dirty: false } : { ...state, dirty: true }
 }
 
 /** Change a block's key, carrying its wires along. Null when the new key is not allowed. */

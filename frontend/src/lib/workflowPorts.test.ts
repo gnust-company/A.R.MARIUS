@@ -165,16 +165,33 @@ describe('editing', () => {
     expect(pruneWires(edited).edges).toHaveLength(g.edges.length - 1)
   })
 
-  it('keeps what was changed while a save was out, still unsaved (review PR #331)', () => {
+  it('keeps what was edited while a save was out, still unsaved (review PR #331)', () => {
     const sent = linesGraph()
     const saved = asGraph(JSON.parse(JSON.stringify(sent)))!
-    // Nothing changed meanwhile: the saved copy takes over and the draft is clean.
-    expect(afterSave(sent, sent, saved)).toEqual({ graph: saved, dirty: false })
+    // No edit meanwhile: the saved copy takes over and the draft is clean.
+    expect(afterSave({ graph: sent, revision: 3, dirty: true }, 3, saved)).toEqual({ graph: saved, revision: 3, dirty: false })
     // A prompt typed while the request was out: it stays, and stays marked unsaved.
     const edited = { ...sent, blocks: sent.blocks.map((b) => (b.key === 'sum' ? { ...b, config: { prompt: 'new {{line}}' } } : b)) }
-    const kept = afterSave(edited, sent, saved)
+    const kept = afterSave({ graph: edited, revision: 4, dirty: true }, 3, saved)
     expect(kept.graph).toBe(edited)
     expect(kept.dirty).toBe(true)
+  })
+
+  it('leaves a clean draft after Turn on saves first and comes back twice (review PR #331)', () => {
+    // Turn on pressed at revision 5 with unsaved edits: save comes back, then turn-on comes back.
+    const sent = linesGraph()
+    const copy = () => asGraph(JSON.parse(JSON.stringify(sent)))!
+    let state = { graph: sent, revision: 5, dirty: true }
+    state = afterSave(state, 5, copy()) // the save — a fresh object for the same graph
+    state = afterSave(state, 5, copy()) // the turn-on, with the count taken when it was pressed
+    expect(state.dirty).toBe(false)
+    // The same two answers with one edit made in between: the edit survives both.
+    const edited = { ...sent, blocks: sent.blocks.slice(0, -1) }
+    let busy = afterSave({ graph: sent, revision: 5, dirty: true }, 5, copy())
+    busy = { graph: edited, revision: 6, dirty: true }
+    busy = afterSave(busy, 5, copy())
+    expect(busy.graph).toBe(edited)
+    expect(busy.dirty).toBe(true)
   })
 
   it('does not count where blocks sit as a change', () => {

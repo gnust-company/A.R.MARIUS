@@ -39,9 +39,11 @@ export default function WorkflowEditor(props: {
   automation: AutomationDTO
   graph: WorkflowGraph
   dirty: boolean
+  /** How many edits the person has made; a request carries it so the page can tell, when the
+   *  answer comes back, whether anything was edited since. */
+  revision: number
   onGraph: (graph: WorkflowGraph) => void
-  /** `sent` is the graph the request carried, so the page can tell whether it changed since. */
-  onSaved: (automation: AutomationDTO, sent: WorkflowGraph) => void
+  onSaved: (automation: AutomationDTO, sentRevision: number) => void
   offer: RuntimeOffer
   machines: RuntimeOffer['machines']
   skills: Skill[]
@@ -57,6 +59,7 @@ function Editor({
   automation,
   graph,
   dirty,
+  revision,
   onGraph,
   onSaved,
   offer,
@@ -66,8 +69,9 @@ function Editor({
   automation: AutomationDTO
   graph: WorkflowGraph
   dirty: boolean
+  revision: number
   onGraph: (graph: WorkflowGraph) => void
-  onSaved: (automation: AutomationDTO, sent: WorkflowGraph) => void
+  onSaved: (automation: AutomationDTO, sentRevision: number) => void
   offer: RuntimeOffer
   machines: RuntimeOffer['machines']
   skills: Skill[]
@@ -172,13 +176,13 @@ function Editor({
   }
 
   async function save(): Promise<AutomationDTO | null> {
-    const sent = graph
+    const sentRevision = revision
     setBusy('save')
     setProblem(null)
     try {
-      const saved = await saveWorkflowGraph(automation.id, sent)
+      const saved = await saveWorkflowGraph(automation.id, graph)
       setRefused(null)
-      onSaved(saved, sent)
+      onSaved(saved, sentRevision)
       return saved
     } catch (e) {
       setProblem(errorText(e, t))
@@ -189,14 +193,16 @@ function Editor({
   }
 
   async function enable() {
-    const sent = graph
+    // The edit count when Turn on was pressed. Saving first does not count as an edit, so an
+    // edit made at any point while either request is out still shows as one when this returns.
+    const sentRevision = revision
     if (dirty && !(await save())) return
     setBusy('enable')
     setProblem(null)
     try {
       const on = await enableAutomation(automation.id)
       setRefused(null)
-      onSaved(on, sent)
+      onSaved(on, sentRevision)
       toast.success(t('automation.workflow.enabled'))
     } catch (e) {
       if (e instanceof ApiError && e.code === 'workflow_invalid' && Array.isArray(e.errors)) {
