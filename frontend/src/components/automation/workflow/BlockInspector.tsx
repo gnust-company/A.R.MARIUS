@@ -24,6 +24,8 @@ import {
 import type { Skill } from '@/store/appStore'
 import { cn } from '@/lib/utils'
 
+import { machineOf } from '@/lib/runtimeChoice'
+
 import { BLOCK_ICON, promptVariables } from './blockMeta'
 import type { CanvasSelection } from './WorkflowCanvas'
 
@@ -435,6 +437,7 @@ function AgentFields({
       </div>
       {editable && chosen && (
         <RuntimeOptionFields
+          machine={machineOf(offer.machines, placeId)}
           idPrefix={`wf-${block.key}-option`}
           options={chosen.options ?? []}
           chosen={options}

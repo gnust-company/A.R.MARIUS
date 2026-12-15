@@ -63,6 +63,9 @@ export default function RuntimePicker({
         <div role="radiogroup" aria-label={t('runtimePicker.label')} className="space-y-2">
           {ready.map((one) => {
             const on = one.id === chosen
+            // Ready means the CLI is there; it says nothing about the machine being on. A place on
+            // a machine that stopped answering is still a place, but the person should see that.
+            const off = machines.some((m) => !m.reachable && m.workplaces.some((w) => w.id === one.id))
             return (
               <button
                 key={one.id}
@@ -93,6 +96,11 @@ export default function RuntimePicker({
                   <span className="flex min-w-0 items-center gap-1.5 font-body text-body-sm text-ink-light">
                     <Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     <span className="truncate">{t('runtimePicker.onMachine', { machine: one.machine_name })}</span>
+                    {off && (
+                      <span className="shrink-0 rounded-sm border border-line-strong px-1 font-body text-[11px] text-ink-muted" data-testid="machine-off">
+                        {t('runtimePicker.machineOff')}
+                      </span>
+                    )}
                   </span>
                   {one.on_someone_elses_machine && (
                     <span className="mt-1 block font-body text-body-sm text-gold" data-testid="someone-elses-machine">

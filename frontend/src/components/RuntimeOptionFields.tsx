@@ -21,6 +21,7 @@ export default function RuntimeOptionFields({
   chosen,
   onChange,
   idPrefix = 'option',
+  machine,
 }: {
   options: PlacementOption[];
   chosen: Record<string, string>;
@@ -28,6 +29,9 @@ export default function RuntimeOptionFields({
   onChange: (key: string, value: string) => void;
   /** Keeps the field ids apart when two of these are mounted at once. */
   idPrefix?: string;
+  /** The machine the place is on, when the screen knows it: a list from a machine that is off
+   *  is the last one it sent, and the person is told so. */
+  machine?: { name: string; reachable: boolean };
 }) {
   const { t } = useTranslation();
 
@@ -92,6 +96,25 @@ export default function RuntimeOptionFields({
           field actually is — into the thing the eye skips. */}
       {options.length > 0 && (
         <p className="font-body text-body-sm text-ink-muted">{t('directory.optionHint')}</p>
+      )}
+      {/* A list of a few names guessed from the tool's help is not the tool's catalogue: an old
+          daemon, or one that could not ask the tool, sends that. Shown as if it were the real
+          list, it reads as "this is all there is", and the version a person looks for is not
+          in it. Said plainly, with what fixes it. */}
+      {options.some((o) => o.source === 'tool_examples') ? (
+        <p className="rounded-md border border-warning/35 bg-warning/[0.08] px-3 py-2 font-body text-body-sm text-warning" role="note">
+          {machine
+            ? t('directory.optionGuessed', { machine: machine.name })
+            : t('directory.optionGuessedNoMachine')}
+        </p>
+      ) : (
+        machine &&
+        !machine.reachable &&
+        options.length > 0 && (
+          <p className="rounded-md border border-line bg-canvas-deep px-3 py-2 font-body text-body-sm text-ink-light" role="note">
+            {t('directory.optionMachineOff', { machine: machine.name })}
+          </p>
+        )
       )}
     </>
   );

@@ -14,6 +14,7 @@ import {
   Background,
   BackgroundVariant,
   Controls,
+  MiniMap,
   ReactFlow,
   useNodesInitialized,
   useReactFlow,
@@ -51,6 +52,7 @@ export default function WorkflowCanvas({
   warnedBlocks,
   statuses,
   focus,
+  miniMap = false,
 }: {
   graph: WorkflowGraph
   editable: boolean
@@ -64,6 +66,8 @@ export default function WorkflowCanvas({
   statuses?: Map<string, { status?: AutomationBlockStatus; iterations: number }>
   /** Bring this block or wire into view; a new nonce asks again for the same one. */
   focus?: { selection: CanvasSelection; nonce: number }
+  /** A small map of the whole graph in the corner, for a graph larger than the view. */
+  miniMap?: boolean
 }) {
   const [theme] = useTheme()
   const flow = useReactFlow()
@@ -257,6 +261,7 @@ export default function WorkflowCanvas({
       >
         <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
         <Controls showInteractive={false} />
+        {miniMap && <MiniMap pannable zoomable className="max-md:!hidden" nodeBorderRadius={6} />}
       </ReactFlow>
     </div>
   )

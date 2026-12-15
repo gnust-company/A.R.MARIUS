@@ -290,6 +290,15 @@
   --xy-controls-button-color: oklch(var(--ink));
   --xy-controls-button-border-color: oklch(var(--line));
   --xy-attribution-background-color: transparent;
+  --xy-minimap-background-color: oklch(var(--surface));
+  --xy-minimap-mask-background-color: oklch(var(--canvas-deep) / 0.6);
+  --xy-minimap-node-background-color: oklch(var(--line));
+  --xy-minimap-node-stroke-color: transparent;
+}
+.wf-canvas .react-flow__minimap {
+  border: 1px solid oklch(var(--line));
+  border-radius: 0.5rem;
+  overflow: hidden;
 }
 .wf-canvas .react-flow__edge-path {
   stroke-width: 1.75;
