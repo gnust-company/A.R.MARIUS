@@ -156,6 +156,11 @@ func Converse(ctx context.Context, toAgent io.Writer, fromAgent io.Reader, req R
 		c.walledIn(err)
 		return c.outcome, err
 	}
+	if req.CLI == string(agentcli.Kimi) {
+		if err := c.configureKimi(ctx, req.Options); err != nil {
+			return c.outcome, err
+		}
+	}
 	// And what only became true inside it: the handle was offered and would not load. Found
 	// here rather than before the turn, which is exactly why the notice is assembled in two
 	// places and sent in one (FR-039a).
@@ -242,6 +247,26 @@ func mcpServers(req Request) []map[string]any {
 		})
 	}
 	return servers
+}
+
+// Set the model first because it determines which thinking levels are valid.
+// Apply explicit choices to resumed sessions as well as new ones.
+func (c *acpConn) configureKimi(ctx context.Context, options map[string]string) error {
+	if model := options["model"]; model != "" {
+		if err := c.call(ctx, "session/set_model", map[string]string{
+			"sessionId": c.outcome.Session, "modelId": model,
+		}, nil); err != nil {
+			return fmt.Errorf("selecting model: %w", err)
+		}
+	}
+	if level := options["thinking_level"]; level != "" {
+		if err := c.call(ctx, "session/set_config_option", map[string]string{
+			"sessionId": c.outcome.Session, "configId": "thinking", "value": level,
+		}, nil); err != nil {
+			return fmt.Errorf("selecting thinking level: %w", err)
+		}
+	}
+	return nil
 }
 
 // openSession carries the old conversation on if there is one, and starts a new one otherwise.

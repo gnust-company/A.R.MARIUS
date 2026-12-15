@@ -569,6 +569,10 @@ func (o RunOptions) carry(
 	carrying.Wait()
 
 	status := o.verdict(err, silent(), endedFromOutside)
+	// The delivery goroutine is joined above. A 404 ends all reporting, including finish.
+	if events.gone {
+		return outcome, status
+	}
 	o.close(ctx, grant, Conclusion{
 		Status:  status,
 		Error:   errorText(err),
@@ -678,14 +682,15 @@ func (o RunOptions) close(ctx context.Context, grant Grant, done Conclusion) {
 	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushDeadline)
 	defer cancel()
 
-	if err := o.Ledger.Finish(closing, grant.RunID, done); err != nil {
-		if errors.Is(err, ErrRunNotOurs) {
-			// Somebody has already closed it — the hold lapsed and the sweep took it back, or
-			// this call is the second one after a reply went missing. Either way the run is
-			// closed, which is what this call was for.
+	for delay := 100 * time.Millisecond; ; delay = min(delay*2, time.Second) {
+		err := o.Ledger.Finish(closing, grant.RunID, done)
+		if err == nil || errors.Is(err, ErrRunNotOurs) {
 			return
 		}
-		o.Report(fmt.Errorf("closing run %s: %w", grant.RunID, err))
+		if errors.Is(err, ErrRefusedForGood) || !waitForRetry(closing, delay) {
+			o.Report(fmt.Errorf("closing run %s: %w", grant.RunID, err))
+			return
+		}
 	}
 }
 

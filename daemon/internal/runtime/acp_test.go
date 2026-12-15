@@ -37,6 +37,7 @@ type fakeAgent struct {
 	silentAfter       string
 
 	// what it saw
+	settings         []map[string]string
 	cwd              string
 	offeredTools     []map[string]any
 	loaded           string
@@ -130,6 +131,11 @@ func (a *fakeAgent) serve(in io.Reader, out io.Writer) {
 			}
 			reply(msg.ID, map[string]any{})
 
+		case "session/set_model", "session/set_config_option":
+			var setting map[string]string
+			_ = json.Unmarshal(msg.Params, &setting)
+			a.settings = append(a.settings, setting)
+			reply(msg.ID, map[string]any{})
 		case "session/prompt":
 			var params struct {
 				Prompt []struct {
@@ -531,5 +537,15 @@ func TestARunGivenNoToolsOffersAnEmptyListRatherThanNothing(t *testing.T) {
 	}
 	if agent.offeredTools == nil || len(agent.offeredTools) != 0 {
 		t.Fatalf("mong một danh sách rỗng, nhận %v", agent.offeredTools)
+	}
+}
+
+func TestKimiAppliesModelBeforeThinking(t *testing.T) {
+	for _, session := range []string{"", "previous"} {
+		peer := &fakeAgent{}
+		_, out, err := talkTo(t, peer, Request{CLI: string(agentcli.Kimi), Session: session, Options: map[string]string{"model": "p/model", "thinking_level": "high"}})
+		if err != nil || len(peer.settings) != 2 || peer.settings[0]["modelId"] != "p/model" || peer.settings[1]["configId"] != "thinking" || peer.settings[1]["value"] != "high" || peer.settings[1]["sessionId"] != out.Session {
+			t.Fatalf("options: %+v, error %v", peer.settings, err)
+		}
 	}
 }

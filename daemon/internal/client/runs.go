@@ -219,6 +219,9 @@ func (s Session) FinishRun(ctx context.Context, runID string, req FinishRequest)
 	if status == http.StatusNotFound {
 		return ErrRunNotOurs
 	}
+	if err != nil && refusedForGood(status) {
+		return fmt.Errorf("%w: %w", ErrRefusedForGood, err)
+	}
 	return err
 }
 
