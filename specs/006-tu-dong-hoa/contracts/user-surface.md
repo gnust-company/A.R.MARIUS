@@ -42,7 +42,7 @@ Tab **Lượt chạy**: danh sách (nguồn, trạng thái, giờ, thời lượ
 ## Chi tiết: Workflow
 
 Tab **Canvas** (`@xyflow/react`):
-- Bảng khối bên trái, đúng chín loại; kéo vào canvas.
+- Bảng khối thành một hàng phía trên canvas, đúng chín loại; kéo vào canvas, hoặc bấm để thêm vào chỗ trống giữa khung nhìn.
 - Bấm một khối: bảng cấu hình bên phải. Khối Agent có cùng ô chỗ chạy, skill, model, prompt như Basic; prompt gợi ý các
   `{{biến}}` sẵn có từ dây.
 - Nối dây: canvas chặn nối sai kiểu ngay lúc kéo.

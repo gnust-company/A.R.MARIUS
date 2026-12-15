@@ -1477,6 +1477,8 @@ class AutomationRunOut(BaseModel):
     agent_run_ids: list[UUID] = Field(default_factory=list)
     files: list[AutomationRunFileOut] = Field(default_factory=list)
     blocks: list[dict] = Field(default_factory=list)
+    # Workflow: the graph this run walks, as it was when the run began (the canvas draws it).
+    graph: dict | None = None
     can_manage: bool = False
 
 

@@ -277,3 +277,51 @@
     display: none;
   }
 }
+
+/* ─── Workflow canvas (spec 006 T036): @xyflow/react in the app's own colours ─── */
+.wf-canvas .react-flow {
+  --xy-background-color: oklch(var(--canvas));
+  --xy-background-pattern-color: oklch(var(--line));
+  --xy-edge-stroke: oklch(var(--faint));
+  --xy-edge-stroke-selected: oklch(var(--sapphire));
+  --xy-connectionline-stroke: oklch(var(--sapphire));
+  --xy-controls-button-background-color: oklch(var(--surface));
+  --xy-controls-button-background-color-hover: oklch(var(--surface-hover));
+  --xy-controls-button-color: oklch(var(--ink));
+  --xy-controls-button-border-color: oklch(var(--line));
+  --xy-attribution-background-color: transparent;
+}
+.wf-canvas .react-flow__edge-path {
+  stroke-width: 1.75;
+}
+.wf-canvas .react-flow__edge.selected .react-flow__edge-path {
+  stroke-width: 2.5;
+}
+.wf-canvas .react-flow__edge.wf-edge-faulty .react-flow__edge-path {
+  stroke: oklch(var(--danger));
+  stroke-dasharray: 6 4;
+}
+.wf-canvas .react-flow__node {
+  /* The block draws its own card; the canvas's default frame would sit around it. */
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.wf-canvas .wf-handle {
+  width: 11px;
+  height: 11px;
+  background: oklch(var(--surface));
+  border: 2px solid oklch(var(--faint));
+}
+.wf-canvas .wf-handle:hover,
+.wf-canvas .wf-handle.connectingfrom {
+  border-color: oklch(var(--sapphire));
+}
+/* While a wire is being dragged: a port that would take it lights up, one that would not, does not. */
+.wf-canvas .wf-handle.connectingto.valid {
+  border-color: oklch(var(--success));
+  background: oklch(var(--success-soft));
+}
+.wf-canvas .wf-handle.connectingto:not(.valid) {
+  border-color: oklch(var(--danger));
+}

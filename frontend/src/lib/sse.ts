@@ -393,6 +393,8 @@ function parseData(data: unknown): unknown {
 export const AUTOMATION_RUN_CHANGED = 'automation.run_changed'
 export const AUTOMATION_ACCESS_REVOKED = 'automation.access_revoked'
 export const AUTOMATION_DELIVERY_RECEIVED = 'automation.delivery_received'
+/** A Workflow block started, finished or failed in a run (T037): the canvas re-reads that run. */
+export const AUTOMATION_BLOCK_CHANGED = 'automation.block_changed'
 
 /**
  * Subscribe to one automation's channel (`/v1/automations/{id}/events`, spec 006 R13).

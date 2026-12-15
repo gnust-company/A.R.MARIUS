@@ -11,6 +11,7 @@ import type { AutomationRunDTO, AutomationRunSource } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 import { useWhen } from './useWhen'
+import { useRunReason } from './workflow/useFaultText'
 
 const SOURCE_ICON: Record<AutomationRunSource, typeof CalendarClock> = {
   schedule: CalendarClock,
@@ -38,6 +39,7 @@ export default function RunList({
   onMore: () => void
 }) {
   const { t } = useTranslation()
+  const runReason = useRunReason()
   const when = useWhen(timeZone)
 
   if (loading && runs.length === 0) {
@@ -57,12 +59,7 @@ export default function RunList({
         {runs.map((run) => {
           const Icon = SOURCE_ICON[run.source] ?? Hand
           const on = run.id === chosen
-          const reason = run.reason_code
-            ? t(`automation.runReason.${run.reason_code}`, {
-                defaultValue: run.reason_code,
-                ...(run.reason_params ?? {}),
-              })
-            : null
+          const reason = runReason(run.reason_code, run.reason_params)
           return (
             <li key={run.id}>
               <button

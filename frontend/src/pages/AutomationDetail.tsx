@@ -1,14 +1,15 @@
 // One automation (spec 006): its settings, as its viewer may see them (FR-060a).
 //
-// The same form makes a new Basic automation (`/automation/new`) and edits one: a Basic
-// automation cannot exist without a place to run and a prompt, so there is no half-made one to
-// open first. Managers edit; anybody else the creator opened it to reads it. Who may choose
-// who sees it is its creator alone, not even an owner.
+// The same form makes a new automation (`/automation/new`, `?kind=workflow` for a Workflow) and
+// edits one. A Basic automation cannot exist without a place to run and a prompt, so there is no
+// half-made one to open first; a Workflow is made with a name and built on its Canvas tab, where
+// it stays paused until its graph is turned on. Managers edit; anybody else the creator opened it
+// to reads it. Who may choose who sees it is its creator alone, not even an owner.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, ArrowLeft, Check, History, Inbox, Loader2, Lock, Settings2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, History, Inbox, Loader2, Lock, Settings2, Workflow } from 'lucide-react'
 import { toast } from 'sonner'
 
 import PageTitle from '@/components/PageTitle'
@@ -20,6 +21,7 @@ import RunsPanel from '@/components/automation/RunsPanel'
 import WebhookPanel from '@/components/automation/WebhookPanel'
 import { draftToFilters, filtersToDraft, type FilterDraft } from '@/components/automation/webhookFilters'
 import ScheduleEditor from '@/components/automation/ScheduleEditor'
+import WorkflowEditor from '@/components/automation/workflow/WorkflowEditor'
 import { AUTOMATION_CHANGED } from '@/components/automation/scheduleText'
 import SkillChips from '@/components/skills/SkillChips'
 import { onWorkspaceEvent } from '@/hooks/use-workspace-events'
@@ -30,6 +32,7 @@ import {
   listMembers,
   updateAutomation,
   type AutomationDTO,
+  type AutomationKind,
   type AutomationTrigger,
   type AutomationVisibility,
 } from '@/lib/api'
@@ -39,6 +42,7 @@ import { notifyLoadFailed } from '@/lib/notify'
 import { peopleIndex, whoDid, type PeopleIndex } from '@/lib/people'
 import { MACHINE_LINKED, WORKPLACES_REPORTED } from '@/lib/sse'
 import { cn, wsHref } from '@/lib/utils'
+import { asGraph, startingGraph, type WorkflowGraph } from '@/lib/workflowPorts'
 import { useAppStore } from '@/store/appStore'
 
 const LABEL = 'mb-1.5 block font-body text-[13px] font-semibold text-ink'
@@ -95,15 +99,24 @@ export default function AutomationDetail() {
   const skills = useAppStore((s) => s.skills)
   const offer = useRuntimeOffer(workspaceId)
   const [params, setParams] = useSearchParams()
-  type Tab = 'runs' | 'deliveries' | 'settings'
+  const [automation, setAutomation] = useState<AutomationDTO | null>(null)
+  const kind: AutomationKind = automation?.kind ?? (params.get('kind') === 'workflow' ? 'workflow' : 'basic')
+  const isWorkflow = kind === 'workflow'
+  type Tab = 'runs' | 'deliveries' | 'settings' | 'canvas'
   const asked = params.get('tab')
-  const tab: Tab = creating || asked === 'settings' ? 'settings' : asked === 'deliveries' ? 'deliveries' : 'runs'
   const chosenRun = params.get('run')
+  // A Workflow opens on its canvas, unless a run was asked for (a letter in the inbox links to one).
+  const fallback: Tab = isWorkflow && !chosenRun ? 'canvas' : 'runs'
+  const tab: Tab = creating
+    ? 'settings'
+    : asked === 'settings' || asked === 'deliveries' || asked === 'runs' || (asked === 'canvas' && isWorkflow)
+      ? asked
+      : fallback
   const showTab = (next: Tab) =>
     setParams(
       (prev) => {
         const out = new URLSearchParams(prev)
-        if (next === 'runs') out.delete('tab')
+        if (next === 'runs' && !isWorkflow) out.delete('tab')
         else out.set('tab', next)
         return out
       },
@@ -113,7 +126,7 @@ export default function AutomationDetail() {
     (runId: string | null) =>
       setParams((prev) => {
         const out = new URLSearchParams(prev)
-        out.delete('tab')
+        out.set('tab', 'runs')
         if (runId) out.set('run', runId)
         else out.delete('run')
         return out
@@ -121,13 +134,23 @@ export default function AutomationDetail() {
     [setParams],
   )
 
-  const [automation, setAutomation] = useState<AutomationDTO | null>(null)
   const [draft, setDraft] = useState<Draft>(EMPTY)
   const [people, setPeople] = useState<PeopleIndex>(() => new Map())
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  // The Workflow draft as the canvas edits it; kept here so another tab and back loses nothing.
+  const [graph, setGraph] = useState<WorkflowGraph | null>(null)
+  const [graphDirty, setGraphDirty] = useState(false)
+  // A Workflow is made with an empty draft; the canvas offers an Input and an Output to start
+  // from, as an unsaved change, so turning it on saves them first.
+  const openGraph = (a: AutomationDTO) => {
+    const saved = asGraph(a.draft_graph)
+    const empty = !saved || saved.blocks.length === 0
+    setGraph(empty ? startingGraph() : saved)
+    setGraphDirty(empty && a.kind === 'workflow' && a.can_manage)
+  }
 
   const load = useCallback(() => {
     if (!workspaceId) return
@@ -141,6 +164,7 @@ export default function AutomationDetail() {
         if (found) {
           setAutomation(found)
           setDraft(draftOf(found))
+          openGraph(found)
         }
         setLoadError(null)
       })
@@ -161,11 +185,15 @@ export default function AutomationDetail() {
         if (event.type === WORKPLACES_REPORTED || event.type === MACHINE_LINKED) offer.reload()
         if (!creating && event.type === AUTOMATION_CHANGED && event.payload?.automation_id === id && !saving) {
           getAutomation(id!)
-            .then((found) => setAutomation(found))
+            .then((found) => {
+              setAutomation(found)
+              // Somebody else saved the draft: take theirs, unless this page has its own unsaved.
+              if (!graphDirty) openGraph(found)
+            })
             .catch(() => undefined)
         }
       }),
-    [offer, creating, id, saving],
+    [offer, creating, id, saving, graphDirty],
   )
 
   // Made private while a viewer had it open (R13): say why, and take them back to the list.
@@ -182,7 +210,10 @@ export default function AutomationDetail() {
     setSaved(false)
     setDraft((d) => ({ ...d, ...patch }))
   }
-  const complete = draft.name.trim() !== '' && draft.placeId !== null && draft.prompt.trim() !== ''
+  const complete = draft.name.trim() !== '' && (isWorkflow || (draft.placeId !== null && draft.prompt.trim() !== ''))
+  // Only machines this person may put work on (FR-011 = spec 005 FR-025): somebody else's machine
+  // is not "down" for them, it is simply not theirs to pick.
+  const myMachines = offer.machines.filter((m) => myRole === 'owner' || m.owner_user_id === me)
 
   const placeLabel = useMemo(() => {
     for (const m of offer.machines) {
@@ -194,17 +225,17 @@ export default function AutomationDetail() {
 
   async function save() {
     if (!workspaceId || !complete) {
-      setSaveError(t('automation.form.required'))
+      setSaveError(isWorkflow ? t('automation.form.requiredWorkflow') : t('automation.form.required'))
       return
     }
     setSaving(true)
     setSaveError(null)
     const body = {
       name: draft.name.trim(),
-      place_id: draft.placeId ?? undefined,
-      options: draft.options,
-      skill_ids: draft.skillIds,
-      prompt: draft.prompt,
+      // A Workflow has no place, skills or prompt of its own: each Agent block carries its own.
+      ...(isWorkflow
+        ? {}
+        : { place_id: draft.placeId ?? undefined, options: draft.options, skill_ids: draft.skillIds, prompt: draft.prompt }),
       trigger_mode: draft.trigger,
       cron: draft.trigger === 'schedule' ? draft.cron : null,
       timezone: draft.timezone,
@@ -213,8 +244,8 @@ export default function AutomationDetail() {
     }
     try {
       if (creating) {
-        const made = await createAutomation(workspaceId, { ...body, kind: 'basic', name: body.name })
-        navigate(wsHref(workspaceId, `/automation/${made.id}`), { replace: true })
+        const made = await createAutomation(workspaceId, { ...body, kind, name: body.name })
+        navigate(wsHref(workspaceId, `/automation/${made.id}${isWorkflow ? '?tab=canvas' : ''}`), { replace: true })
         return
       }
       const updated = await updateAutomation(id!, body)
@@ -255,12 +286,18 @@ export default function AutomationDetail() {
     userId ? whoDid(people, userId, me, { you: t('automation.you'), departed: t('people.departed') }) : null
 
   return (
-    <div className="mx-auto flex w-full max-w-[900px] flex-col gap-6 pb-10">
+    <div className={cn('mx-auto flex w-full flex-col gap-6 pb-10', tab === 'canvas' ? 'max-w-[1480px]' : isWorkflow && tab === 'runs' ? 'max-w-[1200px]' : 'max-w-[900px]')}>
       <BackLink workspaceId={workspaceId} />
       <PageTitle
         eyebrow={creating ? t('automation.chooseKind.eyebrow') : t(`automation.kind.${automation!.kind}`)}
-        title={creating ? t('automation.form.newTitle') : automation!.name}
-        subtitle={creator ? t('automation.detail.createdBy', { name: creator }) : t('automation.kind.basicHint')}
+        title={creating ? (isWorkflow ? t('automation.form.newWorkflowTitle') : t('automation.form.newTitle')) : automation!.name}
+        subtitle={
+          creator
+            ? t('automation.detail.createdBy', { name: creator })
+            : isWorkflow
+              ? t('automation.kind.workflowHint')
+              : t('automation.kind.basicHint')
+        }
         actions={
           automation && (
             <span className="flex flex-col items-start gap-1 md:items-end">
@@ -279,6 +316,7 @@ export default function AutomationDetail() {
         <div role="tablist" aria-label={t('automation.tabs.label')} className="no-scrollbar -mb-2 flex gap-0.5 overflow-x-auto border-b border-line sm:gap-1">
           {(
             [
+              ...(isWorkflow ? ([['canvas', Workflow]] as const) : []),
               ['runs', History],
               ...(automation?.trigger_mode === 'webhook' ? ([['deliveries', Inbox]] as const) : []),
               ['settings', Settings2],
@@ -321,6 +359,25 @@ export default function AutomationDetail() {
         <DeliveryList automation={automation} onOpenRun={(runId) => chooseRun(runId)} />
       )}
 
+      {!creating && tab === 'canvas' && automation && graph && (
+        <WorkflowEditor
+          automation={automation}
+          graph={graph}
+          dirty={graphDirty}
+          onGraph={(next) => {
+            setGraph(next)
+            setGraphDirty(true)
+          }}
+          onSaved={(updated) => {
+            setAutomation(updated)
+            openGraph(updated)
+          }}
+          offer={offer}
+          machines={myMachines}
+          skills={skills}
+        />
+      )}
+
       {tab === 'settings' && !canEdit && (
         <p className="flex items-start gap-2 rounded-md border border-line bg-canvas-deep px-4 py-3 font-body text-body-sm text-ink-light">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -347,6 +404,12 @@ export default function AutomationDetail() {
           />
         </div>
 
+        {isWorkflow && (
+          <p className="font-body text-[13px] leading-relaxed text-ink-light">{t('automation.form.workflowSettingsHint')}</p>
+        )}
+
+        {!isWorkflow && (
+        <>
         <div>
           <span className={LABEL}>
             {t('automation.form.place')} <span className="text-danger">*</span>
@@ -354,9 +417,7 @@ export default function AutomationDetail() {
           {canEdit ? (
             <RuntimePicker
               ready={offer.ready}
-              // Only machines this person may put work on (FR-011 = spec 005 FR-025): somebody
-              // else's machine is not "down" for them, it is simply not theirs to pick.
-              machines={offer.machines.filter((m) => myRole === 'owner' || m.owner_user_id === me)}
+              machines={myMachines}
               purpose="automation"
               chosen={draft.placeId}
               loading={offer.loading}
@@ -419,6 +480,8 @@ export default function AutomationDetail() {
           />
           <p className={HINT}>{t('automation.form.promptHint')}</p>
         </div>
+        </>
+        )}
 
         <div>
           <span className={LABEL}>{t('automation.form.trigger')}</span>

@@ -645,7 +645,11 @@ class AutomationRunner:
                 for r in await uow.automation_block_results.list_by_run(run.id):
                     if r.status is BlockStatus.RUNNING:
                         r.status = BlockStatus.FAILED
-                        r.reason_code = r.reason_code or reason
+                        if r.reason_code is None:
+                            # A Loop still at work fails with the run, for the same reason: carry
+                            # its params too, or the block reads "block ? failed" on screen.
+                            r.reason_code = reason
+                            r.reason_params = params
                         r.finished_at = now
                         await uow.automation_block_results.save(r)
                         closed.append(r)

@@ -23,11 +23,14 @@ import { cn, wsHref } from '@/lib/utils'
 import { VirtualLog } from '@/pages/RunTrace'
 
 import { useWhen } from './useWhen'
+import { useRunReason } from './workflow/useFaultText'
+import WorkflowRunMap from './workflow/WorkflowRunMap'
 
 const LABEL = 'font-body text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted'
 
 export default function RunView({
   run,
+  workflow,
   workspaceId,
   timeZone,
   personName,
@@ -35,6 +38,8 @@ export default function RunView({
   onChanged,
 }: {
   run: AutomationRunDTO
+  /** A Workflow's run: its log lives on each Agent block, drawn on the graph it walked. */
+  workflow: boolean
   workspaceId?: string
   timeZone?: string
   personName: (userId?: string | null) => string | null
@@ -43,6 +48,7 @@ export default function RunView({
 }) {
   const { t } = useTranslation()
   const when = useWhen(timeZone)
+  const runReason = useRunReason()
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -97,12 +103,7 @@ export default function RunView({
     }
   }
 
-  const reason = run.reason_code
-    ? t(`automation.runReason.${run.reason_code}`, {
-        defaultValue: run.reason_code,
-        ...(run.reason_params ?? {}),
-      })
-    : null
+  const reason = runReason(run.reason_code, run.reason_params)
   const startedBy = personName(run.started_by_user_id)
   const payload =
     run.input_payload && typeof run.input_payload === 'object'
@@ -239,6 +240,15 @@ export default function RunView({
         </p>
       )}
 
+      {workflow && run.graph && (
+        <WorkflowRunMap
+          run={run}
+          workspaceId={workspaceId}
+          renderLog={(runId) => <RunLog runId={runId} timeZone={timeZone} />}
+        />
+      )}
+
+      {!workflow && (
       <section className="flex flex-col gap-2" aria-label={t('automation.runs.log')}>
         <div className="flex items-center gap-2">
           <h3 className="font-display text-[17px] font-normal text-ink-strong">{t('automation.runs.log')}</h3>
@@ -250,18 +260,19 @@ export default function RunView({
           )}
         </div>
         {agentRunId ? (
-          <RunLog runId={agentRunId} />
+          <RunLog runId={agentRunId} timeZone={timeZone} />
         ) : (
           <p className="font-body text-body-sm text-ink-muted">
             {run.status === 'queued' ? t('automation.runs.waitingSlot') : t('automation.runs.noLog')}
           </p>
         )}
       </section>
+      )}
     </article>
   )
 }
 
-function RunLog({ runId }: { runId: string }) {
+function RunLog({ runId, timeZone }: { runId: string; timeZone?: string }) {
   const { t } = useTranslation()
   const trace = useRunTrace(runId)
   if (trace.loading && trace.events.length === 0) {
@@ -279,7 +290,7 @@ function RunLog({ runId }: { runId: string }) {
   }
   return (
     <div className="surface overflow-hidden">
-      <VirtualLog runId={runId} events={trace.events} />
+      <VirtualLog runId={runId} events={trace.events} timeZone={timeZone} />
     </div>
   )
 }

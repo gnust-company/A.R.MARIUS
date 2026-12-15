@@ -12,6 +12,8 @@ import { resolveInboxItem, type InboxItemDTO } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { wsHref } from '@/lib/utils';
 
+import { useRunReason } from '@/components/automation/workflow/useFaultText';
+
 import { answeredElsewhere, automationRunOf } from './inbox-utils';
 
 export default function AutomationLetter({
@@ -30,6 +32,7 @@ export default function AutomationLetter({
   onDone: () => void;
 }) {
   const { t } = useTranslation();
+  const runReason = useRunReason();
   const run = automationRunOf(item);
   const pending = item.status === 'pending';
 
@@ -62,10 +65,7 @@ export default function AutomationLetter({
           </span>
           {run.reason_code && (
             <p className="font-body text-body-sm text-ink">
-              {t(`automation.runReason.${run.reason_code}`, {
-                defaultValue: run.reason_code,
-                ...(run.reason_params ?? {}),
-              })}
+              {runReason(run.reason_code, run.reason_params)}
             </p>
           )}
         </div>
