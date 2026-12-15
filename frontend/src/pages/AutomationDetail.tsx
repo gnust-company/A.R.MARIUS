@@ -6,7 +6,7 @@
 // it stays paused until its graph is turned on. Managers edit; anybody else the creator opened it
 // to reads it. Who may choose who sees it is its creator alone, not even an owner.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, ArrowLeft, Check, History, Inbox, Loader2, Lock, Settings2, Workflow } from 'lucide-react'
@@ -16,18 +16,19 @@ import PageTitle from '@/components/PageTitle'
 import RuntimeOptionFields from '@/components/RuntimeOptionFields'
 import StatusChip from '@/components/StatusChip'
 import RuntimePicker from '@/components/agent/RuntimePicker'
+import ApiPanel from "@/components/automation/ApiPanel"
 import DeliveryList from '@/components/automation/DeliveryList'
 import RunsPanel from '@/components/automation/RunsPanel'
 import WebhookPanel from '@/components/automation/WebhookPanel'
 import { draftToFilters, filtersToDraft, type FilterDraft } from '@/components/automation/webhookFilters'
 import ScheduleEditor from '@/components/automation/ScheduleEditor'
 import WorkflowBar, { type WorkflowTab } from '@/components/automation/workflow/WorkflowBar'
-import WorkflowEditor from '@/components/automation/workflow/WorkflowEditor'
 import { AUTOMATION_CHANGED } from '@/components/automation/scheduleText'
 import SkillChips from '@/components/skills/SkillChips'
 import { onWorkspaceEvent } from '@/hooks/use-workspace-events'
 import { useRuntimeOffer } from '@/hooks/use-runtime-offer'
 import {
+  changeAutomationState,
   createAutomation,
   getAutomation,
   listMembers,
@@ -47,6 +48,7 @@ import { cn, wsHref } from '@/lib/utils'
 import { afterSave, asGraph, startingGraph, type WorkflowGraph } from '@/lib/workflowPorts'
 import { useAppStore } from '@/store/appStore'
 
+const WorkflowEditor = lazy(() => import("@/components/automation/workflow/WorkflowEditor"))
 const LABEL = 'mb-1.5 block font-body text-[13px] font-semibold text-ink'
 const HINT = 'mt-1.5 font-body text-[12px] leading-relaxed text-ink-muted'
 
@@ -236,10 +238,11 @@ export default function AutomationDetail() {
     navigate(wsHref(workspaceId, '/automation'), { replace: true })
   }, [navigate, t, workspaceId])
 
-  const canEdit = creating || Boolean(automation?.can_manage)
-  const canSetVisibility = creating || Boolean(automation?.can_set_visibility)
+  const archived = automation?.status === 'archived'
+  const canEdit = creating || Boolean(automation?.can_manage && !archived)
+  const canSetVisibility = creating || Boolean(automation?.can_set_visibility && !archived)
   const chosenPlace = offer.ready.find((w) => w.id === draft.placeId)
-  const placeGone = !creating && draft.placeId !== null && !offer.loading && !chosenPlace
+  const placeGone = !creating && draft.placeId !== null && !offer.loading && !offer.failed && !offer.machines.some(m => m.workplaces.some(w => w.id === draft.placeId))
   const set = (patch: Partial<Draft>) => {
     setSaved(false)
     setDraft((d) => ({ ...d, ...patch }))
@@ -346,15 +349,66 @@ export default function AutomationDetail() {
     }
   }
 
+  async function changeState(action: 'pause' | 'archive' | 'take-over' | 'enable') {
+    if (!automation || saving) return
+    if (action === 'archive' && !window.confirm(t('automation.lifecycle.confirm'))) return
+    setSaving(true)
+    try {
+      const updated = await changeAutomationState(automation.id, action)
+      setAutomation(updated)
+      if (action === 'archive' || action === 'take-over') {
+        openGraph(updated)
+      }
+    } catch (e) {
+      toast.error(errorText(e, t))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const missingPlaces = isWorkflow && canEdit && !offer.loading && !offer.failed
+    ? graph?.blocks.filter(b => (b.type === 'agent' || b.type === 'router') && b.config.place_id &&
+        !offer.machines.some(m => m.workplaces.some(w => w.id === b.config.place_id))) ?? []
+    : []
+
   const settingsBlock = (
     <>
       {!canEdit && (
         <p className="flex items-start gap-2 rounded-md border border-line bg-canvas-deep px-4 py-3 font-body text-body-sm text-ink-light">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          {t('automation.form.readOnly')}
+          {archived ? t('automation.status.archived') : t('automation.form.readOnly')}
         </p>
       )}
 
+      {automation && canEdit && (
+        <div className="flex flex-wrap items-center gap-3">
+          {automation.status === 'active' ? (
+            <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => void changeState('pause')}>
+              {t('automation.lifecycle.pause')}
+            </button>
+          ) : automation.status_reason_code === 'creator_left' ? (
+            myRole === 'owner' && <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void changeState('take-over')}>
+              {t('automation.lifecycle.takeOver')}
+            </button>
+          ) : !isWorkflow && (
+            <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void changeState('enable')}>
+              {t('automation.workflow.enable')}
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost ml-auto text-danger" disabled={saving} onClick={() => void changeState('archive')}>
+            {t('automation.lifecycle.archive')}
+          </button>
+        </div>
+      )}
+      {automation?.config_warnings.map((w, i) => w.code === 'skill_removed' && (
+        <p key={i} className="text-body-sm text-warning">
+          {w.params?.block && <strong>{w.params.block} · </strong>}
+          {t('automation.lifecycle.skill_removed', { skill: w.params?.skill })}
+        </p>
+      ))}
+      {missingPlaces.map(b => <p key={b.key} className="text-body-sm text-warning">
+        {t('automation.form.placeUnavailable', { place: b.key })}
+      </p>)}
       <section className="surface grid gap-6 px-4 py-5 sm:px-6" aria-label={t('automation.detail.settings')}>
         <h2 className="font-display text-[19px] font-normal text-ink-strong">{t('automation.detail.settings')}</h2>
 
@@ -480,6 +534,8 @@ export default function AutomationDetail() {
           {draft.trigger === 'webhook' && <p className={HINT}>{t('automation.trigger.webhookHint')}</p>}
         </div>
 
+        {automation?.kind === "workflow" && canEdit && <ApiPanel key={automation.id} automation={automation} onChanged={setAutomation} />}
+
         {draft.trigger === 'webhook' &&
           (automation && automation.trigger_mode === 'webhook' ? (
             <WebhookPanel
@@ -580,6 +636,7 @@ export default function AutomationDetail() {
       return (
         <div className="-mx-4 -mt-6 h-[calc(100dvh-124px)] max-md:-mb-28 sm:-mx-6 sm:-mt-8 md:-mb-8 md:h-[calc(100dvh-72px)] xl:-mx-9">
           {graph && (
+            <Suspense fallback={<Loader2 className="animate-spin" />}>
             <WorkflowEditor
               automation={automation}
               graph={graph}
@@ -592,6 +649,7 @@ export default function AutomationDetail() {
               machines={myMachines}
               skills={skills}
             />
+            </Suspense>
           )}
         </div>
       )

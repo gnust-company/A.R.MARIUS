@@ -231,6 +231,12 @@ class SqlAutomationRepository(AutomationRepository):
         ).scalars()
         return [_to_entity(m) for m in rows]
 
+    async def for_skill_cleanup(self, workspace_id: UUID) -> Sequence[Automation]:
+        rows = await self._s.scalars(
+            select(AutomationModel).where(AutomationModel.workspace_id == workspace_id)
+        )
+        return [_to_entity(m) for m in rows]
+
     async def created_by_in(self, workspace_id: UUID, user_id: UUID) -> Sequence[Automation]:
         rows = (
             await self._s.execute(
@@ -462,6 +468,18 @@ class SqlAutomationRunRepository(AutomationRunRepository):
             )
         ).scalars()
         return {m.automation_id: _run_to_entity(m) for m in rows}
+
+    async def outcomes_since(self, automation_id: UUID, since: datetime) -> tuple[int,int]:
+        m = AutomationRunModel
+        rows = await self._s.execute(
+            select(m.status, func.count()).where(
+                m.automation_id == automation_id,
+                m.finished_at >= since,
+                m.status.in_(["completed","failed"]),
+            ).group_by(m.status)
+        )
+        counts = {status: count for status, count in rows}
+        return sum(counts.values()), counts.get("failed",0)
 
     async def running_started_before(self, cutoff: datetime) -> Sequence[AutomationRun]:
         rows = (

@@ -83,7 +83,7 @@ function Editor({
   const { t } = useTranslation()
   const flow = useReactFlow()
   const faultText = useFaultText()
-  const editable = automation.can_manage
+  const editable = automation.can_manage && automation.status !== 'archived'
   const [selection, setSelection] = useState<CanvasSelection>(null)
   const [focus, setFocus] = useState<{ selection: CanvasSelection; nonce: number }>()
   const [busy, setBusy] = useState<'save' | 'enable' | null>(null)
@@ -122,12 +122,15 @@ function Editor({
     onGraph(next)
   }
 
-  function add(type: string, position?: { x: number; y: number }) {
+  function add(choice: string, position?: { x: number; y: number }) {
     if (!editable) return
     if (graph.blocks.length >= MAX_BLOCKS) {
       toast.error(t('automation.workflowCheck.too_many_blocks', { most: MAX_BLOCKS }))
       return
     }
+    const type = choice === 'structured' ? 'agent' : choice
+    const config = defaultConfig(type as BlockType)
+    if (choice === 'structured') Object.assign(config, { output_mode: 'json', fields: [{ name: 'title', type: 'text' }] })
     const key = freshKey(graph, type)
     // A click puts it in the free spot nearest the middle of what the canvas shows.
     const at =
@@ -139,7 +142,7 @@ function Editor({
           : { x: 0, y: 0 }
         return freeSpot(graph, { x: centre.x - 116, y: centre.y - 60 })
       })()
-    change({ ...graph, blocks: [...graph.blocks, { key, type, position: at, config: defaultConfig(type as BlockType) }] })
+    change({ ...graph, blocks: [...graph.blocks, { key, type, position: at, config }] })
     setSelection({ kind: 'block', key })
     // Keep every block in sight, the new one included, once it has been drawn.
     window.setTimeout(() => void flow.fitView({ duration: 250, padding: 0.2, maxZoom: 1 }), 50)
@@ -243,7 +246,7 @@ function Editor({
         {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
         <span className="hidden sm:inline">{busy === 'save' ? t('automation.form.saving') : t('automation.workflow.saveDraft')}</span>
       </button>
-      <button type="button" className="btn btn-primary h-9 min-h-0 px-3" disabled={busy !== null} onClick={() => void enable()} data-testid="wf-enable">
+      <button type="button" className="btn btn-primary h-9 min-h-0 px-3" disabled={busy !== null || automation.status_reason_code === 'creator_left'} onClick={() => void enable()} data-testid="wf-enable">
         {busy === 'enable' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Power className="h-4 w-4" aria-hidden />}
         {busy === 'enable' ? t('automation.workflow.enabling') : t('automation.workflow.enable')}
       </button>

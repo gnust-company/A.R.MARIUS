@@ -1,4 +1,4 @@
-// The nine kinds of block (contracts/workflow-blocks.md), as a dock floating on the left of the
+// The ten kinds of block (contracts/workflow-blocks.md), as a dock floating on the left of the
 // canvas: drag one out, or click to put it in the free spot nearest the middle of the view, so a
 // phone or a keyboard can build a workflow too. Icons only, to leave the canvas its room; the name
 // and what the block does slide out beside the icon on hover or focus.
@@ -28,7 +28,7 @@ export default function BlockPalette({
       className="flex flex-col gap-0.5 rounded-lg border border-line bg-surface/95 p-1 shadow-lg backdrop-blur"
       data-testid="wf-dock"
     >
-      {BLOCK_TYPES.map((type) => {
+      {[...BLOCK_TYPES, 'structured'].map((type) => {
         const Icon = BLOCK_ICON[type]
         const name = t(`automation.workflow.blocks.${type}`)
         return (
@@ -45,7 +45,7 @@ export default function BlockPalette({
               }}
               onClick={() => onAdd(type)}
               className={cn(
-                'grid h-10 w-10 place-items-center rounded-md text-sapphire-strong transition-colors',
+                'grid h-8 w-10 lg:h-10 place-items-center rounded-md text-sapphire-strong transition-colors',
                 disabled ? 'cursor-not-allowed opacity-50' : 'cursor-grab hover:bg-sapphire-soft active:cursor-grabbing',
               )}
             >

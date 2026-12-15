@@ -28,6 +28,7 @@ const KIND_ICON: Record<string, LucideIcon> = {
   escalation: AlertTriangle,
   question: FileQuestion,
   automation_run_ended: CalendarClock,
+  automation_paused: CalendarClock,
 };
 
 /** What a letter about an automation run carries (spec 006, R12): codes and values only. */

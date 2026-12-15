@@ -30,12 +30,15 @@ class InboxItemKind(StrEnum):
     PHASE_DECISION = "phase_decision"
     # Spec 006 (R12): news about an automation, for its creator. Not a decision, and not a
     # drive behind any task: read and closed, never reminded about.
+    AUTOMATION_PAUSED = "automation_paused"
     AUTOMATION_RUN_ENDED = "automation_run_ended"
 
 
 #: Letters about automations. They carry no project, are addressed by name, and are never part
 #: of the reminder ladder or a task's drive (spec 006, R12).
-AUTOMATION_KINDS: frozenset[InboxItemKind] = frozenset({InboxItemKind.AUTOMATION_RUN_ENDED})
+AUTOMATION_KINDS: frozenset[InboxItemKind] = frozenset(
+    {InboxItemKind.AUTOMATION_RUN_ENDED, InboxItemKind.AUTOMATION_PAUSED}
+)
 
 
 class InboxItemStatus(StrEnum):

@@ -4,7 +4,7 @@
 // did the agent do. The result is the agent's last message, shown as Markdown with a copy button;
 // the log is the same windowed log the full run page uses, fed by the same hook.
 
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, ArrowLeft, Check, Copy, Download, ExternalLink, FileText, Loader2, Square } from 'lucide-react'
@@ -24,7 +24,7 @@ import { VirtualLog } from '@/pages/RunTrace'
 
 import { useWhen } from './useWhen'
 import { useRunReason } from './workflow/useFaultText'
-import WorkflowRunMap from './workflow/WorkflowRunMap'
+const WorkflowRunMap = lazy(() => import('./workflow/WorkflowRunMap'))
 
 const LABEL = 'font-body text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted'
 
@@ -241,11 +241,13 @@ export default function RunView({
       )}
 
       {workflow && run.graph && (
+        <Suspense fallback={<Loader2 className="animate-spin" />}>
         <WorkflowRunMap
           run={run}
           workspaceId={workspaceId}
           renderLog={(runId) => <RunLog runId={runId} timeZone={timeZone} />}
         />
+        </Suspense>
       )}
 
       {!workflow && (

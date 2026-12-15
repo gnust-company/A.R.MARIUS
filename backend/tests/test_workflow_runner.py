@@ -360,3 +360,72 @@ async def test_an_agent_block_hands_its_own_skills_to_the_machine() -> None:
     [granted] = await take(mb)
     assert len(granted.skills) == 1
     assert granted.runtime_options == ()
+
+
+async def test_llm_routes():
+    names = ["bug", "feature", "docs"]
+    ports = [*names, "else"]
+    s = await _live(
+        lambda MB: {
+            "schema": 1,
+            "blocks": [
+                wf_block("i", "input"),
+                wf_block("r", "router", place_id=str(MB), routes=[{"name": n} for n in names]),
+                *[wf_block(n, "output") for n in ports],
+            ],
+            "edges": [
+                wf_wire("i", "text", "r", "value"),
+                *[wf_wire("r", n, n, "text") for n in ports],
+            ],
+        }
+    )
+    mb = s["places"]["MB"]
+    for answer, port in zip(
+        ["Bug.", '"feature"', "thought\ndocs", "NONE", "other"], ports + ["else"], strict=True
+    ):
+        run = await _run(s, "hello")
+        (job,) = await take(mb)
+        assert "Routes:\n- bug\n- feature\n- docs" in job.prompt
+        await report(mb, job, answer)
+        rows = _blocks(await _detail(s, run["id"]))
+        assert rows["r", 0]["output"] == {port: "hello"}
+        assert all(rows[n, 0]["status"] == "not_reached" for n in ports if n != port)
+
+
+async def test_llm_fields():
+    s = await _live(
+        lambda MB: {
+            "schema": 1,
+            "blocks": [
+                wf_block("i", "input"),
+                wf_agent(
+                    "a",
+                    MB,
+                    "{{x}}",
+                    output_mode="json",
+                    fields=[{"name": "score", "type": "number"}],
+                ),
+                wf_block("o", "output"),
+            ],
+            "edges": [wf_wire("i", "text", "a", "x"), wf_wire("a", "result", "o", "text")],
+        }
+    )
+    mb = s["places"]["MB"]
+    for answer, detail in [
+        ('rename {"score":1,"extra":"drop"}', None),
+        ('```json\n{"score":1}\n```', None),
+        ("{}", "missing"),
+        ('{"score":true}', "wrong_type"),
+        ('{"score":"one"}', "wrong_type"),
+        ("[]", "not_json"),
+    ]:
+        run = await _run(s, "hello")
+        (job,) = await take(mb)
+        assert "score (number, required)" in job.prompt
+        await report(mb, job, answer)
+        row = _blocks(await _detail(s, run["id"]))["a", 0]
+        if detail:
+            assert row["reason_code"] == "structured_output_invalid"
+            assert row["reason_params"]["detail"] == detail
+        else:
+            assert row["output"] == {"result": {"score": 1}}

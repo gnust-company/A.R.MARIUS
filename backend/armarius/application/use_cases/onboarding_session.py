@@ -267,7 +267,9 @@ class OnboardingService:
         # which is what an in-process runtime does — and it ended without a word. The patron
         # gets the same clear signal they always got rather than an empty, stuck chat.
         if fresh.status != OnboardingStatus.OPEN:
-            raise WorkspaceAgentUnavailable("workspace_agent_no_interview")
+            raise WorkspaceAgentUnavailable(
+                fresh.collected.get("end_reason", "workspace_agent_no_interview")
+            )
         return fresh
 
     async def answer(self, session_id: UUID, value: str) -> OnboardingSession:
@@ -308,7 +310,9 @@ class OnboardingService:
         if fresh is None:
             raise NotFound("onboarding_session_not_found")
         if fresh.status != OnboardingStatus.OPEN:
-            raise WorkspaceAgentUnavailable("workspace_agent_silent")
+            raise WorkspaceAgentUnavailable(
+                fresh.collected.get("end_reason", "workspace_agent_silent")
+            )
         return fresh
 
     # ── real Workspace-Agent runtime callbacks (the guided agent drives the interview) ──
@@ -495,7 +499,7 @@ class OnboardingService:
         await self._settle(run.id, result.status, result.error)
         if result.status != RunStatus.COMPLETED:
             await self._abandon(session_id)
-            raise WorkspaceAgentUnavailable("workspace_agent_silent")
+            raise WorkspaceAgentUnavailable("workspace_agent_run_failed")
         await self.run_ended(run.id)
 
     async def run_ended(self, run_id: UUID) -> None:
@@ -518,12 +522,20 @@ class OnboardingService:
             spoke = bool(
                 session.collected.get("pending_question") or session.collected.get("draft")
             )
-            workspace_id = session.workspace_id
-            session_id = session.id
-        if spoke:
-            return
-        await self._abandon(session_id)
-        await self._tell(workspace_id, session_id)
+            if spoke:
+                return
+            run = await uow.runs.get(run_id)
+            reason = (
+                "workspace_agent_silent"
+                if run and run.status == RunStatus.COMPLETED
+                else "workspace_agent_run_failed"
+            )
+            session.collected = {**session.collected, "end_reason": reason}
+            session.abandon()
+            session.updated_at = utcnow()
+            await uow.onboardings.update(session)
+            await uow.commit()
+        await self._tell(session.workspace_id, session.id)
 
     async def _settle(
         self, run_id: UUID, status: RunStatus, error: str | None = None

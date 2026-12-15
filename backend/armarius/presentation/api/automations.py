@@ -175,10 +175,15 @@ async def preview_prompt(
 
 @router.get("/automations/{automation_id}/secrets/{kind}", response_model=AutomationSecretOut)
 async def read_secret(
-    automation_id: UUID, kind: SecretKind, container: ContainerDep, user: CurrentUser
+    automation_id: UUID,
+    kind: SecretKind,
+    container: ContainerDep,
+    user: CurrentUser,
+    response: Response,
 ) -> AutomationSecretOut:
     who, role = await _caller_in(container, user, automation_id)
     value = await container.automations.secret(automation_id, who, role, kind)
+    response.headers["Cache-Control"] = "no-store"
     return _secret_out(kind, value)
 
 
@@ -186,11 +191,16 @@ async def read_secret(
     "/automations/{automation_id}/secrets/{kind}/rotate", response_model=AutomationSecretOut
 )
 async def rotate_secret(
-    automation_id: UUID, kind: SecretKind, container: ContainerDep, user: CurrentUser
+    automation_id: UUID,
+    kind: SecretKind,
+    container: ContainerDep,
+    user: CurrentUser,
+    response: Response,
 ) -> AutomationSecretOut:
     """A new value; the old one stops working at once (SC-005)."""
     who, role = await _caller_in(container, user, automation_id)
     value = await container.automations.rotate(automation_id, who, role, kind)
+    response.headers["Cache-Control"] = "no-store"
     return _secret_out(kind, value)
 
 
@@ -203,6 +213,30 @@ async def save_graph(
     return _full(await container.automations.save_graph(automation_id, who, role, body.graph))
 
 
+@router.post("/automations/{automation_id}/take-over", response_model=AutomationOut)
+async def take_over_automation(
+    automation_id: UUID, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    who, role = await _caller_in(container, user, automation_id)
+    return _full(await container.automations.take_over(automation_id, who, role))
+
+
+@router.post("/automations/{automation_id}/archive", response_model=AutomationOut)
+async def archive_automation(
+    automation_id: UUID, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    who, role = await _caller_in(container, user, automation_id)
+    return _full(await container.automations.deactivate(automation_id, who, role, archive=True))
+
+
+@router.post("/automations/{automation_id}/pause", response_model=AutomationOut)
+async def pause_automation(
+    automation_id: UUID, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    who, role = await _caller_in(container, user, automation_id)
+    return _full(await container.automations.deactivate(automation_id, who, role, archive=False))
+
+
 @router.post("/automations/{automation_id}/enable", response_model=AutomationOut)
 async def enable_automation(
     automation_id: UUID, container: ContainerDep, user: CurrentUser
@@ -210,6 +244,16 @@ async def enable_automation(
     """Make the draft live and the automation active; 422 `workflow_invalid` with `errors[]`."""
     who, role = await _caller_in(container, user, automation_id)
     return _full(await container.automations.enable(automation_id, who, role))
+
+
+@router.put("/automations/{automation_id}/api", response_model=AutomationOut)
+async def set_api(
+    automation_id: UUID, body: SigningIn, container: ContainerDep, user: CurrentUser
+) -> AutomationOut:
+    who, role = await _caller_in(container, user, automation_id)
+    return _full(
+        await container.automations.set_api(automation_id, who, role, enabled=body.enabled)
+    )
 
 
 @router.put("/automations/{automation_id}/signing", response_model=AutomationOut)

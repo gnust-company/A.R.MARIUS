@@ -16,10 +16,11 @@ re-derived here:
 
 from __future__ import annotations
 
+import hmac
 import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -41,9 +42,11 @@ from armarius.domain.entities.automation import (
     Automation,
     AutomationKind,
     AutomationRun,
+    AutomationRunStatus,
     AutomationStatus,
     BlockResult,
     Delivery,
+    PauseReason,
     RunFile,
     RunSource,
     TriggerMode,
@@ -61,8 +64,16 @@ from armarius.infrastructure.security.automation_secrets import (
     lookup_hash,
     new_nonce,
 )
+from armarius.infrastructure.security.rate_limit import Allowance, FixedWindow
 from armarius.shared.clock import utcnow
-from armarius.shared.errors import BadRequest, CodedError, Conflict, Forbidden, NotFound
+from armarius.shared.errors import (
+    BadRequest,
+    CodedError,
+    Conflict,
+    Forbidden,
+    NotFound,
+    TooManyRequests,
+)
 
 #: How many upcoming runs a schedule preview shows (FR-040).
 PREVIEW_COUNT = 5
@@ -198,6 +209,9 @@ class AutomationService:
         webhooks: AutomationWebhookService | None = None,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
+        self._api_limit = FixedWindow(
+            Allowance(60, timedelta(minutes=1)), keys_kept=10000, clock=clock
+        )
         self._webhooks = webhooks
         self._uow = uow_factory
         self._announce = announce
@@ -400,12 +414,95 @@ class AutomationService:
             a = await self._managed(uow, automation_id, user_id, role)
             if a.kind is not AutomationKind.WORKFLOW:
                 raise AutomationInvalid("automation_workflow_only")
+            a.config_warnings = [w for w in a.config_warnings if w.get("code") != "skill_removed"]
             a.draft_graph = graph
             a.updated_at = self._now()
             await uow.automations.update(a)
             await uow.commit()
         await self._changed(a)
         return await self.view(automation_id, user_id, role)
+
+    async def deactivate(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole, *, archive: bool
+    ) -> AutomationView:
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+            if not archive and a.status is AutomationStatus.PAUSED:
+                raise Conflict("automation_paused")
+            a.move_to(
+                AutomationStatus.ARCHIVED if archive else AutomationStatus.PAUSED, now=self._now()
+            )
+            await uow.automations.update(a)
+            await uow.commit()
+        await self._stop(a, "automation_archived" if archive else "automation_paused", archive)
+        return await self.view(automation_id, user_id, role)
+
+    async def _stop(self, a: Automation, reason: str, running: bool) -> None:
+        if self._runner:
+            await self._runner.cancel_queued(a.id, reason=reason)
+            if running:
+                async with self._uow() as uow:
+                    active = await uow.automation_runs.open_runs(a.id)
+                for run in active:
+                    await self._runner.cancel(run.id, reason=reason)
+        await self._changed(a)
+
+    async def creator_left(self, workspace_id: UUID, user_id: UUID) -> None:
+        async with self._uow() as uow:
+            rows = await uow.automations.created_by_in(workspace_id, user_id)
+            affected = [a for a in rows if a.status is not AutomationStatus.ARCHIVED]
+            for a in affected:
+                a.move_to(
+                    AutomationStatus.PAUSED, reason=PauseReason.CREATOR_LEFT.value, now=self._now()
+                )
+                await uow.automations.update(a)
+            await uow.commit()
+        for a in affected:
+            await self._stop(a, "creator_left", True)
+
+    async def take_over(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole
+    ) -> AutomationView:
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+            if role is not WorkspaceRole.OWNER:
+                raise Forbidden("automation_manage_required")
+            if a.status_reason_code != "creator_left":
+                raise Conflict("automation_transition_refused")
+            a.created_by_user_id = user_id
+            a.move_to(AutomationStatus.PAUSED, now=self._now())
+            if a.webhook_nonce:
+                a.webhook_nonce = new_nonce()
+                a.webhook_token_hash = lookup_hash(
+                    derive(SecretKind.WEBHOOK, a.id, a.webhook_nonce)
+                )
+            if a.api_nonce:
+                a.api_nonce = new_nonce()
+                a.api_key_hash = lookup_hash(derive(SecretKind.API_KEY, a.id, a.api_nonce))
+            await uow.automations.update(a)
+            await uow.commit()
+        await self._changed(a)
+        return await self.view(automation_id, user_id, role)
+
+    async def pause_if_failing(self, run: AutomationRun) -> Automation | None:
+        if run.automation_id is None or run.status not in (
+            AutomationRunStatus.COMPLETED,
+            AutomationRunStatus.FAILED,
+        ):
+            return None
+        now = self._now()
+        async with self._uow() as uow:
+            a = await uow.automations.get_for_update(run.automation_id)
+            if not a or a.status is not AutomationStatus.ACTIVE:
+                return None
+            total, failed = await uow.automation_runs.outcomes_since(a.id, now - timedelta(days=7))
+            if total < 50 or failed * 10 < total * 9:
+                return None
+            a.move_to(AutomationStatus.PAUSED, reason=PauseReason.FAILING_TOO_OFTEN.value, now=now)
+            await uow.automations.update(a)
+            await uow.commit()
+        await self._stop(a, "automation_paused", False)
+        return a
 
     async def enable(
         self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None
@@ -420,6 +517,8 @@ class AutomationService:
         now = self._now()
         async with self._uow() as uow:
             a = await self._managed(uow, automation_id, user_id, role)
+            if a.status_reason_code == "creator_left":
+                raise Conflict("creator_left")
             if a.kind is AutomationKind.WORKFLOW:
                 errors = await _graph_errors(uow, a, a.draft_graph, user_id)
                 if errors:
@@ -473,6 +572,42 @@ class AutomationService:
         await self._changed(a)
         return derive(kind, a.id, nonce)
 
+    async def set_api(
+        self, automation_id: UUID, user_id: UUID, role: WorkspaceRole, *, enabled: bool
+    ) -> AutomationView:
+        async with self._uow() as uow:
+            a = await self._managed(uow, automation_id, user_id, role)
+            if a.kind is not AutomationKind.WORKFLOW:
+                raise AutomationInvalid("automation_workflow_only")
+            if enabled and not a.api_enabled:
+                a.api_nonce = new_nonce()
+                a.api_key_hash = lookup_hash(derive(SecretKind.API_KEY, a.id, a.api_nonce))
+            if not enabled:
+                a.api_nonce = a.api_key_hash = None
+            a.api_enabled = enabled
+            a.updated_at = self._now()
+            await uow.automations.update(a)
+            await uow.commit()
+        await self._changed(a)
+        return await self.view(automation_id, user_id, role)
+
+    async def check_api(self, automation_id: UUID, key: str, *, charge: bool = True) -> None:
+        if not key:
+            raise NotFound("automation_not_found")
+        async with self._uow() as uow:
+            a = await uow.automations.get(automation_id)
+            if (
+                a is None
+                or a.kind is not AutomationKind.WORKFLOW
+                or a.status is AutomationStatus.ARCHIVED
+                or not a.api_enabled
+                or not a.api_key_hash
+                or not hmac.compare_digest(a.api_key_hash, lookup_hash(key))
+            ):
+                raise NotFound("automation_not_found")
+        if charge and (wait := self._api_limit.charge(str(automation_id))):
+            raise TooManyRequests("rate_limited", retry_after=wait)
+
     async def set_signing(
         self, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None, *, enabled: bool
     ) -> AutomationView:
@@ -523,7 +658,7 @@ class AutomationService:
             a = await uow.automations.get(d.automation_id) if d and d.automation_id else None
         if d is None or a is None or not a.may_view(user_id, role):
             raise NotFound("automation_delivery_not_found")
-        return d, a.may_manage(user_id, role)
+        return d, a.status is not AutomationStatus.ARCHIVED and a.may_manage(user_id, role)
 
     async def replay(
         self, delivery_id: UUID, user_id: UUID, role: WorkspaceRole | None
@@ -599,6 +734,19 @@ class AutomationService:
             run = await uow.automation_runs.get(automation_run_id)
         return run.workspace_id if run else None
 
+    async def visible_run_parent(
+        self, automation_run_id: UUID, user_id: UUID, role: WorkspaceRole
+    ) -> Automation:
+        """Check trace access without loading every sibling run, file and block result."""
+        async with self._uow() as uow:
+            run = await uow.automation_runs.get(automation_run_id)
+            if run is None or run.automation_id is None:
+                raise NotFound("automation_run_not_found")
+            parent = await uow.automations.get(run.automation_id)
+            if parent is None or not parent.may_view(user_id, role):
+                raise NotFound("automation_run_not_found")
+            return parent
+
     async def run_detail(
         self, automation_run_id: UUID, user_id: UUID, role: WorkspaceRole | None
     ) -> RunDetail:
@@ -669,7 +817,9 @@ class AutomationService:
     async def _managed(
         self, uow: UnitOfWork, automation_id: UUID, user_id: UUID, role: WorkspaceRole | None
     ) -> Automation:
-        a = await self._visible(uow, automation_id, user_id, role)
+        a = await uow.automations.get_for_update(automation_id)
+        if a is None or not a.may_view(user_id,role):
+            raise NotFound("automation_not_found")
         if not a.may_manage(user_id, role):
             raise Forbidden("automation_manage_required")
         if a.status is AutomationStatus.ARCHIVED:
@@ -797,7 +947,7 @@ async def _graph_errors(
     assert a.workspace_id is not None
     parsed, _ = workflow_graph.read(graph)
     live, _ = workflow_graph.read(a.live_graph) if a.live_graph else (None, [])
-    agents = [b for b in parsed.blocks.values() if b.type == BlockType.AGENT]
+    agents = [b for b in parsed.blocks.values() if b.type in (BlockType.AGENT, BlockType.ROUTER)]
     reasons: dict[str, str | None] = {}
     for b in agents:
         place = b.config.get("place_id")
@@ -807,7 +957,11 @@ async def _graph_errors(
         if before is not None and before.config.get("place_id") == place:
             continue
         reasons[b.key] = await _place_problem(uow, a.workspace_id, place, user_id, b.config)
-    wanted = {str(s) for b in agents for s in (b.config.get("skill_ids") or []) if s}
+    wanted = {
+        s for b in agents if b.type == BlockType.AGENT
+        if isinstance(b.config.get("skill_ids"), list)
+        for s in b.config["skill_ids"] if isinstance(s, str) and s
+    }
     known = set(await _known_skills(uow, a.workspace_id, wanted))
     return workflow_graph.check(
         graph,

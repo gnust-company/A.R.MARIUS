@@ -57,6 +57,7 @@ _OUT_OF_SCOPE_PREFIXES = (
     "/v1/invitations/by-token",
     "/v1/machines/link",
     "/v1/hooks",
+    "/v1/flows",  # Workflow API key, covered by test_flow_run_api.py.
 )
 _RECIPIENT_ADDRESSED = re.compile(r"^/v1/inbox/\{item_id\}")
 

@@ -31,7 +31,14 @@ export function useRunReason() {
     (code?: string | null, params?: Record<string, string | number> | null) => {
       if (!code) return null
       const filled: Record<string, string | number> = { ...(params ?? {}) }
-      if (code === 'block_failed' && typeof filled.code === 'string') filled.detail = fault({ code: filled.code })
+      const problem = code === 'block_failed' ? filled.code : code
+      if (problem === 'structured_output_invalid' && (filled.detail === 'missing' || filled.detail === 'wrong_type')) {
+        const detail = t(`automation.runReason.structured_${filled.detail}`, { field: filled.field })
+        if (code !== 'block_failed') return detail
+        filled.detail = detail
+      } else if (code === 'block_failed' && typeof filled.code === 'string') {
+        filled.detail = fault({ code: filled.code })
+      }
       // A Workflow skipped for one Agent block's machine names that block (FR-037).
       if (filled.block && (code === 'runtime_offline' || code === 'runtime_gone')) {
         return t(`automation.runReason.${code}_block`, { defaultValue: code, ...filled })

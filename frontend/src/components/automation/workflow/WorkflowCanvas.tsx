@@ -63,7 +63,7 @@ export default function WorkflowCanvas({
   faultyBlocks?: Set<string>
   faultyEdges?: Set<number>
   warnedBlocks?: Set<string>
-  statuses?: Map<string, { status?: AutomationBlockStatus; iterations: number }>
+  statuses?: Map<string, { status?: AutomationBlockStatus; iterations: number; selectedPort?: string }>
   /** Bring this block or wire into view; a new nonce asks again for the same one. */
   focus?: { selection: CanvasSelection; nonce: number }
   /** A small map of the whole graph in the corner, for a graph larger than the view. */
@@ -91,6 +91,7 @@ export default function WorkflowCanvas({
           data: {
             block,
             status: shown?.status,
+            selectedPort: shown?.selectedPort,
             iterations: shown?.iterations,
             faulty: faultyBlocks?.has(block.key),
             warned: warnedBlocks?.has(block.key),

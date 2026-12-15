@@ -20,7 +20,8 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from copy import deepcopy
 from pathlib import Path
 from uuid import UUID
 
@@ -122,7 +123,12 @@ def manual_template(name: str, description: str = "") -> str:
 
 
 class SkillService:
-    def __init__(self, uow_factory: UowFactory) -> None:
+    def __init__(
+        self,
+        uow_factory: UowFactory,
+        announce: Callable[[UUID, UUID], Awaitable[None]] | None = None,
+    ) -> None:
+        self._announce = announce
         self._uow = uow_factory
 
     # ------------------------------------------------------------------ built-ins
@@ -138,6 +144,7 @@ class SkillService:
         seeded by an older version self-clean on the next load. Only builtins are pruned —
         manual/imported skills are never touched.
         """
+        affected: set[UUID] = set()
         builtin_slugs = {spec["slug"] for spec in BUILTIN_SKILLS}
         async with self._uow() as uow:
             changed = False
@@ -168,14 +175,18 @@ class SkillService:
             for sk in await uow.skills.list_by_workspace(workspace_id):
                 if sk.source == "builtin" and sk.slug not in builtin_slugs:
                     await uow.skills.remove(sk.id)
-                    await self._forget_everywhere(uow, workspace_id, sk)
+                    affected.update(await self._forget_everywhere(uow, workspace_id, sk))
                     changed = True
             if changed:
                 await uow.commit()
 
+        if self._announce:
+            for key in affected:
+                await self._announce(workspace_id, key)
+
     async def _forget_everywhere(
         self, uow: UnitOfWork, workspace_id: UUID, gone: Skill
-    ) -> None:
+    ) -> list[UUID]:
         """Take a deleted skill out of everything that still names it.
 
         Deleting the row is only half of deleting the skill. What is left behind is a link
@@ -205,6 +216,44 @@ class SkillService:
                     continue
                 role.skill_ids = [s for s in role.skill_ids if s != doomed]
                 await uow.roles.update(role)
+
+        changed = []
+        for a in await uow.automations.for_skill_cleanup(workspace_id):
+            affected: set[str | None] = set()
+            if doomed in a.skill_ids:
+                a.skill_ids = [value for value in a.skill_ids if value != doomed]
+                affected.add(None)
+            for attr in ("draft_graph", "live_graph"):
+                graph = getattr(a, attr)
+                if not graph or not isinstance(graph.get("blocks"), list):
+                    continue
+                # Copy before editing nested JSON so SQLAlchemy sees the mutation.
+                updated = None
+                for index, block in enumerate(graph["blocks"]):
+                    if not isinstance(block, dict) or block.get("type") != "agent":
+                        continue
+                    config = block.get("config")
+                    ids = config.get("skill_ids") if isinstance(config, dict) else None
+                    if not isinstance(ids, list) or doomed not in ids:
+                        continue
+                    if updated is None:
+                        updated = deepcopy(graph)
+                    updated["blocks"][index]["config"]["skill_ids"] = [
+                        x for x in ids if x != doomed
+                    ]
+                    affected.add(str(block.get("key", "")))
+                if updated is not None:
+                    setattr(a, attr, updated)
+            if affected:
+                for key in sorted(affected, key=str):
+                    params = {"skill": gone.name}
+                    if key:
+                        params["block"] = key
+                    a.config_warnings.append({"code": "skill_removed", "params": params})
+                a.updated_at = utcnow()
+                await uow.automations.update(a)
+                changed.append(a.id)
+        return changed
 
     # --------------------------------------------------------------------- queries
     async def list_skills(self, workspace_id: UUID) -> Sequence[Skill]:
@@ -293,8 +342,11 @@ class SkillService:
                 raise BadRequest("builtin_skill_undeletable")
             await uow.skills.remove(skill_id)
             if skill.workspace_id is not None:
-                await self._forget_everywhere(uow, skill.workspace_id, skill)
+                affected = await self._forget_everywhere(uow, skill.workspace_id, skill)
             await uow.commit()
+        if self._announce and skill.workspace_id is not None:
+            for key in affected:
+                await self._announce(skill.workspace_id,key)
 
     async def builtins_for(self, workspace_id: UUID) -> Sequence[Skill]:
         """The skills every agent in this workspace gets whether anyone chose them or not.

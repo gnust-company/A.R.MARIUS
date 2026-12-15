@@ -19,6 +19,7 @@ import { BLOCK_ICON, blockSummary, needsPlace } from './blockMeta'
 export interface BlockNodeData extends Record<string, unknown> {
   block: WorkflowBlock
   status?: AutomationBlockStatus
+  selectedPort?: string
   /** How many loop iterations this block ran in, when more than one. */
   iterations?: number
   /** The server found something wrong with this block (or one of its wires). */
@@ -131,7 +132,7 @@ function BlockNode({ id, data, selected }: NodeProps<BlockNodeType>) {
               )}
               {out && (
                 <>
-                  <span className="min-w-0 truncate text-right font-mono text-[11px] text-ink">
+                  <span className={cn("min-w-0 truncate text-right font-mono text-[11px] text-ink", block.type === "router" && data.selectedPort === out.name && "rounded bg-sapphire-soft px-1 font-bold text-sapphire-strong")}>
                     <span className={cn('mr-1', TYPE_TONE[out.type])}>{out.type}</span>
                     {out.name}
                   </span>

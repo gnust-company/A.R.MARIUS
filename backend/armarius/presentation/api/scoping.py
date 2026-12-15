@@ -17,6 +17,7 @@ workspace (see ``TaskService.get_in_workspace``).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from armarius.domain.entities.project import Project
@@ -48,7 +49,18 @@ async def own_task(container: Container, user: object, task_id: UUID) -> Task:
     return task
 
 
+@dataclass(frozen=True)
+class RunScope:
+    run: Run
+    workspace_id: UUID
+    watch_automation: UUID | None = None
+
+
 async def own_run(container: Container, user: object, run_id: UUID) -> Run:
+    return (await run_scope(container, user, run_id)).run
+
+
+async def run_scope(container: Container, user: object, run_id: UUID) -> RunScope:
     """The run, only if the caller is a member of the workspace it belongs to.
 
     Two chains, because there are two kinds of run and only one of them hangs off a task.
@@ -80,10 +92,14 @@ async def own_run(container: Container, user: object, run_id: UUID) -> Run:
 
     if run.task_id is not None:
         try:
-            await own_task(container, user, run.task_id)
+            task = await container.tasks.get(run.task_id)
+            if task is None or task.project_id is None:
+                raise NotFound("run_not_found")
+            project = await own_project(container, user, task.project_id)
+            assert project.workspace_id is not None
         except LookupError as exc:
             raise NotFound("run_not_found") from exc
-        return run
+        return RunScope(run, project.workspace_id)
 
     # A run of an automation has no agent and no task: it is scoped through its automation, and
     # only someone who may see that automation may read it (spec 006, R13).
@@ -93,10 +109,14 @@ async def own_run(container: Container, user: object, run_id: UUID) -> Run:
             raise NotFound("run_not_found")
         role = await require_member(container, user, workspace_id, not_found="run_not_found")
         try:
-            await container.automations.run_detail(run.automation_run_id, caller_id(user), role)
+            who = caller_id(user)
+            assert who is not None
+            parent = await container.automations.visible_run_parent(
+                run.automation_run_id, who, role
+            )
         except LookupError as exc:
             raise NotFound("run_not_found") from exc
-        return run
+        return RunScope(run, workspace_id, None if parent.may_manage(who, role) else parent.id)
 
     # A run with no task is scoped through the agent that ran it. No agent means there is no
     # chain to walk at all, so there is nothing to let anybody through on.
@@ -106,4 +126,4 @@ async def own_run(container: Container, user: object, run_id: UUID) -> Run:
     if marius is None or marius.workspace_id is None:
         raise NotFound("run_not_found")
     await require_member(container, user, marius.workspace_id, not_found="run_not_found")
-    return run
+    return RunScope(run, marius.workspace_id)

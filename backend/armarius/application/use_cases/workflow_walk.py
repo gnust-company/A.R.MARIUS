@@ -90,11 +90,13 @@ class Walk:
         plan: Plan,
         results: dict[tuple[str, int], BlockResult],
         facts: RunFacts,
+        answers: dict[tuple[str, int], str] | None = None,
     ) -> None:
         self._g = graph
         self._plan = plan
         self._results = results
         self._facts = facts
+        self._answers = answers or {}
         self._out = Outcome()
         self._ran: list[str] = []  # Output blocks, in the order they completed
 
@@ -121,6 +123,25 @@ class Walk:
         block = self._g.blocks[key]
         row = self._results.get((key, iteration))
         if row is not None:
+            if (key, iteration) in self._answers:
+                answer = self._answers[key, iteration]
+                try:
+                    if block.type == BlockType.ROUTER:
+                        # Re-read the wire because the displayed input may be truncated.
+                        given = self._inputs(block, values)
+                        assert given is not None
+                        row.output = {workflow_blocks.route(block.config, answer): given["value"]}
+                    elif block.config.get("output_mode") == "json":
+                        row.output = {
+                            "result": workflow_blocks.structured(block.config["fields"], answer)
+                        }
+                    else:
+                        row.output = {"result": answer}
+                    row.status = BlockStatus.COMPLETED
+                except BlockFailed as exc:
+                    row.status = BlockStatus.FAILED
+                    row.reason_code = exc.code
+                    row.reason_params = exc.params
             if row.status is BlockStatus.COMPLETED:
                 values[key] = dict(row.output or {})
                 if block.type == BlockType.OUTPUT:
@@ -138,10 +159,8 @@ class Walk:
             self._write(key, iteration, BlockStatus.NOT_REACHED)
             return
         shown = _shown(given)
-        if block.type == BlockType.AGENT:
-            prompt = workflow_blocks.fill(
-                str(block.config.get("prompt", "")), {k: to_text(v) for k, v in given.items()}
-            )
+        if block.type in (BlockType.AGENT, BlockType.ROUTER):
+            prompt = workflow_blocks.llm_prompt(block, given)
             self._out.ask = Ask(block, iteration, prompt, shown)
             raise _Stop
         try:
@@ -164,9 +183,7 @@ class Walk:
         if block.type == BlockType.OUTPUT:
             self._ran.append(key)
 
-    def _inputs(
-        self, block: Block, values: dict[str, dict[str, Any]]
-    ) -> dict[str, Any] | None:
+    def _inputs(self, block: Block, values: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
         """What arrives at each input port, or None when any of them carries nothing."""
         wired = self._g.into(block.key)
         given: dict[str, Any] = {}
