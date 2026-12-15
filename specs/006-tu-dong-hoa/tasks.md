@@ -194,6 +194,11 @@ chạy 3 lần (Q15).
     trả thêm `graph` (đồ thị lượt chạy đã đi) để canvas vẽ đúng bản cũ; một Workflow vừa tạo có đồ thị rỗng nên canvas dựng sẵn
     Đầu vào và Đầu ra như thay đổi chưa lưu; khối Vòng lặp hỏng theo lượt chạy giờ mang cả tham số lý do (trước chỉ mang mã,
     màn hình đọc thành "Khối ? hỏng"); lượt bị bỏ qua vì máy của một khối nêu tên khối ấy (`runtime_offline_block`).
+  - *Làm lại theo người chủ (2026-12-15)*: chọn Workflow là tạo ngay và vào thẳng canvas; một thanh mảnh thay phần đầu trang
+    cho mọi tab của Workflow; canvas chiếm trọn chiều cao, dock khối nổi bên trái, ngăn cấu hình nổi bên phải, lỗi là nút nổi,
+    bản đồ thu nhỏ. Ô model nói thẳng khi danh sách chỉ là vài tên đoán (`tool_examples`, daemon cũ) hay máy đang tắt; ô chọn
+    chỗ chạy gắn nhãn *máy đang tắt*. Gốc lời phàn nàn "model không có phiên bản": workspace *Tét* chỉ có chỗ chạy trên máy
+    tắt từ 2026-10-28 với daemon 0.2.0, catalog `fable/opus/sonnet`; danh mục có phiên bản chỉ đến từ daemon bản mới đang chạy.
   - *Đo trên stack thật (2026-12-15)*, như B, daemon thật `claude` (Haiku 5.5) trên gnust-Nitro: Q14 dựng hoàn toàn bằng giao
     diện (thêm khối, đổi mã, kéo dây; dây `text` vào cửa `list` của Vòng lặp bị chặn lúc kéo; Bật bị chặn với `port_unbound`,
     `output_missing`, `cycle_outside_loop`, bấm lỗi nhảy tới khối); Q15 3 dòng ra 3 câu trong 19 giây, khối tô trực tiếp,

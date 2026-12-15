@@ -66,3 +66,13 @@ export function unavailableRuntimes(
       })),
   )
 }
+
+/** The machine a place is on, as the option fields want it: its name, and whether it answers. */
+export function machineOf(
+  machines: MachineDTO[],
+  placeId: string | null | undefined,
+): { name: string; reachable: boolean } | undefined {
+  if (!placeId) return undefined
+  const m = machines.find((one) => one.workplaces.some((w) => w.id === placeId))
+  return m ? { name: m.display_name, reachable: m.reachable } : undefined
+}

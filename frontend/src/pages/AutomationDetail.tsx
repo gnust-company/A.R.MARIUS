@@ -6,7 +6,7 @@
 // it stays paused until its graph is turned on. Managers edit; anybody else the creator opened it
 // to reads it. Who may choose who sees it is its creator alone, not even an owner.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, ArrowLeft, Check, History, Inbox, Loader2, Lock, Settings2, Workflow } from 'lucide-react'
@@ -21,6 +21,7 @@ import RunsPanel from '@/components/automation/RunsPanel'
 import WebhookPanel from '@/components/automation/WebhookPanel'
 import { draftToFilters, filtersToDraft, type FilterDraft } from '@/components/automation/webhookFilters'
 import ScheduleEditor from '@/components/automation/ScheduleEditor'
+import WorkflowBar, { type WorkflowTab } from '@/components/automation/workflow/WorkflowBar'
 import WorkflowEditor from '@/components/automation/workflow/WorkflowEditor'
 import { AUTOMATION_CHANGED } from '@/components/automation/scheduleText'
 import SkillChips from '@/components/skills/SkillChips'
@@ -37,6 +38,7 @@ import {
   type AutomationVisibility,
 } from '@/lib/api'
 import { buildCron, DEFAULT_QUICK } from '@/lib/cron'
+import { machineOf } from '@/lib/runtimeChoice'
 import { errorText } from '@/lib/errors'
 import { notifyLoadFailed } from '@/lib/notify'
 import { peopleIndex, whoDid, type PeopleIndex } from '@/lib/people'
@@ -190,6 +192,26 @@ export default function AutomationDetail() {
     load()
   }, [load])
 
+  // A Workflow is built on its canvas: choosing to make one makes it at once, under a name to
+  // change later, and opens the canvas. There is no form to fill first (owner, 2026-12-15).
+  const makingWorkflow = useRef(false)
+  useEffect(() => {
+    if (!creating || !isWorkflow || !workspaceId || makingWorkflow.current) return
+    makingWorkflow.current = true
+    createAutomation(workspaceId, {
+      name: t('automation.workflow.untitled'),
+      kind: 'workflow',
+      trigger_mode: 'schedule',
+      cron: buildCron(DEFAULT_QUICK),
+      timezone: EMPTY.timezone,
+    })
+      .then((made) => navigate(wsHref(workspaceId, `/automation/${made.id}?tab=canvas`), { replace: true }))
+      .catch((e) => {
+        makingWorkflow.current = false
+        setLoadError(errorText(e, t))
+      })
+  }, [creating, isWorkflow, workspaceId, navigate, t])
+
   // Machines come and go, and somebody else may change this automation: re-read on the push.
   useEffect(
     () =>
@@ -283,7 +305,7 @@ export default function AutomationDetail() {
     )
   }
 
-  if (!creating && !automation) {
+  if ((!creating && !automation) || (creating && isWorkflow)) {
     return (
       <div className="flex items-center justify-center gap-2 py-16 font-body text-body-md text-ink-muted">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> {t('automation.loading')}
@@ -297,118 +319,42 @@ export default function AutomationDetail() {
   const personName = (userId?: string | null) =>
     userId ? whoDid(people, userId, me, { you: t('automation.you'), departed: t('people.departed') }) : null
 
-  return (
-    <div className={cn('mx-auto flex w-full flex-col gap-6 pb-10', tab === 'canvas' ? 'max-w-[1480px]' : isWorkflow && tab === 'runs' ? 'max-w-[1200px]' : 'max-w-[900px]')}>
-      <BackLink workspaceId={workspaceId} />
-      <PageTitle
-        eyebrow={creating ? t('automation.chooseKind.eyebrow') : t(`automation.kind.${automation!.kind}`)}
-        title={creating ? (isWorkflow ? t('automation.form.newWorkflowTitle') : t('automation.form.newTitle')) : automation!.name}
-        subtitle={
-          creator
-            ? t('automation.detail.createdBy', { name: creator })
-            : isWorkflow
-              ? t('automation.kind.workflowHint')
-              : t('automation.kind.basicHint')
-        }
-        actions={
-          automation && (
-            <span className="flex flex-col items-start gap-1 md:items-end">
-              <StatusChip status={automation.status} label={t(`automation.status.${automation.status}`)} size="md" />
-              {automation.status_reason_code && (
-                <span className="font-body text-[12px] text-ink-muted">
-                  {t(`automation.reason.${automation.status_reason_code}`, { defaultValue: '' })}
-                </span>
-              )}
-            </span>
-          )
-        }
-      />
+  function onGraph(next: WorkflowGraph) {
+    revisionNow.current += 1
+    setRevision(revisionNow.current)
+    setGraph(next)
+    setGraphDirty(true)
+  }
 
-      {!creating && (
-        <div role="tablist" aria-label={t('automation.tabs.label')} className="no-scrollbar -mb-2 flex gap-0.5 overflow-x-auto border-b border-line sm:gap-1">
-          {(
-            [
-              ...(isWorkflow ? ([['canvas', Workflow]] as const) : []),
-              ['runs', History],
-              ...(automation?.trigger_mode === 'webhook' ? ([['deliveries', Inbox]] as const) : []),
-              ['settings', Settings2],
-            ] as const
-          ).map(([tabId, Icon]) => {
-            const active = tab === tabId
-            return (
-              <button
-                key={tabId}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-tab={tabId}
-                onClick={() => showTab(tabId)}
-                className={cn(
-                  '-mb-px inline-flex min-h-[48px] shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-2.5 font-body text-[14px] transition-colors sm:px-3.5',
-                  active ? 'border-sapphire text-ink-strong' : 'border-transparent text-ink-light hover:text-ink-strong',
-                )}
-              >
-                <Icon className="h-[17px] w-[17px]" aria-hidden />
-                {t(`automation.tabs.${tabId}`)}
-              </button>
-            )
-          })}
-        </div>
-      )}
+  function onGraphSaved(updated: AutomationDTO, sentRevision: number) {
+    setAutomation(updated)
+    const saved = asGraph(updated.draft_graph)
+    if (!graphNow.current || !saved) return openGraph(updated)
+    const next = afterSave({ graph: graphNow.current, revision: revisionNow.current, dirty: true }, sentRevision, saved)
+    setGraph(next.graph)
+    setGraphDirty(next.dirty)
+  }
 
-      {!creating && tab === 'runs' && automation && (
-        <RunsPanel
-          automation={automation}
-          workspaceId={workspaceId}
-          chosen={chosenRun}
-          onChoose={chooseRun}
-          personName={personName}
-          onRevoked={onRevoked}
-        />
-      )}
+  async function rename(next: string) {
+    try {
+      const updated = await updateAutomation(id!, { name: next })
+      setAutomation(updated)
+      setDraft((d) => ({ ...d, name: updated.name }))
+    } catch (e) {
+      toast.error(errorText(e, t))
+      throw e
+    }
+  }
 
-      {!creating && tab === 'deliveries' && automation && (
-        <DeliveryList automation={automation} onOpenRun={(runId) => chooseRun(runId)} />
-      )}
-
-      {!creating && tab === 'canvas' && automation && graph && (
-        <WorkflowEditor
-          automation={automation}
-          graph={graph}
-          dirty={graphDirty}
-          revision={revision}
-          onGraph={(next) => {
-            revisionNow.current += 1
-            setRevision(revisionNow.current)
-            setGraph(next)
-            setGraphDirty(true)
-          }}
-          onSaved={(updated, sentRevision) => {
-            setAutomation(updated)
-            const saved = asGraph(updated.draft_graph)
-            if (!graphNow.current || !saved) return openGraph(updated)
-            const next = afterSave(
-              { graph: graphNow.current, revision: revisionNow.current, dirty: true },
-              sentRevision,
-              saved,
-            )
-            setGraph(next.graph)
-            setGraphDirty(next.dirty)
-          }}
-          offer={offer}
-          machines={myMachines}
-          skills={skills}
-        />
-      )}
-
-      {tab === 'settings' && !canEdit && (
+  const settingsBlock = (
+    <>
+      {!canEdit && (
         <p className="flex items-start gap-2 rounded-md border border-line bg-canvas-deep px-4 py-3 font-body text-body-sm text-ink-light">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {t('automation.form.readOnly')}
         </p>
       )}
 
-      {tab === 'settings' && (
       <section className="surface grid gap-6 px-4 py-5 sm:px-6" aria-label={t('automation.detail.settings')}>
         <h2 className="font-display text-[19px] font-normal text-ink-strong">{t('automation.detail.settings')}</h2>
 
@@ -460,6 +406,7 @@ export default function AutomationDetail() {
 
         {canEdit && chosenPlace && (
           <RuntimeOptionFields
+            machine={machineOf(offer.machines, draft.placeId)}
             idPrefix="automation-option"
             options={chosenPlace.options ?? []}
             chosen={draft.options}
@@ -613,7 +560,139 @@ export default function AutomationDetail() {
           </div>
         )}
       </section>
+    </>
+  )
+
+  // A Workflow wears one thin bar on every tab instead of the page header, and its canvas takes
+  // the whole height left under the app's own bar (the page's padding is given back for it).
+  if (!creating && automation && isWorkflow) {
+    const bar = (actions?: ReactNode) => (
+      <WorkflowBar
+        automation={automation}
+        workspaceId={workspaceId}
+        tab={tab as WorkflowTab}
+        onTab={showTab}
+        onRename={rename}
+        actions={actions}
+      />
+    )
+    if (tab === 'canvas') {
+      return (
+        <div className="-mx-4 -mt-6 h-[calc(100dvh-124px)] max-md:-mb-28 sm:-mx-6 sm:-mt-8 md:-mb-8 md:h-[calc(100dvh-72px)] xl:-mx-9">
+          {graph && (
+            <WorkflowEditor
+              automation={automation}
+              graph={graph}
+              dirty={graphDirty}
+              revision={revision}
+              renderBar={bar}
+              onGraph={onGraph}
+              onSaved={onGraphSaved}
+              offer={offer}
+              machines={myMachines}
+              skills={skills}
+            />
+          )}
+        </div>
+      )
+    }
+    return (
+      <div className="-mx-4 -mt-6 flex flex-col gap-5 pb-10 sm:-mx-6 sm:-mt-8 xl:-mx-9">
+        {bar()}
+        <div className={cn('mx-auto flex w-full flex-col gap-5 px-4 sm:px-6 xl:px-9', tab === 'runs' ? 'max-w-[1240px]' : 'max-w-[960px]')}>
+          {tab === 'runs' && (
+            <RunsPanel
+              automation={automation}
+              workspaceId={workspaceId}
+              chosen={chosenRun}
+              onChoose={chooseRun}
+              personName={personName}
+              onRevoked={onRevoked}
+            />
+          )}
+          {tab === 'deliveries' && <DeliveryList automation={automation} onOpenRun={(runId) => chooseRun(runId)} />}
+          {tab === 'settings' && settingsBlock}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className={cn('mx-auto flex w-full flex-col gap-6 pb-10', 'max-w-[900px]')}>
+      <BackLink workspaceId={workspaceId} />
+      <PageTitle
+        eyebrow={creating ? t('automation.chooseKind.eyebrow') : t(`automation.kind.${automation!.kind}`)}
+        title={creating ? (isWorkflow ? t('automation.form.newWorkflowTitle') : t('automation.form.newTitle')) : automation!.name}
+        subtitle={
+          creator
+            ? t('automation.detail.createdBy', { name: creator })
+            : isWorkflow
+              ? t('automation.kind.workflowHint')
+              : t('automation.kind.basicHint')
+        }
+        actions={
+          automation && (
+            <span className="flex flex-col items-start gap-1 md:items-end">
+              <StatusChip status={automation.status} label={t(`automation.status.${automation.status}`)} size="md" />
+              {automation.status_reason_code && (
+                <span className="font-body text-[12px] text-ink-muted">
+                  {t(`automation.reason.${automation.status_reason_code}`, { defaultValue: '' })}
+                </span>
+              )}
+            </span>
+          )
+        }
+      />
+
+      {!creating && (
+        <div role="tablist" aria-label={t('automation.tabs.label')} className="no-scrollbar -mb-2 flex gap-0.5 overflow-x-auto border-b border-line sm:gap-1">
+          {(
+            [
+              ...(isWorkflow ? ([['canvas', Workflow]] as const) : []),
+              ['runs', History],
+              ...(automation?.trigger_mode === 'webhook' ? ([['deliveries', Inbox]] as const) : []),
+              ['settings', Settings2],
+            ] as const
+          ).map(([tabId, Icon]) => {
+            const active = tab === tabId
+            return (
+              <button
+                key={tabId}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-tab={tabId}
+                onClick={() => showTab(tabId)}
+                className={cn(
+                  '-mb-px inline-flex min-h-[48px] shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-2.5 font-body text-[14px] transition-colors sm:px-3.5',
+                  active ? 'border-sapphire text-ink-strong' : 'border-transparent text-ink-light hover:text-ink-strong',
+                )}
+              >
+                <Icon className="h-[17px] w-[17px]" aria-hidden />
+                {t(`automation.tabs.${tabId}`)}
+              </button>
+            )
+          })}
+        </div>
       )}
+
+      {!creating && tab === 'runs' && automation && (
+        <RunsPanel
+          automation={automation}
+          workspaceId={workspaceId}
+          chosen={chosenRun}
+          onChoose={chooseRun}
+          personName={personName}
+          onRevoked={onRevoked}
+        />
+      )}
+
+      {!creating && tab === 'deliveries' && automation && (
+        <DeliveryList automation={automation} onOpenRun={(runId) => chooseRun(runId)} />
+      )}
+
+
+      {tab === 'settings' && settingsBlock}
     </div>
   )
 }

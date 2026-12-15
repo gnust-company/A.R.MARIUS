@@ -13,7 +13,8 @@ kết quả hiện nguyên văn (chữ của người, hay chữ agent trả).
 
 ## Trang danh sách
 
-- Nút **Tạo automation** → hộp chọn dạng *Basic* hay *Workflow*, kèm một dòng giải thích mỗi dạng.
+- Nút **Tạo automation** → hộp chọn dạng *Basic* hay *Workflow*, kèm một dòng giải thích mỗi dạng. Chọn *Workflow* là tạo
+  ngay (tên tạm *Workflow chưa đặt tên*) và mở thẳng tab Canvas; tên và cách kích hoạt đặt sau (người chủ, 2026-12-15).
 - Bảng: tên, dạng, chế độ kích hoạt (lịch kèm lần chạy kế tiếp, hay webhook), trạng thái, lượt chạy gần nhất (trạng thái, giờ,
   đoạn đầu kết quả), người tạo, biểu tượng mức hiển thị.
 - Trống: một câu nói automation làm gì, kèm hai ví dụ (tóm tắt tin mỗi sáng, review PR khi có webhook).
@@ -41,12 +42,19 @@ Tab **Lượt chạy**: danh sách (nguồn, trạng thái, giờ, thời lượ
 
 ## Chi tiết: Workflow
 
+Mọi tab của Workflow dùng **một thanh mảnh** thay cho phần đầu trang: nút quay lại, tên (sửa tại chỗ), trạng thái, các tab,
+và nút của tab ở bên phải. Tab Canvas chiếm trọn chiều cao còn lại dưới thanh của app.
+
 Tab **Canvas** (`@xyflow/react`):
-- Bảng khối thành một hàng phía trên canvas, đúng chín loại; kéo vào canvas, hoặc bấm để thêm vào chỗ trống giữa khung nhìn.
+- Bảng khối là một dock nổi dọc bên trái canvas, đúng chín loại, chỉ biểu tượng (tên và một dòng mô tả hiện khi rê chuột);
+  kéo vào canvas, hoặc bấm để thêm vào chỗ trống giữa khung nhìn.
+- Bảng cấu hình là một ngăn nổi bên phải, chỉ mở khi chọn khối hay dây (trên điện thoại: ngăn dưới); bản đồ thu nhỏ ở góc dưới khi
+  không có ngăn nào mở.
 - Bấm một khối: bảng cấu hình bên phải. Khối Agent có cùng ô chỗ chạy, skill, model, prompt như Basic; prompt gợi ý các
   `{{biến}}` sẵn có từ dây.
 - Nối dây: canvas chặn nối sai kiểu ngay lúc kéo.
-- Thanh trên: **Lưu nháp** (luôn được), **Bật** (chạy kiểm), dải lỗi kiểm; bấm một lỗi thì nhảy tới khối hay dây ấy và tô đỏ.
+- Thanh trên: **Lưu nháp** (luôn được), **Bật** (chạy kiểm); lỗi kiểm là một nút nổi trên canvas, mở ra danh sách; bấm một lỗi thì
+  nhảy tới khối hay dây ấy và tô đỏ.
 - Có bản đang bật mà nháp khác đi: nhãn *Nháp chưa bật*.
 - Workflow chưa bật lần nào: trạng thái *tạm dừng* kèm lý do *chưa bật lần nào*, nút *Chạy thử* khoá, gợi ý bấm *Bật*.
 - Khối Agent có cảnh báo `skill_removed` thì khối mang dấu cảnh báo.
