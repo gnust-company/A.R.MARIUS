@@ -444,3 +444,29 @@ sau không biết automation là ngoại lệ có chủ ý hay là lỗi.
 
 Kiểm trên stack thật chỉ dùng `claude` (và `kimi` nếu cần thử họ ACP), như mọi đặc tả từ 002. Không chạy binary `gemini`,
 `codex`, kể cả để dò.
+
+## R18 — Rẽ nhánh bằng LLM và Agent ra JSON (thêm 2026-12-15)
+
+**Quyết định**: *Rẽ nhánh bằng LLM* là một loại khối mới `router`; *Ra dữ liệu có cấu trúc* là một chế độ của khối Agent
+(`output_mode = json`), có mục riêng trong bảng khối thêm sẵn khối Agent ở chế độ ấy. Hành vi chi tiết ở
+[contracts/workflow-blocks.md](contracts/workflow-blocks.md).
+
+**Lý do**:
+
+- Smart Router của Langflow gửi một câu hỏi phân loại tới LLM và so câu trả lời với tên các nhánh, không khớp thì đi
+  *Else*. Ở Armarius bộ não là một lượt agent CLI, nên khối giữ chỗ đặt và tuỳ chọn như khối Agent nhưng không có skill:
+  việc của nó là chọn nhánh, không phải làm việc.
+- Structured Output của Langflow là một khối riêng có LLM riêng, nhận chữ rồi trích ra JSON. Ở Armarius làm thành khối riêng
+  thì muốn có JSON phải tốn **hai** lượt agent (một làm việc, một trích). Làm thành chế độ của khối Agent thì agent làm việc
+  và trả JSON trong cùng một lượt. Ai cần đúng kiểu Langflow (trích JSON từ một đoạn chữ có sẵn) thì dùng một khối Agent
+  không skill ở chế độ JSON.
+- Agent CLI không có chế độ ép JSON như API của nhà cung cấp, nên server kiểm câu trả lời theo các trường khai. Không thử
+  lại khi sai vì mỗi lần thử là một lượt agent đầy đủ.
+- Lấy dòng không trống cuối của câu trả lời khi rẽ nhánh: agent CLI hay kể vài câu trước khi trả lời, dòng cuối mới là đáp án.
+
+**Đã cân nhắc**:
+
+- *Thử lại một lần khi JSON sai*: gấp đôi quota mỗi lần hỏng, và hỏng thường do prompt, thử lại cũng hỏng.
+- *Hỏng khối khi agent trả tên nhánh lạ*: Langflow đưa sang *Else*; làm theo để workflow không gãy vì một câu trả lời lệch.
+- *Cột mới cho nhánh đã chọn*: thừa, vì `output` của khối chỉ chứa cửa đã chọn.
+
