@@ -6,7 +6,7 @@
 // it stays paused until its graph is turned on. Managers edit; anybody else the creator opened it
 // to reads it. Who may choose who sees it is its creator alone, not even an owner.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, ArrowLeft, Check, History, Inbox, Loader2, Lock, Settings2, Workflow } from 'lucide-react'
@@ -42,7 +42,7 @@ import { notifyLoadFailed } from '@/lib/notify'
 import { peopleIndex, whoDid, type PeopleIndex } from '@/lib/people'
 import { MACHINE_LINKED, WORKPLACES_REPORTED } from '@/lib/sse'
 import { cn, wsHref } from '@/lib/utils'
-import { asGraph, startingGraph, type WorkflowGraph } from '@/lib/workflowPorts'
+import { afterSave, asGraph, startingGraph, type WorkflowGraph } from '@/lib/workflowPorts'
 import { useAppStore } from '@/store/appStore'
 
 const LABEL = 'mb-1.5 block font-body text-[13px] font-semibold text-ink'
@@ -141,16 +141,26 @@ export default function AutomationDetail() {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   // The Workflow draft as the canvas edits it; kept here so another tab and back loses nothing.
-  const [graph, setGraph] = useState<WorkflowGraph | null>(null)
+  const [graph, setGraphState] = useState<WorkflowGraph | null>(null)
   const [graphDirty, setGraphDirty] = useState(false)
+  // The graph on screen right now, for a save that comes back after the person kept editing:
+  // state seen from that save's callback is the state from when it was sent.
+  const graphNow = useRef<WorkflowGraph | null>(null)
+  const setGraph = useCallback((next: WorkflowGraph | null) => {
+    graphNow.current = next
+    setGraphState(next)
+  }, [])
   // A Workflow is made with an empty draft; the canvas offers an Input and an Output to start
   // from, as an unsaved change, so turning it on saves them first.
-  const openGraph = (a: AutomationDTO) => {
-    const saved = asGraph(a.draft_graph)
-    const empty = !saved || saved.blocks.length === 0
-    setGraph(empty ? startingGraph() : saved)
-    setGraphDirty(empty && a.kind === 'workflow' && a.can_manage)
-  }
+  const openGraph = useCallback(
+    (a: AutomationDTO) => {
+      const saved = asGraph(a.draft_graph)
+      const empty = !saved || saved.blocks.length === 0
+      setGraph(empty ? startingGraph() : saved)
+      setGraphDirty(empty && a.kind === 'workflow' && a.can_manage)
+    },
+    [setGraph],
+  )
 
   const load = useCallback(() => {
     if (!workspaceId) return
@@ -172,7 +182,7 @@ export default function AutomationDetail() {
         notifyLoadFailed(e)
         setLoadError(errorText(e, t))
       })
-  }, [workspaceId, id, creating, t])
+  }, [workspaceId, id, creating, t, openGraph])
 
   useEffect(() => {
     load()
@@ -193,7 +203,7 @@ export default function AutomationDetail() {
             .catch(() => undefined)
         }
       }),
-    [offer, creating, id, saving, graphDirty],
+    [offer, creating, id, saving, graphDirty, openGraph],
   )
 
   // Made private while a viewer had it open (R13): say why, and take them back to the list.
@@ -368,9 +378,13 @@ export default function AutomationDetail() {
             setGraph(next)
             setGraphDirty(true)
           }}
-          onSaved={(updated) => {
+          onSaved={(updated, sent) => {
             setAutomation(updated)
-            openGraph(updated)
+            const saved = asGraph(updated.draft_graph)
+            if (!graphNow.current || !saved) return openGraph(updated)
+            const next = afterSave(graphNow.current, sent, saved)
+            setGraph(next.graph)
+            setGraphDirty(next.dirty)
           }}
           offer={offer}
           machines={myMachines}

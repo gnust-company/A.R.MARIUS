@@ -40,7 +40,8 @@ export default function WorkflowEditor(props: {
   graph: WorkflowGraph
   dirty: boolean
   onGraph: (graph: WorkflowGraph) => void
-  onSaved: (automation: AutomationDTO) => void
+  /** `sent` is the graph the request carried, so the page can tell whether it changed since. */
+  onSaved: (automation: AutomationDTO, sent: WorkflowGraph) => void
   offer: RuntimeOffer
   machines: RuntimeOffer['machines']
   skills: Skill[]
@@ -66,7 +67,7 @@ function Editor({
   graph: WorkflowGraph
   dirty: boolean
   onGraph: (graph: WorkflowGraph) => void
-  onSaved: (automation: AutomationDTO) => void
+  onSaved: (automation: AutomationDTO, sent: WorkflowGraph) => void
   offer: RuntimeOffer
   machines: RuntimeOffer['machines']
   skills: Skill[]
@@ -171,12 +172,13 @@ function Editor({
   }
 
   async function save(): Promise<AutomationDTO | null> {
+    const sent = graph
     setBusy('save')
     setProblem(null)
     try {
-      const saved = await saveWorkflowGraph(automation.id, graph)
+      const saved = await saveWorkflowGraph(automation.id, sent)
       setRefused(null)
-      onSaved(saved)
+      onSaved(saved, sent)
       return saved
     } catch (e) {
       setProblem(errorText(e, t))
@@ -187,13 +189,14 @@ function Editor({
   }
 
   async function enable() {
+    const sent = graph
     if (dirty && !(await save())) return
     setBusy('enable')
     setProblem(null)
     try {
       const on = await enableAutomation(automation.id)
       setRefused(null)
-      onSaved(on)
+      onSaved(on, sent)
       toast.success(t('automation.workflow.enabled'))
     } catch (e) {
       if (e instanceof ApiError && e.code === 'workflow_invalid' && Array.isArray(e.errors)) {

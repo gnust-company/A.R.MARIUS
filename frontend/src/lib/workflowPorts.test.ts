@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  afterSave,
   asGraph,
   canFlow,
   freeSpot,
@@ -13,9 +14,11 @@ import {
   startingGraph,
   variablesIn,
   wireProblem,
+  type PortType,
   type WorkflowBlock,
   type WorkflowGraph,
 } from './workflowPorts'
+import cases from './workflowPortCases.json'
 
 const block = (key: string, type: string, config: Record<string, unknown> = {}): WorkflowBlock => ({
   key,
@@ -162,6 +165,18 @@ describe('editing', () => {
     expect(pruneWires(edited).edges).toHaveLength(g.edges.length - 1)
   })
 
+  it('keeps what was changed while a save was out, still unsaved (review PR #331)', () => {
+    const sent = linesGraph()
+    const saved = asGraph(JSON.parse(JSON.stringify(sent)))!
+    // Nothing changed meanwhile: the saved copy takes over and the draft is clean.
+    expect(afterSave(sent, sent, saved)).toEqual({ graph: saved, dirty: false })
+    // A prompt typed while the request was out: it stays, and stays marked unsaved.
+    const edited = { ...sent, blocks: sent.blocks.map((b) => (b.key === 'sum' ? { ...b, config: { prompt: 'new {{line}}' } } : b)) }
+    const kept = afterSave(edited, sent, saved)
+    expect(kept.graph).toBe(edited)
+    expect(kept.dirty).toBe(true)
+  })
+
   it('does not count where blocks sit as a change', () => {
     const a = linesGraph()
     const moved = { ...a, blocks: a.blocks.map((b) => ({ ...b, position: { x: 99, y: 99 } })) }
@@ -176,5 +191,21 @@ describe('editing', () => {
     const read = asGraph({ schema: 1, blocks: [{ key: 'a', type: 'input' }], edges: [{ from: {}, to: {} }] })!
     expect(read.blocks[0].position).toEqual({ x: 0, y: 0 })
     expect(read.edges).toEqual([])
+  })
+})
+
+// The same cases the backend's test_workflow_port_cases.py reads: the two copies of the rules
+// cannot drift apart without one side going red.
+describe('shared port cases', () => {
+  it.each(cases.ports.map((c) => [c.block.type, c] as const))('%s gives the ports both sides agree on', (_, c) => {
+    const b = block('b', c.block.type, c.block.config as Record<string, unknown>)
+    expect(Object.fromEntries(inPorts(b).map((p) => [p.name, [...p.accepts].sort()]))).toEqual(c.in)
+    expect(Object.fromEntries(outPorts(b).map((p) => [p.name, p.type]))).toEqual(c.out)
+  })
+
+  it('agrees on which changes of type a wire makes', () => {
+    for (const c of cases.flow) {
+      expect(canFlow(c.source as PortType, c.accepts as PortType[]), JSON.stringify(c)).toBe(c.ok)
+    }
   })
 })
