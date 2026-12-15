@@ -111,6 +111,7 @@ Lỗi cửa: `automation_manage_required`, `automation_paused`, `workflow_invali
 
 Lý do lượt chạy (`reason_code`): `runtime_offline`, `runtime_gone`, `previous_still_running`, `queue_full`, `schedule_missed`,
 `automation_run_timeout`, `no_output_reached`, `block_failed`, `agent_run_failed`, `regex_timeout`, `input_too_large`,
+`structured_output_invalid` (FR-039, `params.field` / `params.detail`),
 `loop_truncated` (cảnh báo, không hỏng), `cancelled_by_user`, `automation_paused`, `creator_left`, `archived`.
 
 Lý do tạm dừng: `not_enabled_yet`, `creator_left`, `failing_too_often`.
