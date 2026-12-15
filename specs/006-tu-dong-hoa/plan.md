@@ -61,7 +61,7 @@ i18next, shadcn/ui (frontend). **Thêm ba thư viện**:
 - Test thuần cho bộ kiểm đồ thị và bộ thông dịch khối (không cần daemon).
 - `go test ./...` cho nhóm tool mới của daemon.
 - Vitest cho hàm thuần phía giao diện (dựng cron từ chọn nhanh, luật nối dây theo kiểu).
-- Playwright trên stack thật theo [quickstart.md](quickstart.md) Q1–Q30, daemon thật với `claude`.
+- Playwright trên stack thật theo [quickstart.md](quickstart.md) Q1–Q32, daemon thật với `claude`.
 
 **Target Platform**: web app chạy bằng docker compose như hôm nay (UI `:3000`, API `:8080`); app desktop của đặc tả 004 nạp
 cùng giao diện.
@@ -123,9 +123,9 @@ cùng giao diện.
 specs/006-tu-dong-hoa/
 ├── spec.md
 ├── plan.md              # file này
-├── research.md          # R1–R17
+├── research.md          # R1–R18
 ├── data-model.md
-├── quickstart.md        # Q1–Q30
+├── quickstart.md        # Q1–Q32
 ├── contracts/
 │   ├── server-api.md
 │   ├── workflow-blocks.md
@@ -221,7 +221,7 @@ thực khác nhau.
 4. **US3 Workflow**: bộ kiểm đồ thị, các khối, bộ thông dịch, kiểm chỗ đặt của khối Agent khi bật, canvas, xem lượt chạy trên canvas.
 5. **US4 API chạy**.
 6. **US5**: tạm dừng (huỷ hàng đợi), lưu trữ, tự tạm dừng, gỡ người tạo và nhận lại, máy rời đi, skill bị xoá.
-7. Tài liệu người dùng, quickstart Q1–Q30 trên stack thật.
+7. Tài liệu người dùng, quickstart Q1–Q32 trên stack thật.
 
 Chia PR theo quy ước (khoảng 5 task có nghĩa mỗi PR, nhóm có nghĩa được vượt):
 - nền;

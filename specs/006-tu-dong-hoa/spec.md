@@ -100,6 +100,13 @@ Bước plan PHẢI xét có cần bản Hiến pháp MINOR thêm một dòng v�
   đã chọn. Vì vậy luật *agent gắn với chỗ làm suốt đời* (FR-007 của đặc tả 002) không dính gì tới automation, và đổi runtime
   của automation chỉ là sửa một cấu hình (người chủ, khi duyệt PR #325).
 
+### Session 2026-12-15
+
+- Q: Bảng khối của Workflow có thêm khối nào từ nhóm khối dùng LLM của Langflow không? → A: Thêm **hai**: *Rẽ nhánh bằng
+  LLM* (như Smart Router của Langflow: agent đọc chữ rồi chọn một trong các nhánh khai sẵn, không khớp thì đi nhánh
+  *Khác*) và *Ra dữ liệu có cấu trúc* (như Structured Output: agent trả JSON theo các trường khai sẵn). Các khối còn lại
+  của Langflow (xử lý chữ, lọc danh sách, số học, gọi workflow khác, chờ người duyệt…) chưa thêm (người chủ, 2026-12-15).
+
 ---
 
 ## User Scenarios & Testing *(mandatory)*
@@ -191,6 +198,12 @@ quả có đúng 3 phần, chi tiết lượt chạy cho thấy khối agent ch�
 5. **Given** lượt chạy đang chạy, **When** Chi mở chi tiết, **Then** trạng thái từng khối cập nhật trực tiếp trên canvas.
 6. **Given** Chi vừa tạo Workflow, **When** Chi mở danh sách, **Then** nó ở *tạm dừng* với lý do *chưa bật lần nào*; lịch,
    webhook và *Chạy thử* chưa chạy gì cho tới khi Chi bấm *Bật* và đồ thị qua kiểm.
+7. **Given** workflow nhận webhook PR với khối Rẽ nhánh bằng LLM có ba nhánh *bug*, *feature*, *docs*, **When** một PR sửa
+   lỗi tới, **Then** chỉ nhánh *bug* chạy, chi tiết lượt chạy cho thấy nhánh đã chọn và câu trả lời gốc; một PR không thuộc
+   nhánh nào đi nhánh *Khác*.
+8. **Given** khối Agent ở chế độ Ra dữ liệu có cấu trúc với trường `title` (chữ, bắt buộc) và `score` (số), **When** lượt
+   chạy xong, **Then** khối sau đọc được `score` bằng khối Trích dữ liệu; nếu agent trả thiếu `title` thì khối hỏng với lý
+   do nêu `title`.
 
 ---
 
@@ -309,9 +322,10 @@ lượt sau chạy.
   | Khối | Làm gì |
   |---|---|
   | **Đầu vào** | Đưa dữ liệu kích hoạt vào workflow: chữ (chạy tay, API chạy), payload JSON (webhook), giờ kích hoạt. |
-  | **Agent** | Một cấu hình chạy như FR-010 (runtime, skill, prompt), giữ trong khối; prompt dùng được biến lấy từ dây nối vào; ra chữ kết quả. |
+  | **Agent** | Một cấu hình chạy như FR-010 (runtime, skill, prompt), giữ trong khối; prompt dùng được biến lấy từ dây nối vào; ra chữ kết quả, hoặc JSON theo các trường khai sẵn (*Ra dữ liệu có cấu trúc*, FR-039). |
   | **Mẫu chữ** | Dựng một đoạn chữ từ khuôn có biến, biến lấy từ dây nối vào. |
   | **Rẽ nhánh** | So một chữ (bằng, chứa, bắt đầu bằng, khớp regex, rỗng); hai cửa ra *đúng* và *sai*. |
+  | **Rẽ nhánh bằng LLM** | Một agent đọc chữ vào rồi chọn một trong các nhánh khai sẵn theo mô tả; mỗi nhánh một cửa ra, thêm cửa *Khác* (FR-038). |
   | **Trích dữ liệu** | Lấy trường theo đường dẫn trong JSON, lấy phần khớp regex, hoặc tách chữ thành danh sách. |
   | **Vòng lặp** | Chạy chuỗi khối bên trong cho từng phần tử của một danh sách; ra danh sách kết quả. |
   | **Gộp** | Nối một danh sách hay nhiều chữ thành một chữ, có ký tự ngăn cách. |
@@ -332,6 +346,24 @@ lượt sau chạy.
   chỉ ra đúng khối và dây.
 - **FR-037**: Lúc lượt chạy bắt đầu, nếu runtime của **bất kỳ** khối Agent nào offline thì lượt chạy PHẢI là *bỏ qua* với lý do
   nêu khối ấy; không khối nào chạy. Runtime rớt giữa chừng thì khối đang chạy hỏng và lượt chạy hỏng.
+- **FR-038**: Khối **Rẽ nhánh bằng LLM** PHẢI:
+  - Có từ 2 đến 8 nhánh. Mỗi nhánh có một tên (cũng là tên cửa ra, duy nhất trong khối) và một mô tả không bắt buộc. Luôn
+    có thêm cửa ra *Khác*.
+  - Chạy một lượt agent trên runtime của khối (cùng luật FR-031, không có skill), với câu hỏi bằng tiếng Anh liệt kê các
+    nhánh và mô tả, bảo agent chỉ trả tên một nhánh. Người dùng thêm được hướng dẫn riêng vào sau câu hỏi.
+  - Chuyển chữ vào **nguyên vẹn** sang đúng một cửa ra: nhánh có tên trùng câu trả lời của agent (không phân biệt hoa
+    thường, bỏ dấu nháy và dấu chấm cuối), hoặc *Khác* khi agent trả tên không có hay trả lời tự do. Các nhánh không được
+    chọn ghi *không chạy tới* (FR-035). Agent trả lời lệch **không** làm khối hỏng; lượt agent tự hỏng thì khối hỏng.
+  - Cho xem nhánh đã chọn và câu trả lời gốc của agent ở chi tiết lượt chạy.
+  - Tính như một khối Agent ở FR-036 (bật chỉ được khi runtime dùng được) và FR-037 (runtime offline thì lượt chạy *bỏ
+    qua*).
+- **FR-039**: Khối Agent PHẢI có chế độ **Ra dữ liệu có cấu trúc**:
+  - Người dùng khai 1–20 trường, mỗi trường có tên, kiểu (chữ, số, đúng/sai), cờ *danh sách*, mô tả và cờ *bắt buộc*. Cửa
+    ra của khối đổi từ chữ sang JSON.
+  - Khung prompt (tiếng Anh) bảo agent chỉ trả **một** đối tượng JSON đúng các trường ấy.
+  - Câu trả lời PHẢI được kiểm trước khi đi tiếp: đọc được JSON, đủ trường bắt buộc, đúng kiểu; trường không khai bị bỏ.
+    Sai thì khối hỏng với lý do nêu đúng trường sai, không thử lại (mỗi lần thử là một lượt agent đầy đủ).
+  - Bảng khối có mục *Ra dữ liệu có cấu trúc* thêm sẵn một khối Agent ở chế độ này.
 
 **Kích hoạt theo lịch**
 

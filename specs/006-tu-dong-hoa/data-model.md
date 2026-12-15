@@ -114,7 +114,7 @@ queued ──► running ──► completed
 | `status` | text CHECK `running` \| `completed` \| `failed` \| `not_reached` | FR-035 |
 | `input` | JSON NULL | giá trị các cửa vào, cắt ở 64 KiB một cửa, có cờ đã cắt |
 | `output` | JSON NULL | giá trị các cửa ra, giữ **nguyên vẹn**: lượt chạy đi tiếp sau khi server khởi động lại đọc lại từ đây. Chỉ cắt 64 KiB khi trả qua API (đổi khi làm T035) |
-| `run_id` | UUID FK `runs` NULL | khối Agent |
+| `run_id` | UUID FK `runs` NULL | khối Agent và khối `router` |
 | `reason_code`, `reason_params` | | |
 | `started_at`, `finished_at` | timestamptz | |
 
@@ -192,7 +192,7 @@ Tối đa 10 hàng một `automation_run_id` (kiểm ở use case, R6).
 
 - `key`: duy nhất trong đồ thị, `[a-z0-9_]{1,32}`, không đổi khi kéo khối (khoá cho `automation_block_results`).
 - Cửa, kiểu cửa, cấu hình, luật kiểm của từng loại khối: [contracts/workflow-blocks.md](contracts/workflow-blocks.md).
-- `place_id` của khối Agent là mã chỗ đặt mờ (R13), kiểm theo người bật khi nó đổi; lượt chạy của khối gửi thẳng xuống đó (R1).
+- `place_id` của khối Agent và khối Rẽ nhánh bằng LLM (`router`) là mã chỗ đặt mờ (R13), kiểm theo người bật khi nó đổi; lượt chạy của khối gửi thẳng xuống đó (R1).
 
 ---
 

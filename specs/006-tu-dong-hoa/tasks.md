@@ -1,7 +1,7 @@
 # Tasks: Automation — Basic và Workflow, kích hoạt theo lịch hay webhook
 
-**Đặc tả**: [spec.md](./spec.md) · **Thiết kế**: [plan.md](./plan.md), [research.md](./research.md) R1–R17,
-[data-model.md](./data-model.md), [contracts/](./contracts/), [quickstart.md](./quickstart.md) Q1–Q30.
+**Đặc tả**: [spec.md](./spec.md) · **Thiết kế**: [plan.md](./plan.md), [research.md](./research.md) R1–R18,
+[data-model.md](./data-model.md), [contracts/](./contracts/), [quickstart.md](./quickstart.md) Q1–Q32.
 Hiến pháp **2.1.0** (đề xuất 2.2.0 ở T053). **Nhánh docs**: `spec006-tu-dong-hoa`.
 
 Bài kiểm nằm **trong** từng task, như các đặc tả trước: mỗi task có dòng *Đo* nói cái gì phải đỏ trước và xanh sau.
@@ -146,7 +146,7 @@ có lượt chạy thứ hai (Q8).
 
 ## Phase 5: User Story 3 — Workflow từ các khối logic (P2)
 
-**Mục tiêu**: dựng workflow trên canvas từ chín khối nội bộ, kiểm hợp lệ trước khi bật, chạy tuần tự, xem từng khối.
+**Mục tiêu**: dựng workflow trên canvas từ mười khối nội bộ, kiểm hợp lệ trước khi bật, chạy tuần tự, xem từng khối.
 
 **Kiểm độc lập**: *Đầu vào → Trích dữ liệu (tách) → Vòng lặp(Agent) → Gộp → Đầu ra* với 3 dòng; kết quả 3 phần, khối Agent
 chạy 3 lần (Q15).
@@ -192,6 +192,42 @@ chạy 3 lần (Q15).
 
 **Chốt Phase 5**: PR thứ năm (T032–T035) và thứ sáu (T036–T038).
 
+### Bổ sung 2026-12-15: hai khối dùng LLM (FR-038, FR-039, R18)
+
+Người chủ chọn thêm sau khi so với Langflow. Làm sau khi PR canvas (T036–T038) đã merge, vì giao diện dựa trên các tệp của
+nó.
+
+- [ ] T058 [US3] Kiểm đồ thị cho hai khối ở `backend/armarius/domain/services/workflow_graph.py`: loại khối `router`
+  (cửa `value: text`; một cửa ra `text` cho mỗi nhánh, thêm `else`; 2–8 nhánh, tên `[a-z][a-z0-9_]{0,31}` duy nhất, khác
+  `else`; mô tả ≤500, `instructions` ≤2000; không có `skill_ids`), và `output_mode` / `fields` của `agent` (1–20 trường,
+  kiểu `text` / `number` / `boolean`, cờ `list`, `required`; cửa `result` thành `json`). Cấu hình sai → `block_invalid`
+  với `params.field`; `router` có `place_unusable` khi bật và tính vào lý do offline lúc khởi chạy như khối Agent
+  (FR-036, FR-037). Gương phía giao diện ở `frontend/src/lib/workflowPorts.ts`, thêm ca vào bộ ca chung
+  `frontend/src/lib/workflowPortCases.json`. *Đo*: `backend/tests/test_workflow_graph.py`, `test_workflow_enable.py`,
+  `test_workflow_port_cases.py`, `frontend/src/lib/workflowPorts.test.ts` có ca cho từng luật trên, đỏ trước xanh sau.
+- [ ] T059 [US3] Chạy hai khối ở `backend/armarius/domain/services/workflow_blocks.py` và
+  `backend/armarius/application/use_cases/workflow_walk.py`, prompt tiếng Anh đúng khuôn trong
+  `contracts/workflow-blocks.md`:
+  - `router` gửi một `runs` không skill, đọc dòng không trống cuối của tin `assistant.message` cuối, chọn nhánh hay `else`,
+    ghi `output = {<nhánh>: value}`, các nhánh khác `not_reached`.
+  - Agent ở chế độ JSON gắn khung trường dưới prompt; kiểm câu trả lời theo bốn bước của contract, sai thì khối hỏng với
+    `structured_output_invalid` và `params.field` / `params.detail`.
+  - Gói việc gửi máy của `router` lấy chỗ đặt và tuỳ chọn của khối (`wake_engine._automation_packet`).
+  *Đo*: `backend/tests/test_workflow_runner.py` qua cửa daemon thật (`take`/`report`): câu trả lời `Bug.`, `"feature"`,
+  hai dòng kể rồi `docs`, `NONE`, tên lạ; JSON trong hàng rào, JSON lẫn chữ, thiếu trường bắt buộc, sai kiểu, `true` cho
+  trường số, trường thừa bị bỏ; prompt gửi đi không có chữ tiếng Việt nào do hệ thống thêm.
+- [ ] T060 [US3] Giao diện ở `frontend/src/components/automation/workflow/`: mục *Rẽ nhánh bằng LLM* và *Ra dữ liệu có cấu
+  trúc* trong dock khối (`BlockPalette.tsx`, `blockMeta.ts`); ngăn cấu hình (`BlockInspector.tsx`) cho danh sách nhánh
+  (thêm, xoá, đổi tên, mô tả, hướng dẫn) và danh sách trường (tên, kiểu, danh sách, bắt buộc, mô tả), dùng lại
+  `RuntimePicker` / `RuntimeOptionFields`; đổi tên hay xoá nhánh, đổi chế độ ra thì gỡ dây không còn hợp (`pruneWires`);
+  canvas lượt chạy tô cửa của nhánh đã chọn, bấm khối thấy nhánh đã chọn và mở được log có câu trả lời gốc; câu cho
+  `structured_output_invalid` trong `frontend/src/i18n/vi.ts`, `en.ts`. *Đo*: Vitest cho `pruneWires` khi đổi
+  nhánh và đổi chế độ; dùng thử trên stack thật như người dùng, khổ máy tính và điện thoại.
+- [ ] T061 [US3] Đo trên stack thật với daemon thật `claude`: quickstart **Q31**, **Q32**. *Đo*: mọi dòng đạt; bằng chứng
+  trong PR.
+
+**Chốt bổ sung**: một PR (T058–T061).
+
 ---
 
 ## Phase 6: User Story 4 — Gọi API lấy chữ kết quả của Workflow (P3)
@@ -227,11 +263,11 @@ automation chạy mồ côi.
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T047 [P] Tài liệu người dùng `docs/automation.md`: Basic và Workflow, chín khối, lịch và múi giờ, webhook (GitHub từng bước, signing secret, lọc event), API chạy (`curl`), quyền và mức hiển thị, thư Hộp thư. Mục *Rủi ro*: payload webhook là chữ người ngoài viết và agent có skill ghi ra ngoài (R8); đổi `AUTOMATION_SECRET` đổi mọi URL và khoá (R7), và phải đặt biến ấy khi chạy thật. *Đo*: người đọc làm lại Q1 và Q8 chỉ theo tài liệu.
+- [ ] T047 [P] Tài liệu người dùng `docs/automation.md`: Basic và Workflow, mười khối (Agent có chế độ ra JSON), lịch và múi giờ, webhook (GitHub từng bước, signing secret, lọc event), API chạy (`curl`), quyền và mức hiển thị, thư Hộp thư. Mục *Rủi ro*: payload webhook là chữ người ngoài viết và agent có skill ghi ra ngoài (R8); đổi `AUTOMATION_SECRET` đổi mọi URL và khoá (R7), và phải đặt biến ấy khi chạy thật. *Đo*: người đọc làm lại Q1 và Q8 chỉ theo tài liệu.
 - [ ] T048 [P] Soát i18n (FR-080, Q29): mọi chuỗi mới qua `frontend/src/i18n/{vi,en}.ts`, tiếng Việt đủ dấu; bài mới `frontend/src/i18n/automation-keys.test.ts` bắt mục `automation.*` của hai thứ tiếng có cùng bộ khoá. *Đo*: bài xanh; quickstart **Q29** trên stack thật.
 - [ ] T049 [P] Soát Hiến pháp I trọn tính năng (Q26): bài quét mọi cửa của đặc tả 005 phủ mọi cửa JWT mới; thêm `backend/tests/test_automation_outsider_tokens.py` cho hai cửa không JWT: token, khoá bịa hay của workspace khác → 404, không phân biệt được với id không tồn tại. *Đo*: hai bài xanh.
 - [ ] T050 Kiểm hai họ runtime cho R3: chạy một automation Basic bằng `claude` và bằng `kimi` (họ ACP) trên stack thật, xác nhận chữ kết quả là tin cuối, không lẫn câu kể giữa chừng; lệch thì sửa ở adapter chuẩn hoá sự kiện, không ở automation (Hiến pháp III). *Đo*: bằng chứng hai lượt trong PR.
-- [ ] T051 Chạy lại trọn quickstart **Q1–Q30** trên stack thật dựng từ `main` sau khi mọi PR code đã vào. *Đo*: mọi dòng đạt; bằng chứng trong PR cuối.
+- [ ] T051 Chạy lại trọn quickstart **Q1–Q32** trên stack thật dựng từ `main` sau khi mọi PR code đã vào. *Đo*: mọi dòng đạt; bằng chứng trong PR cuối.
 - [ ] T052 Cập nhật bộ nhớ dự án và `codegraph sync` sau mỗi lần merge (quy ước của repo). *Đo*: `codegraph status` sạch.
 
 ### Trong PR docs này
@@ -268,8 +304,9 @@ Bài *Đo* viết trước và đỏ trước. Thực thể và luật thuần �
 4. Phase 4 (T025–T031): webhook.
 5. T032–T035: Workflow backend.
 6. T036–T038: canvas.
-7. Phase 6 + 7 (T039–T046, T055, T057): API chạy và vòng đời.
-8. Phase 8 (T047–T052): dọn và kiểm trọn.
+7. Bổ sung US3 (T058–T061): Rẽ nhánh bằng LLM, Agent ra JSON.
+8. Phase 6 + 7 (T039–T046, T055, T057): API chạy và vòng đời.
+9. Phase 8 (T047–T052): dọn và kiểm trọn.
 
 Mỗi PR thêm `kpollz-agent` làm reviewer và dừng chờ người chủ duyệt.
 
@@ -310,4 +347,4 @@ gốc của người chủ (tổng hợp tin, daily report). Dừng ở đây đ
 **Tăng dần**: US2 (webhook, mở đường cho GitHub và hệ thống khác) → US3 (Workflow) → US4 (API chạy) → US5 (vòng đời) → dọn.
 US2 và US3 làm song song được sau MVP.
 
-**Tổng**: 57 task. Setup: 4 · Nền: 9 · US1: 13 · US2: 7 · US3: 7 · US4: 3 · US5: 7 · Dọn: 6 · Trong PR docs: 1. T054 và T055 thêm sau `/speckit-analyze`, T056 thêm khi bỏ agent ảo (2026-12-13), T057 thêm theo review PR #326, nên số không theo thứ tự làm.
+**Tổng**: 61 task. Setup: 4 · Nền: 9 · US1: 13 · US2: 7 · US3: 11 · US4: 3 · US5: 7 · Dọn: 6 · Trong PR docs: 1. T054 và T055 thêm sau `/speckit-analyze`, T056 thêm khi bỏ agent ảo (2026-12-13), T057 thêm theo review PR #326, T058–T061 thêm khi người chủ chọn hai khối dùng LLM (2026-12-15), nên số không theo thứ tự làm.

@@ -49,5 +49,7 @@ bằng signing secret chép từ giao diện.
 | Q28 | Tắt server 5 phút qua hai giờ lịch, bật lại | một dòng *đã lỡ* với số lần lỡ = 2, không chạy bù; lịch kế tiếp chạy đúng giờ | FR-041 |
 | Q29 | Chuyển giao diện sang tiếng Anh rồi tiếng Việt, đi qua mọi màn trên | không chuỗi nào lộ khoá i18n hay tiếng Việt không dấu | FR-080, Hiến pháp VI |
 | Q30 | Xoá trong Skill Shop một skill mà một automation Basic và một khối Agent của Workflow đang dùng, rồi chạy thử cả hai | cả hai mất skill ấy, tab Cài đặt và khối Agent hiện cảnh báo nêu tên skill; hai lượt chạy vẫn chạy với các skill còn lại; Workflow bật lại được; lưu lại cấu hình thì cảnh báo tắt | Edge Cases |
+| Q31 | Workflow webhook: Đầu vào → Trích dữ liệu (`pull_request.title`) → Rẽ nhánh bằng LLM với ba nhánh `bug`, `feature`, `docs` → mỗi nhánh một Mẫu chữ → Đầu ra. Gửi ba payload PR mẫu (sửa lỗi, tính năng mới, sửa README) và một payload không liên quan ("Bump version") | ba lượt đầu đi đúng nhánh, các nhánh khác *không chạy tới*; lượt thứ tư đi `else`; chi tiết khối cho thấy nhánh đã chọn và log có câu trả lời gốc | FR-038 |
+| Q32 | Khối Agent ở chế độ Ra dữ liệu có cấu trúc với `title` (chữ, bắt buộc), `score` (số), `tags` (danh sách chữ) → Trích dữ liệu `score` → Đầu ra; chạy thử với một đoạn tin. Rồi sửa prompt để agent bỏ `title` và chạy lại | lượt đầu: Đầu ra là số `score`, kết quả khối Agent là JSON đúng ba trường; lượt sau: khối Agent hỏng, lý do nêu `title` thiếu | FR-039 |
 
 Bằng chứng mỗi kịch bản: ảnh chụp Playwright, phản hồi API liên quan, dòng log nếu có. Lưu trong PR.
