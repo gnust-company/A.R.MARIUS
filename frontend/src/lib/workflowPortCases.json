@@ -1,0 +1,27 @@
+{
+  "_comment": "One set of cases for the port rules of a Workflow block, read by the frontend test (workflowPorts.test.ts) and the backend test (test_workflow_port_cases.py). Change a rule on one side and the other side's test goes red.",
+  "ports": [
+    { "block": { "type": "input", "config": {} }, "in": {}, "out": { "text": "text", "payload": "json", "time": "text" } },
+    { "block": { "type": "agent", "config": { "prompt": "Read {{ text }} then {{item}} and {{text}}" } }, "in": { "text": ["text"], "item": ["text"] }, "out": { "result": "text" } },
+    { "block": { "type": "agent", "config": { "prompt": "No variable" } }, "in": {}, "out": { "result": "text" } },
+    { "block": { "type": "template", "config": { "template": "Hi {{name}} {{1bad}}" } }, "in": { "name": ["text"] }, "out": { "text": "text" } },
+    { "block": { "type": "condition", "config": { "operator": "contains", "operand": "x" } }, "in": { "value": ["text"] }, "out": { "true": "text", "false": "text" } },
+    { "block": { "type": "extract", "config": { "mode": "split" } }, "in": { "value": ["json", "list", "text"] }, "out": { "result": "list" } },
+    { "block": { "type": "extract", "config": { "mode": "json_path" } }, "in": { "value": ["json", "list", "text"] }, "out": { "result": "json" } },
+    { "block": { "type": "extract", "config": { "mode": "regex" } }, "in": { "value": ["json", "list", "text"] }, "out": { "result": "text" } },
+    { "block": { "type": "loop", "config": {} }, "in": { "list": ["list"], "collect": ["text"] }, "out": { "item": "text", "done": "list" } },
+    { "block": { "type": "join", "config": {} }, "in": { "values": ["list"] }, "out": { "text": "text" } },
+    { "block": { "type": "join", "config": { "inputs": 3 } }, "in": { "t1": ["text"], "t2": ["text"], "t3": ["text"] }, "out": { "text": "text" } },
+    { "block": { "type": "datetime", "config": { "format": "date" } }, "in": {}, "out": { "text": "text" } },
+    { "block": { "type": "output", "config": {} }, "in": { "text": ["text"] }, "out": {} }
+  ],
+  "flow": [
+    { "source": "text", "accepts": ["text"], "ok": true },
+    { "source": "list", "accepts": ["text"], "ok": true },
+    { "source": "json", "accepts": ["text"], "ok": true },
+    { "source": "text", "accepts": ["list"], "ok": false },
+    { "source": "json", "accepts": ["list"], "ok": false },
+    { "source": "list", "accepts": ["list"], "ok": true },
+    { "source": "text", "accepts": ["json", "list", "text"], "ok": true }
+  ]
+}

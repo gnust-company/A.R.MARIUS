@@ -294,6 +294,18 @@ export function sameLogic(a: WorkflowGraph | null, b: WorkflowGraph | null): boo
   return strip(a) === strip(b)
 }
 
+/** What the canvas holds once a save (or a turn-on) comes back. The canvas stays usable while the
+ *  request is out, so the person may have changed the graph since it was sent: then their graph
+ *  stays on screen, still marked unsaved, and the server's copy of the older one is not let in
+ *  over it. Only when nothing changed meanwhile does the saved copy replace it. */
+export function afterSave(
+  current: WorkflowGraph,
+  sent: WorkflowGraph,
+  saved: WorkflowGraph,
+): { graph: WorkflowGraph; dirty: boolean } {
+  return current === sent ? { graph: saved, dirty: false } : { graph: current, dirty: true }
+}
+
 /** Change a block's key, carrying its wires along. Null when the new key is not allowed. */
 export function renameBlock(graph: WorkflowGraph, from: string, to: string): WorkflowGraph | null {
   if (from === to) return graph
