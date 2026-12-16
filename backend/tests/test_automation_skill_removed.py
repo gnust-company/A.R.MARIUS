@@ -16,24 +16,32 @@ async def test_skill_removed():
         mb = await ready_workplace(ws, owner_user_id=p["B"].user_id, machine_name="MB")
         skills = app.state.container.skills
         skill = await skills.create_manual(workspace_id=ws, name="Example")
-        basic = await a_basic_automation(c, b, ws, mb, skill_ids=[str(skill.id)])
+        other = await skills.create_manual(workspace_id=ws, name="keep")
+        selected = [str(other.id), str(skill.id)]
+        basic = await a_basic_automation(c, b, ws, mb, skill_ids=selected)
         workflow = await a_workflow(c, b, ws)
         base = f"/v1/automations/{workflow['id']}"
         graph = lines_graph(mb)
-        graph["blocks"][3]["config"]["skill_ids"] = [str(skill.id)]
+        graph["blocks"][3]["config"]["skill_ids"] = selected
         await c.put(base + "/graph", headers=b, json={"graph": graph})
         assert (await c.post(base + "/enable", headers=b)).status_code == 200
         await skills.delete_skill(skill.id)
         a = (await c.get(f"/v1/automations/{basic['id']}", headers=b)).json()
-        assert not a["skill_ids"] and a["config_warnings"][0]["code"] == "skill_removed"
+        assert a["skill_ids"] == [str(other.id)]
+        assert a["config_warnings"] == [{"code": "skill_removed", "params": {"name": "Example"}}]
         w = (await c.get(base, headers=b)).json()
-        assert w["config_warnings"][0]["params"]["block"] == "sum"
+        assert w["config_warnings"][0]["params"] == {"block": "sum", "name": "Example"}
         for key in ("draft_graph", "live_graph"):
-            assert not w[key]["blocks"][3]["config"]["skill_ids"]
+            assert w[key]["blocks"][3]["config"]["skill_ids"] == [str(other.id)]
         assert (await c.post(base + "/enable", headers=b)).status_code == 200
+        basic_base = f"/v1/automations/{basic['id']}"
+        await c.post(basic_base + "/runs", headers=b, json={})
+        (basic_job,) = await take(mb)
+        assert [item.name for item in basic_job.skills] == ["keep"]
+        await report(mb, basic_job, "done")
         r = await c.post(base + "/runs", headers=b, json={"input_text": "hello"})
         (job,) = await take(mb)
-        assert not job.skills
+        assert [item.name for item in job.skills] == ["keep"]
         await report(mb, job, "done")
         assert (await c.get("/v1/automation-runs/" + r.json()["id"], headers=b)).json()[
             "status"

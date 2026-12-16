@@ -30,6 +30,8 @@ export function useRunReason() {
   return useCallback(
     (code?: string | null, params?: Record<string, string | number> | null) => {
       if (!code) return null
+      // Runs recorded before Phase 7 used the API refusal code for archive cancellation.
+      if (code === 'automation_archived') return t('automation.runReason.archived')
       const filled: Record<string, string | number> = { ...(params ?? {}) }
       const problem = code === 'block_failed' ? filled.code : code
       if (problem === 'structured_output_invalid' && (filled.detail === 'missing' || filled.detail === 'wrong_type')) {

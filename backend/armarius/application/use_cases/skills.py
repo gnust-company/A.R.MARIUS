@@ -246,7 +246,7 @@ class SkillService:
                     setattr(a, attr, updated)
             if affected:
                 for key in sorted(affected, key=str):
-                    params = {"skill": gone.name}
+                    params = {"name": gone.name}
                     if key:
                         params["block"] = key
                     a.config_warnings.append({"code": "skill_removed", "params": params})

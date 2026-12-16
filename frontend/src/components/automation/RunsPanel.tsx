@@ -160,7 +160,7 @@ export default function RunsPanel({
 
   return (
     <div className="flex flex-col gap-5">
-      {automation.can_manage && (
+      {automation.can_manage && automation.status !== 'archived' && (
         <section className="surface flex flex-col gap-3 px-4 py-4 sm:px-5" aria-label={t('automation.runs.runNow')}>
           <label htmlFor="automation-run-input" className="font-body text-[13px] font-medium text-ink">
             {t('automation.runs.inputLabel')}
