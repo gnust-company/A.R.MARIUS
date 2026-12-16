@@ -267,9 +267,11 @@ class OnboardingService:
         # which is what an in-process runtime does — and it ended without a word. The patron
         # gets the same clear signal they always got rather than an empty, stuck chat.
         if fresh.status != OnboardingStatus.OPEN:
-            raise WorkspaceAgentUnavailable(
-                fresh.collected.get("end_reason", "workspace_agent_no_interview")
-            )
+            if fresh.collected.get("end_reason") == "workspace_agent_run_failed":
+                raise WorkspaceAgentUnavailable("workspace_agent_run_failed")
+            if fresh.collected.get("end_reason") == "workspace_agent_silent":
+                raise WorkspaceAgentUnavailable("workspace_agent_silent")
+            raise WorkspaceAgentUnavailable("workspace_agent_no_interview")
         return fresh
 
     async def answer(self, session_id: UUID, value: str) -> OnboardingSession:
@@ -310,9 +312,9 @@ class OnboardingService:
         if fresh is None:
             raise NotFound("onboarding_session_not_found")
         if fresh.status != OnboardingStatus.OPEN:
-            raise WorkspaceAgentUnavailable(
-                fresh.collected.get("end_reason", "workspace_agent_silent")
-            )
+            if fresh.collected.get("end_reason") == "workspace_agent_run_failed":
+                raise WorkspaceAgentUnavailable("workspace_agent_run_failed")
+            raise WorkspaceAgentUnavailable("workspace_agent_silent")
         return fresh
 
     # ── real Workspace-Agent runtime callbacks (the guided agent drives the interview) ──

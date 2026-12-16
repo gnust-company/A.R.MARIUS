@@ -321,11 +321,12 @@ ENGLISH: dict[str, str] = {
         "Set up the Workspace Agent first — invite an agent with 'Make Workspace Agent' "
         "and its gateway credentials, then make sure it is online and retry."
     ),
+    "workspace_agent_run_failed": "The Workspace Agent interview run failed.",
     "workspace_agent_no_interview": (
-        "The Workspace Agent did not start the interview — check it is online and retry."
+        "The Workspace Agent finished without asking a question."
     ),
     "workspace_agent_silent": (
-        "The Workspace Agent did not respond — check it is online and retry."
+        "The Workspace Agent finished without asking a question."
     ),
     "workspace_agent_unreachable": (
         "The Workspace Agent could not be reached — check it is online and retry."
@@ -384,6 +385,8 @@ ENGLISH: dict[str, str] = {
     "automation_name_too_long": "An automation's name can be at most {most} characters.",
     "automation_prompt_required": "A Basic automation needs a prompt.",
     "automation_place_required": "A Basic automation needs a workplace to run on.",
+    "creator_left": "The workspace owner must take over this automation before enabling it.",
+    "rate_limited": "Too many requests. Try again later.",
     "automation_paused": "This automation is paused, so it cannot run.",
     "automation_workflow_only": "Only a Workflow automation has a graph.",
     "workflow_invalid": "The workflow has {count} problem(s); fix them before enabling it.",
