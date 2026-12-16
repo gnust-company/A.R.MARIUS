@@ -283,7 +283,7 @@ def test_plan_refuses_an_invalid_graph() -> None:
     assert [e.code for e in caught.value.errors] == ["input_missing", "output_missing"]
 
 
-@pytest.mark.parametrize("name", ["else", "bad-name", "A", "a", "x" * 33, "0", None])
+@pytest.mark.parametrize("name", ["else", "none", "bad-name", "A", "a", "x" * 33, "0", None])
 def test_bad_route(name):
     b = blk("r", "router", routes=[{"name": "a"}, {"name": name}], place_id=PLACE)
     assert any(e.params == {"field": "routes"} for e in check(graph([b], [])))

@@ -407,7 +407,7 @@ export default function AutomationDetail() {
         </p>
       ))}
       {missingPlaces.map(b => <p key={b.key} className="text-body-sm text-warning">
-        {t('automation.form.placeUnavailable', { place: b.key })}
+        {t('automation.form.blockPlaceUnavailable', { block: b.key })}
       </p>)}
       <section className="surface grid gap-6 px-4 py-5 sm:px-6" aria-label={t('automation.detail.settings')}>
         <h2 className="font-display text-[19px] font-normal text-ink-strong">{t('automation.detail.settings')}</h2>

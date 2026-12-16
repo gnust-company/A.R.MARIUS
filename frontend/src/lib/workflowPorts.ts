@@ -55,6 +55,10 @@ export interface WorkflowError {
 
 export const MAX_BLOCKS = 40
 export const MAX_JOIN_INPUTS = 10
+export function isReservedRoute(name: unknown): boolean {
+  return name === 'else' || name === 'none'
+}
+
 export const KEY_PATTERN = /^[a-z0-9_]{1,32}$/
 const VARIABLE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]{0,31})\s*\}\}/g
 
@@ -125,7 +129,7 @@ export function outPorts(block: WorkflowBlock): OutPort[] {
       return [{ name: 'result', type: block.config.output_mode === 'json' ? 'json' : 'text' }]
     case 'router': {
       const routes = Array.isArray(block.config.routes) ? block.config.routes : []
-      const names = new Set<string>(routes.map(r => r?.name).filter(n => typeof n === 'string' && n && n !== 'else'))
+      const names = new Set<string>(routes.map(r => r?.name).filter(n => typeof n === 'string' && n && !isReservedRoute(n)))
       return [...names, 'else'].map(name => ({ name, type: 'text' }))
     }
     case 'template':

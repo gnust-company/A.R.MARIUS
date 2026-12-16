@@ -347,7 +347,7 @@ lượt sau chạy.
 - **FR-037**: Lúc lượt chạy bắt đầu, nếu runtime của **bất kỳ** khối Agent nào offline thì lượt chạy PHẢI là *bỏ qua* với lý do
   nêu khối ấy; không khối nào chạy. Runtime rớt giữa chừng thì khối đang chạy hỏng và lượt chạy hỏng.
 - **FR-038**: Khối **Rẽ nhánh bằng LLM** PHẢI:
-  - Có từ 2 đến 8 nhánh. Mỗi nhánh có một tên (cũng là tên cửa ra, duy nhất trong khối) và một mô tả không bắt buộc. Luôn
+  - Có từ 2 đến 8 nhánh. Mỗi nhánh có một tên (cũng là tên cửa ra, duy nhất trong khối, trừ `else` và `none`) và một mô tả không bắt buộc. Luôn
     có thêm cửa ra *Khác*.
   - Chạy một lượt agent trên runtime của khối (cùng luật FR-031, không có skill), với câu hỏi bằng tiếng Anh liệt kê các
     nhánh và mô tả, bảo agent chỉ trả tên một nhánh. Người dùng thêm được hướng dẫn riêng vào sau câu hỏi.

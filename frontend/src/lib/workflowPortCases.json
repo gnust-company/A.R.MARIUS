@@ -1,6 +1,7 @@
 {
   "_comment": "One set of cases for the port rules of a Workflow block, read by the frontend test (workflowPorts.test.ts) and the backend test (test_workflow_port_cases.py). Change a rule on one side and the other side's test goes red.",
   "ports": [
+    { "block": { "type": "router", "config": { "routes": [{"name":"bug"},{"name":"none"},{"name":"else"}] } }, "in": {"value":["text"]}, "out": {"bug":"text","else":"text"} },
     { "block": { "type": "router", "config": { "routes": [{"name":"bug"},{"name":"docs"}] } }, "in": {"value":["text"]}, "out": {"bug":"text","docs":"text","else":"text"} },
     { "block": { "type": "agent", "config": { "output_mode":"json" } }, "in": {}, "out": {"result":"json"} },
     { "block": { "type": "input", "config": {} }, "in": {}, "out": { "text": "text", "payload": "json", "time": "text" } },

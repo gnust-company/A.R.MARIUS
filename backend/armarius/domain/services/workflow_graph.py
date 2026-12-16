@@ -204,6 +204,9 @@ def in_ports(block: Block) -> dict[str, frozenset[PortType]]:
     return {}
 
 
+_RESERVED_ROUTES = frozenset({"else", "none"})
+
+
 def out_ports(block: Block) -> dict[str, PortType]:
     t = block.type
     if t == BlockType.INPUT:
@@ -218,7 +221,10 @@ def out_ports(block: Block) -> dict[str, PortType]:
             {
                 r["name"]: PortType.TEXT
                 for r in routes
-                if isinstance(r, dict) and isinstance(r.get("name"), str)
+                if isinstance(r, dict)
+                and isinstance(r.get("name"), str)
+                and r["name"]
+                and r["name"] not in _RESERVED_ROUTES
             }
             if isinstance(routes, list)
             else {}
@@ -369,7 +375,7 @@ def _valid_entries(entries: Any, *, routes: bool) -> bool:
     low, high = (2, 8) if routes else (1, 20)
     if not isinstance(entries, list) or not low <= len(entries) <= high:
         return False
-    seen = {"else"} if routes else set()
+    seen = set(_RESERVED_ROUTES) if routes else set()
     for entry in entries:
         if not isinstance(entry, dict):
             return False

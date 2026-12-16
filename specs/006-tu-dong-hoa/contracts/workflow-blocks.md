@@ -78,7 +78,7 @@ lời gọi LLM nhẹ.
 
 **Cấu hình `router`**
 
-- `routes`: 2–8 phần tử. `name` theo `[a-z][a-z0-9_]{0,31}`, duy nhất trong khối, khác `else`; `description` không bắt
+- `routes`: 2–8 phần tử. `name` theo `[a-z][a-z0-9_]{0,31}`, duy nhất trong khối, khác `else` và `none` (dành cho câu trả lời `NONE`); `description` không bắt
   buộc, tối đa 500 ký tự. Đổi tên hay xoá nhánh thì dây ra từ cửa cũ bị gỡ, như khi đổi số cửa của Gộp.
 - `instructions`: không bắt buộc, tối đa 2000 ký tự, gắn sau câu hỏi.
 - Không có `skill_ids`: khối chỉ phân loại. Cần thêm ngữ cảnh thì đặt một khối Agent trước nó.
