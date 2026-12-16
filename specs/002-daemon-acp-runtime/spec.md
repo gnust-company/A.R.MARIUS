@@ -919,8 +919,8 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
     nhập báo lúc khởi động vẫn là *có*, nên chỉ hỏi lại khi trạng thái đăng nhập đổi là không đủ.)*
 - **FR-007v**: Lời báo **kết thúc** một lượt chạy (`/daemon/runs/{id}/finish`), và các sự kiện chưa gửi được trước nó,
   PHẢI được daemon **gửi lại** khi server trả lỗi tạm (5xx, mất kết nối) cho tới khi server nhận, hoặc server trả
-  `404` (lượt không còn là của máy này), hoặc quá một hạn chót có giới hạn *(thêm 2026-12-14)*. Hôm nay daemon chỉ thử
-  một lần trong `flushDeadline` (10 giây) rồi bỏ.
+  `404` (lượt không còn là của máy này), hoặc quá một hạn chót có giới hạn *(thêm 2026-12-14)*. Mỗi bước xả sự kiện cuối và báo kết thúc có hạn riêng hai phút.
+  Khoảng chờ tăng từ 100 mili giây đến tối đa năm giây.
   - **Vì sao**: đo spec 006 (T035) trên stack thật: khởi động lại backend đúng lúc một khối Agent của Workflow vừa chạy
     xong trên máy. Daemon gửi sự kiện và lời kết thúc, nhận `502` (backend đang tắt), ghi *ended: completed* ở phía
     máy rồi bỏ. Server không bao giờ biết: lượt chạy giữ `running`, lượt giữ việc đã thôi đếm giờ (`start` xoá hạn),
@@ -1490,6 +1490,8 @@ dòng ấy hiện dần lên màn hình mà không phải tải lại.
 
   Đã nối lựa chọn model và mức suy luận theo FR-007k. Ngày 15/12/2026, Kimi 2.8.1 nhận
   `session/set_model` và `session/set_config_option` với `thinking` trong phiên ACP trống.
+  Ngày 16/12/2026, daemon dùng ID được phiên khai cho `thought_level`, chọn `kimi-code/k3` và `low`
+  rồi nhận đúng `OK` trong một lượt thật.
   Chưa xác nhận số token từng lượt từ nhật ký phiên và dấu hiệu cạn hạn mức (T214, T215).
 - **FR-039h**: Họ ACP PHẢI theo bốn điều sau, đo ra khi nối Kimi Code và đúng cho mọi peer của họ này
   *(thêm 2026-11-15)*:
