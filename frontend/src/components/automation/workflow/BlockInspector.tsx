@@ -15,6 +15,7 @@ import SkillChips from '@/components/skills/SkillChips'
 import type { RuntimeOffer } from '@/hooks/use-runtime-offer'
 import {
   KEY_PATTERN,
+  isReservedRoute,
   MAX_JOIN_INPUTS,
   inPorts,
   outPorts,
@@ -690,7 +691,11 @@ function OutputFields({ block, editable, set }: {
           <div className="flex flex-col gap-2 rounded-md border border-line p-2" key={i}>
             <label>{label('name')}
               <input className="field font-mono" maxLength={32} value={String(row.name ?? '')}
+                aria-invalid={router && isReservedRoute(row.name)}
                 onChange={e => update(i, { name: e.target.value })} />
+              {router && isReservedRoute(row.name) && (
+                <span className="block text-danger" role="alert">{label('reservedRoute')}</span>
+              )}
             </label>
             {!router && <>
               <label>{label('type')}

@@ -20,6 +20,7 @@ import {
   defaultConfig,
   freeSpot,
   freshKey,
+  isReservedRoute,
   pruneWires,
   renameBlock,
   sameLogic,
@@ -199,6 +200,10 @@ function Editor({
     }
   }
 
+  const reservedRoute = graph.blocks.some(b =>
+    b.type === 'router' && Array.isArray(b.config.routes) && b.config.routes.some(r => isReservedRoute(r?.name)),
+  )
+
   async function enable() {
     // The edit count when Turn on was pressed. Saving first does not count as an edit, so an
     // edit made at any point while either request is out still shows as one when this returns.
@@ -246,7 +251,10 @@ function Editor({
         {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
         <span className="hidden sm:inline">{busy === 'save' ? t('automation.form.saving') : t('automation.workflow.saveDraft')}</span>
       </button>
-      <button type="button" className="btn btn-primary h-9 min-h-0 px-3" disabled={busy !== null || automation.status_reason_code === 'creator_left'} onClick={() => void enable()} data-testid="wf-enable">
+      <button type="button" className="btn btn-primary h-9 min-h-0 px-3"
+        disabled={busy !== null || automation.status_reason_code === 'creator_left' || reservedRoute}
+        title={reservedRoute ? t('automation.workflow.inspector.llm.reservedRoute') : undefined}
+        onClick={() => void enable()} data-testid="wf-enable">
         {busy === 'enable' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Power className="h-4 w-4" aria-hidden />}
         {busy === 'enable' ? t('automation.workflow.enabling') : t('automation.workflow.enable')}
       </button>

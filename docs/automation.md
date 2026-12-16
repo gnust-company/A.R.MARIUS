@@ -44,7 +44,7 @@ Tạo **Workflow**, mở **Canvas**. Dùng chuột kéo hoặc bấm biểu tư�
 | Agent | Chọn máy, model, skill và prompt. Dùng `{{title}}` để mở cổng nhận tiêu đề. |
 | Mẫu chữ | Thay biến bằng dữ liệu trên dây, chẳng hạn `Tin mới — {{title}}`. |
 | Rẽ nhánh | So sánh giá trị với điều kiện để chọn nhánh đúng hoặc sai. |
-| Rẽ nhánh bằng LLM | Đặt 2–8 tên kèm mô tả. Agent không dùng skill, chuyển nguyên văn đầu vào sang nhánh phù hợp hoặc `else`. |
+| Rẽ nhánh bằng LLM | Đặt 2–8 tên kèm mô tả. Hai tên `none` và `else` dành cho nhánh Khác. Agent không dùng skill, chuyển nguyên văn đầu vào sang nhánh phù hợp hoặc `else`. |
 | Trích dữ liệu | Lấy một trường JSON như `pull_request.title`, khớp regex hoặc tách dòng. |
 | Vòng lặp | Xử lý lần lượt tối đa 50 phần tử. Nối kết quả về `collect`. |
 | Gộp | Nối các chuỗi với dấu phân cách đã chọn. |
