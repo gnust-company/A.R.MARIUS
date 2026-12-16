@@ -63,3 +63,43 @@ func TestFinalDeliveryStopsAtNotFound(t *testing.T) {
 		t.Fatal("retried 404")
 	}
 }
+
+// Check the actual contexts passed to the ledger without slowing every test run
+// down by the duration of a backend restart.
+type restartLedger struct {
+	*ledger
+	remaining []time.Duration
+}
+
+func (l *restartLedger) Record(ctx context.Context, _ string, _ []Recorded) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	deadline, _ := ctx.Deadline()
+	l.remaining = append(l.remaining, time.Until(deadline))
+	return nil
+}
+
+func (l *restartLedger) Finish(ctx context.Context, _ string, _ Conclusion) error {
+	deadline, _ := ctx.Deadline()
+	l.remaining = append(l.remaining, time.Until(deadline))
+	return nil
+}
+
+func TestRestartBudgetForFinalEventsAndFinish(t *testing.T) {
+	l := &restartLedger{ledger: aLedger()}
+	s := newStream("test", 1, l, func(error) {}, func() {}, time.Now())
+	s.record(runtime.Event{Type: runtime.EventAssistantMessage}, time.Now())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s.deliver(ctx)
+	RunOptions{Ledger: l}.close(ctx, Grant{RunID: "test"}, Conclusion{Status: "completed"})
+	if len(l.remaining) != 2 {
+		t.Fatalf("missing delivery: %v", l.remaining)
+	}
+	for _, budget := range l.remaining {
+		if budget < time.Minute || budget > 2*time.Minute {
+			t.Fatalf("unexpected restart budget: %v", budget)
+		}
+	}
+}
