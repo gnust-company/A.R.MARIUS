@@ -679,10 +679,10 @@ func (o RunOptions) walledIn(runErr error, silent, endedFromOutside bool, said s
 // that revokes the run's token and puts something live back on the task (FR-014b, FR-030a), so
 // it is the last one that may be skipped.
 func (o RunOptions) close(ctx context.Context, grant Grant, done Conclusion) {
-	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushDeadline)
+	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalDeliveryDeadline)
 	defer cancel()
 
-	for delay := 100 * time.Millisecond; ; delay = min(delay*2, time.Second) {
+	for delay := 100 * time.Millisecond; ; delay = min(delay*2, maxDeliveryBackoff) {
 		err := o.Ledger.Finish(closing, grant.RunID, done)
 		if err == nil || errors.Is(err, ErrRunNotOurs) {
 			return
@@ -708,7 +708,7 @@ func (o RunOptions) close(ctx context.Context, grant Grant, done Conclusion) {
 func (o RunOptions) giveUpDuringSetup(ctx context.Context, grant Grant, cause error) {
 	o.Report(fmt.Errorf("could not set up run %s: %w", grant.RunID, cause))
 
-	saying, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushDeadline)
+	saying, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	first := grant.FirstSeq
 	if first < 1 {

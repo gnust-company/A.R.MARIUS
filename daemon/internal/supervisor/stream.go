@@ -143,9 +143,9 @@ func (s *stream) deliver(ctx context.Context) {
 			// record is worth a bounded retry on a context of its own: the one that just ended
 			// would refuse it, and what is in the buffer is the end of the run, which is the
 			// part anybody reading it afterwards most wants.
-			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushDeadline)
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalDeliveryDeadline)
 			defer cancel()
-			for delay := 100 * time.Millisecond; last.Err() == nil; delay = min(delay*2, time.Second) {
+			for delay := 100 * time.Millisecond; last.Err() == nil; delay = min(delay*2, maxDeliveryBackoff) {
 				s.flush(last)
 				s.mu.Lock()
 				empty := s.gone || len(s.pending) == 0
@@ -163,9 +163,12 @@ func (s *stream) deliver(ctx context.Context) {
 	}
 }
 
-// flushDeadline bounds the final send, so a run cannot be held open by a server that has
-// stopped answering.
-const flushDeadline = 10 * time.Second
+// Allow a backend restart during either stage of final delivery. Each stage has
+// its own limit so that a late event acknowledgement still leaves time to finish.
+const (
+	finalDeliveryDeadline = 2 * time.Minute
+	maxDeliveryBackoff    = 5 * time.Second
+)
 
 func waitForRetry(ctx context.Context, delay time.Duration) bool {
 	timer := time.NewTimer(delay)
