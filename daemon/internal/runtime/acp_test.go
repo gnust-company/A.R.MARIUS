@@ -22,7 +22,9 @@ type fakeAgent struct {
 	t *testing.T
 
 	// what it will do
-	loadFails bool
+	loadFails     bool
+	configOptions []acpConfigOption
+	modelOptions  []acpConfigOption
 	// declaresResume makes the handshake say `session/resume` is available, as kimi 2.5.3 does.
 	declaresResume bool
 	// recites are the updates sent back while a session is being loaded or resumed, before the
@@ -98,7 +100,7 @@ func (a *fakeAgent) serve(in io.Reader, out io.Writer) {
 				}})
 				continue
 			}
-			reply(msg.ID, map[string]any{"sessionId": "session-just-opened"})
+			reply(msg.ID, map[string]any{"sessionId": "session-just-opened", "configOptions": a.configOptions})
 
 		case "session/load", "session/resume":
 			var params struct {
@@ -129,12 +131,20 @@ func (a *fakeAgent) serve(in io.Reader, out io.Writer) {
 				}})
 				continue
 			}
-			reply(msg.ID, map[string]any{})
+			if a.configOptions == nil {
+				reply(msg.ID, map[string]any{})
+				continue
+			}
+			reply(msg.ID, map[string]any{"configOptions": a.configOptions})
 
 		case "session/set_model", "session/set_config_option":
 			var setting map[string]string
 			_ = json.Unmarshal(msg.Params, &setting)
 			a.settings = append(a.settings, setting)
+			if msg.Method == "session/set_model" && a.modelOptions != nil {
+				reply(msg.ID, map[string]any{"configOptions": a.modelOptions})
+				continue
+			}
 			reply(msg.ID, map[string]any{})
 		case "session/prompt":
 			var params struct {
@@ -542,10 +552,53 @@ func TestARunGivenNoToolsOffersAnEmptyListRatherThanNothing(t *testing.T) {
 
 func TestKimiAppliesModelBeforeThinking(t *testing.T) {
 	for _, session := range []string{"", "previous"} {
-		peer := &fakeAgent{}
-		_, out, err := talkTo(t, peer, Request{CLI: string(agentcli.Kimi), Session: session, Options: map[string]string{"model": "p/model", "thinking_level": "high"}})
-		if err != nil || len(peer.settings) != 2 || peer.settings[0]["modelId"] != "p/model" || peer.settings[1]["configId"] != "thinking" || peer.settings[1]["value"] != "high" || peer.settings[1]["sessionId"] != out.Session {
+		peer := &fakeAgent{
+			declaresResume: true,
+			configOptions: []acpConfigOption{
+				{ID: "model", Category: "model"},
+				{ID: "reasoning", Category: "thought_level"},
+			},
+		}
+		_, out, err := talkTo(t, peer, Request{
+			CLI: string(agentcli.Kimi), Session: session,
+			Options: map[string]string{"model": "p/model", "thinking_level": "high"},
+		})
+		if err != nil || len(peer.settings) != 2 || peer.settings[0]["modelId"] != "p/model" {
 			t.Fatalf("options: %+v, error %v", peer.settings, err)
 		}
+		level := peer.settings[1]
+		if level["configId"] != "reasoning" || level["value"] != "high" || level["sessionId"] != out.Session {
+			t.Fatalf("wrong effort or session: %+v", level)
+		}
+	}
+}
+
+func TestKimiAcceptsAdvertisedOptionUpdateBeforePrompt(t *testing.T) {
+	peer := &fakeAgent{recites: []map[string]any{
+		{"sessionUpdate": "config_option_update", "configOptions": []acpConfigOption{{ID: "new-id", Category: "thought_level"}}},
+	}}
+	_, _, err := talkTo(t, peer, Request{
+		CLI: string(agentcli.Kimi), Session: "previous",
+		Options: map[string]string{"thinking_level": "high"},
+	})
+	if err != nil || len(peer.settings) != 1 || peer.settings[0]["configId"] != "new-id" {
+		t.Fatalf("options: %+v, error %v", peer.settings, err)
+	}
+}
+
+func TestKimiUsesOptionsFromSelectedModel(t *testing.T) {
+	peer := &fakeAgent{
+		configOptions: []acpConfigOption{{ID: "old", Category: "thought_level"}},
+		modelOptions:  []acpConfigOption{{ID: "effort", Category: "thought_level"}},
+	}
+	req := Request{CLI: string(agentcli.Kimi), Options: map[string]string{"model": "new", "thinking_level": "low"}}
+	_, _, err := talkTo(t, peer, req)
+	if err != nil || len(peer.settings) != 2 || peer.settings[1]["configId"] != "effort" || peer.prompt == "" {
+		t.Fatalf("options: %+v, error %v", peer.settings, err)
+	}
+	peer = &fakeAgent{configOptions: peer.configOptions, modelOptions: []acpConfigOption{}}
+	_, _, err = talkTo(t, peer, req)
+	if err == nil || len(peer.settings) != 1 || peer.prompt != "" {
+		t.Fatal("must stop before prompting when the requested option is unavailable")
 	}
 }

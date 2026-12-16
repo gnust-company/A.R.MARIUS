@@ -249,19 +249,39 @@ func mcpServers(req Request) []map[string]any {
 	return servers
 }
 
+// A session advertises stable option categories, but the IDs belong to the peer.
+type acpConfigOption struct {
+	ID       string `json:"id"`
+	Category string `json:"category"`
+}
+
+type acpConfig struct {
+	Options []acpConfigOption `json:"configOptions"`
+}
+
 // Set the model first because it determines which thinking levels are valid.
 // Apply explicit choices to resumed sessions as well as new ones.
 func (c *acpConn) configureKimi(ctx context.Context, options map[string]string) error {
 	if model := options["model"]; model != "" {
 		if err := c.call(ctx, "session/set_model", map[string]string{
 			"sessionId": c.outcome.Session, "modelId": model,
-		}, nil); err != nil {
+		}, &c.config); err != nil {
 			return fmt.Errorf("selecting model: %w", err)
 		}
 	}
 	if level := options["thinking_level"]; level != "" {
+		var id string
+		for _, opt := range c.config.Options {
+			if opt.Category == "thought_level" {
+				id = opt.ID
+				break
+			}
+		}
+		if id == "" {
+			return fmt.Errorf("selecting thinking level: session did not advertise a thought_level option")
+		}
 		if err := c.call(ctx, "session/set_config_option", map[string]string{
-			"sessionId": c.outcome.Session, "configId": "thinking", "value": level,
+			"sessionId": c.outcome.Session, "configId": id, "value": level,
 		}, nil); err != nil {
 			return fmt.Errorf("selecting thinking level: %w", err)
 		}
@@ -290,7 +310,7 @@ func (c *acpConn) openSession(ctx context.Context, req Request) error {
 			"sessionId":  req.Session,
 			"cwd":        c.cwd,
 			"mcpServers": mcpServers(req),
-		}, nil); err == nil {
+		}, &c.config); err == nil {
 			return nil
 		}
 		// Recorded by `tell` along with every other way a thread is lost, so that one shape of
@@ -299,7 +319,9 @@ func (c *acpConn) openSession(ctx context.Context, req Request) error {
 		c.outcome.Session = ""
 	}
 
+	c.config = acpConfig{}
 	var opened struct {
+		acpConfig
 		SessionID string `json:"sessionId"`
 	}
 	if err := c.call(ctx, "session/new", map[string]any{
@@ -311,6 +333,7 @@ func (c *acpConn) openSession(ctx context.Context, req Request) error {
 	if opened.SessionID == "" {
 		return fmt.Errorf("the agent opened a session and did not say which")
 	}
+	c.config = opened.acpConfig
 	c.outcome.Session = opened.SessionID
 	return nil
 }
@@ -323,6 +346,7 @@ func (c *acpConn) openSession(ctx context.Context, req Request) error {
 // everything that arrives in the meantime. A dispatcher with a table of pending calls would be
 // more general and would have a whole class of bug this cannot have.
 type acpConn struct {
+	config  acpConfig
 	out     *json.Encoder
 	in      *bufio.Scanner
 	journal *Journal
@@ -428,6 +452,7 @@ func (c *acpConn) call(ctx context.Context, method string, params any, result an
 // sessionUpdate is the one notification that carries the work.
 type sessionUpdate struct {
 	Update struct {
+		acpConfig
 		Kind string `json:"sessionUpdate"`
 		// Content is one block on a message chunk and a **list** of them on a tool call, so it
 		// is left raw and read by whoever knows which this is. Decoded into either shape here,
@@ -464,7 +489,7 @@ func resultIn(raw json.RawMessage) Result {
 }
 
 func (c *acpConn) notified(msg rpcMessage) {
-	if msg.Method != "session/update" || !c.listening {
+	if msg.Method != "session/update" {
 		return
 	}
 	var update sessionUpdate
@@ -473,6 +498,14 @@ func (c *acpConn) notified(msg rpcMessage) {
 	}
 
 	said := update.Update
+	// Selecting a model can publish a new option list before the prompt.
+	if said.Kind == "config_option_update" {
+		c.config = said.acpConfig
+		return
+	}
+	if !c.listening {
+		return
+	}
 	switch said.Kind {
 	case "agent_message_chunk":
 		c.journal.Text(blockText(said.Content))
