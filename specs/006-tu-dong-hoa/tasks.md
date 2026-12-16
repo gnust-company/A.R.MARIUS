@@ -235,7 +235,7 @@ nó.
   *Đo*: `backend/tests/test_workflow_runner.py` qua cửa daemon thật (`take`/`report`): câu trả lời `Bug.`, `"feature"`,
   hai dòng kể rồi `docs`, `NONE`, tên lạ; JSON trong hàng rào, JSON lẫn chữ, thiếu trường bắt buộc, sai kiểu, `true` cho
   trường số, trường thừa bị bỏ; prompt gửi đi không có chữ tiếng Việt nào do hệ thống thêm.
-- [ ] T060 [US3] Giao diện ở `frontend/src/components/automation/workflow/` (thư mục PR #331 đặt các tệp canvas, ghi ở
+- [X] T060 [US3] Giao diện ở `frontend/src/components/automation/workflow/` (thư mục PR #331 đặt các tệp canvas, ghi ở
   T036 và `plan.md`): mục *Rẽ nhánh bằng LLM* và *Ra dữ liệu có cấu
   trúc* trong dock khối (`BlockPalette.tsx`, `blockMeta.ts`); ngăn cấu hình (`BlockInspector.tsx`) cho danh sách nhánh
   (thêm, xoá, đổi tên, mô tả, hướng dẫn) và danh sách trường (tên, kiểu, danh sách, bắt buộc, mô tả), dùng lại
@@ -244,7 +244,7 @@ nó.
   trúc* (không sửa ở PR docs vì PR #331 đang viết lại đúng dòng ấy); canvas lượt chạy tô cửa của nhánh đã chọn, bấm khối thấy nhánh đã chọn và mở được log có câu trả lời gốc; câu cho
   `structured_output_invalid` trong `frontend/src/i18n/vi.ts`, `en.ts`. *Đo*: Vitest cho `pruneWires` khi đổi
   nhánh và đổi chế độ; dùng thử trên stack thật như người dùng, khổ máy tính và điện thoại.
-- [ ] T061 [US3] Đo trên stack thật với daemon thật `claude`: quickstart **Q31**, **Q32**. *Đo*: mọi dòng đạt; bằng chứng
+- [X] T061 [US3] Đo trên stack thật với daemon thật `claude`: quickstart **Q31**, **Q32**. *Đo*: mọi dòng đạt; bằng chứng
   trong PR.
 
 **Chốt bổ sung**: một PR (T058–T061).
@@ -260,7 +260,7 @@ nó.
 - [X] T039 [US4] API chạy ở `backend/armarius/presentation/api/flows.py` (R11): `POST /v1/flows/{automation_id}/run` (`x-api-key`, thân `{"input_value"}` ≤64 KiB), tạo lượt nguồn `api`, chờ bằng nghe topic `automation:{id}` trên bus trong tiến trình tối đa 300 giây (cấu hình được ở `backend/armarius/shared/config.py` để kiểm); `Accept: text/plain` → thân chỉ có chữ, 502 kèm mã khi hỏng hay bỏ qua, 202 kèm mã lượt chạy khi hết giờ chờ; JSON mặc định cùng mã trạng thái; khoá sai, API tắt, không phải Workflow, đã lưu trữ → 404; tạm dừng → 409; 60 lời gọi một phút. `GET /v1/flows/{automation_id}/runs/{run_id}` cùng khoá. `PUT /v1/automations/{id}/api` bật tắt (Basic → 422). *Đo*: `backend/tests/test_flow_run_api.py`: mọi dòng bảng *API chạy Workflow* của [server-api.md](./contracts/server-api.md); chờ không hỏi-vòng cơ sở dữ liệu (đếm truy vấn trong lúc chờ).
 - [X] T040 [US4] Giao diện `frontend/src/components/automation/ApiPanel.tsx` trong tab Cài đặt của Workflow: công tắc, địa chỉ gọi, khoá che kèm chép và đổi, ví dụ `curl` với `x-api-key` và `Accept: text/plain`. *Đo*: Playwright bật API, chép khoá, gọi `curl` bằng khoá ấy.
   - Đã đo ngày 16/12/2026. Playwright trên Chromium, Uvicorn và SQLite tạm đã bật API, chép khoá và gọi curl. Q18–Q20 trên Docker thuộc T041.
-- [ ] T041 [US4] Đo trọn US4 trên stack thật: quickstart **Q18–Q20**. *Đo*: mọi dòng đạt; bằng chứng trong PR.
+- [X] T041 [US4] Đo trọn US4 trên stack thật: quickstart **Q18–Q20**. *Đo*: mọi dòng đạt; bằng chứng trong PR.
 
 ---
 
@@ -290,10 +290,10 @@ Xem [bằng chứng cho từng kịch bản](verification.md#phase-7). Phần t�
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T047 [P] Tài liệu người dùng `docs/automation.md`: Basic và Workflow, mười khối (Agent có chế độ ra JSON), lịch và múi giờ, webhook (GitHub từng bước, signing secret, lọc event), API chạy (`curl`), quyền và mức hiển thị, thư Hộp thư. Mục *Rủi ro*: payload webhook là chữ người ngoài viết và agent có skill ghi ra ngoài (R8); đổi `AUTOMATION_SECRET` đổi mọi URL và khoá (R7), và phải đặt biến ấy khi chạy thật. *Đo*: người đọc làm lại Q1 và Q8 chỉ theo tài liệu.
-- [ ] T048 [P] Soát i18n (FR-080, Q29): mọi chuỗi mới qua `frontend/src/i18n/{vi,en}.ts`, tiếng Việt đủ dấu; bài mới `frontend/src/i18n/automation-keys.test.ts` bắt mục `automation.*` của hai thứ tiếng có cùng bộ khoá. *Đo*: bài xanh; quickstart **Q29** trên stack thật.
+- [X] T047 [P] Tài liệu người dùng `docs/automation.md`: Basic và Workflow, mười khối (Agent có chế độ ra JSON), lịch và múi giờ, webhook (GitHub từng bước, signing secret, lọc event), API chạy (`curl`), quyền và mức hiển thị, thư Hộp thư. Mục *Rủi ro*: payload webhook là chữ người ngoài viết và agent có skill ghi ra ngoài (R8); đổi `AUTOMATION_SECRET` đổi mọi URL và khoá (R7), và phải đặt biến ấy khi chạy thật. *Đo*: người đọc làm lại Q1 và Q8 chỉ theo tài liệu.
+- [X] T048 [P] Soát i18n (FR-080, Q29): mọi chuỗi mới qua `frontend/src/i18n/{vi,en}.ts`, tiếng Việt đủ dấu; bài mới `frontend/src/i18n/automation-keys.test.ts` bắt mục `automation.*` của hai thứ tiếng có cùng bộ khoá. *Đo*: bài xanh; quickstart **Q29** trên stack thật.
 - [X] T049 [P] Soát Hiến pháp I trọn tính năng (Q26): bài quét mọi cửa của đặc tả 005 phủ mọi cửa JWT mới; thêm `backend/tests/test_automation_outsider_tokens.py` cho hai cửa không JWT: token, khoá bịa hay của workspace khác → 404, không phân biệt được với id không tồn tại. *Đo*: hai bài xanh.
-- [ ] T050 Kiểm hai họ runtime cho R3: chạy một automation Basic bằng `claude` và bằng `kimi` (họ ACP) trên stack thật, xác nhận chữ kết quả là tin cuối, không lẫn câu kể giữa chừng; lệch thì sửa ở adapter chuẩn hoá sự kiện, không ở automation (Hiến pháp III). *Đo*: bằng chứng hai lượt trong PR.
+- [X] T050 Kiểm hai họ runtime cho R3: chạy một automation Basic bằng `claude` và bằng `kimi` (họ ACP) trên stack thật, xác nhận chữ kết quả là tin cuối, không lẫn câu kể giữa chừng; lệch thì sửa ở adapter chuẩn hoá sự kiện, không ở automation (Hiến pháp III). *Đo*: bằng chứng hai lượt trong PR.
 - [ ] T051 Chạy lại trọn quickstart **Q1–Q32** trên stack thật dựng từ `main` sau khi mọi PR code đã vào. *Đo*: mọi dòng đạt; bằng chứng trong PR cuối.
 - [ ] T052 Cập nhật bộ nhớ dự án và `codegraph sync` sau mỗi lần merge (quy ước của repo). *Đo*: `codegraph status` sạch.
 

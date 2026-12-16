@@ -10,6 +10,7 @@
 // blocks where they were let go.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Background,
   BackgroundVariant,
@@ -18,6 +19,7 @@ import {
   ReactFlow,
   useNodesInitialized,
   useReactFlow,
+  type AriaLabelConfig,
   type Connection,
   type Edge,
   type EdgeChange,
@@ -70,6 +72,22 @@ export default function WorkflowCanvas({
   miniMap?: boolean
 }) {
   const [theme] = useTheme()
+  const { t } = useTranslation()
+  const labels = useMemo<Partial<AriaLabelConfig>>(() => {
+    const node = t(editable ? 'automation.workflow.canvas.editBlock' : 'automation.workflow.canvas.viewBlock')
+    return {
+      'controls.ariaLabel': t('automation.workflow.canvas.controls'),
+      'controls.zoomIn.ariaLabel': t('automation.workflow.canvas.zoomIn'),
+      'controls.zoomOut.ariaLabel': t('automation.workflow.canvas.zoomOut'),
+      'controls.fitView.ariaLabel': t('automation.workflow.canvas.fit'),
+      'minimap.ariaLabel': t('automation.workflow.canvas.map'),
+      'handle.ariaLabel': t('automation.workflow.canvas.port'),
+      'node.a11yDescription.default': node,
+      'node.a11yDescription.keyboardDisabled': node,
+      'node.a11yDescription.ariaLiveMessage': ({ x, y }) => t('automation.workflow.canvas.moved', { x, y }),
+      'edge.a11yDescription.default': t(editable ? 'automation.workflow.canvas.editWire' : 'automation.workflow.canvas.viewWire'),
+    }
+  }, [editable, t])
   const flow = useReactFlow()
   // The canvas measures each block once it is drawn; a node handed over without its size is
   // drawn as not-yet-measured, so the sizes are kept here and handed back with every rebuild.
@@ -109,6 +127,10 @@ export default function WorkflowCanvas({
         const live = statuses?.get(e.to.block)?.status === 'running'
         return {
           id: `e${index}`,
+          ariaLabel: t('automation.workflow.edgeAt', {
+            from: `${e.from.block}.${e.from.port}`,
+            to: `${e.to.block}.${e.to.port}`,
+          }),
           source: e.from.block,
           sourceHandle: `out:${e.from.port}`,
           target: e.to.block,
@@ -120,7 +142,7 @@ export default function WorkflowCanvas({
           data: { index },
         }
       }),
-    [graph.edges, faultyEdges, statuses, selection, editable],
+    [graph.edges, faultyEdges, statuses, selection, editable, t],
   )
 
   const onNodesChange = useCallback(
@@ -236,6 +258,7 @@ export default function WorkflowCanvas({
   return (
     <div className="wf-canvas h-full w-full" data-testid="workflow-canvas" onDragOver={onDragOver} onDrop={onDrop}>
       <ReactFlow<BlockNodeType>
+        ariaLabelConfig={labels}
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}

@@ -41,9 +41,34 @@ Giao diện vẫn đọc được mã và cảnh báo cũ. Sau sửa, 50 bài ba
 Ruff check qua, ESLint có một cảnh báo ở RunTrace, build production trong Docker thành công.
 Không chạy lại toàn bộ backend của PR #333 trong đợt này.
 
+## Phase 8
+
+[PR #334](https://github.com/gnust-company/A.R.MARIUS/pull/334) đã rebase và merge tại `925b520`.
+Nhánh `codex/006-phase-8` dùng backend và daemon từ commit này, giao diện dựng lại sau khi sửa.
+Stack Compose riêng trên localhost dùng PostgreSQL, MinIO, nginx, hai daemon Linux trên cùng máy
+và hai cấu hình MA, MB. Playwright điều khiển Chromium. Dùng tổng cộng tám lượt Claude Code và
+hai lượt Kimi trên MB, với dữ liệu giả lập. Không gửi yêu cầu tới GitHub từ các automation.
+
+| Ca | Kết quả quan sát được |
+|---|---|
+| Q1 · T047 | Theo [hướng dẫn](../../docs/automation.md), B thấy một lựa chọn Claude trên MB, không có MA. Chọn một skill, nhập prompt về điện mặt trời, lịch `*/1 * * * *` theo `Asia/Ho_Chi_Minh`. [Năm mốc](evidence/phase8/Q1.png) cách nhau 60 giây. Playwright tạo Basic và chuyển sang webhook trong 2,3 giây trước mốc đầu. Đây là thời gian thao tác tự động. |
+| Q8 · T047 | Chép URL từ giao diện, giới hạn prompt vào ba tin mẫu. Gửi 12 lần cùng JSON và `Idempotency-Key: k1`. Lần đầu trả `accepted` kèm mã lượt chạy sau 51 ms, 11 lần sau [trùng](evidence/phase8/Q8.png). Một lượt Claude hoàn tất. Chạy lại nguyên đoạn Bash trong tài liệu trên Workflow mới cũng được 1 và 11. |
+| Q9, Q11, Q12 · một phần T031 | Dùng Workflow Đầu vào → Đầu ra, ký tệp mẫu bằng signing secret chép từ giao diện. `opened` trả `accepted`, `closed` trả `ignored event_filtered`. Phát lại tạo mã lượt nhận và lượt chạy mới, giữ payload. Sau khi đổi URL trên giao diện, URL cũ trả 404. |
+| Q18 · T041 | Bật API và chép khoá từ giao diện. Chuỗi tiếng Việt có dấu và ký hiệu mặt trời từ curl khớp cả 55 byte với [kết quả cùng lượt](evidence/phase8/Q18.png). Chạy riêng các lệnh POST và GET trong tài liệu và ví dụ trên giao diện đều trả đúng đầu vào. |
+| Q19 · T041 | Đặt `FLOW_WAIT_SECONDS=10` riêng cho backend thử. Kimi chạy bộ hẹn giờ 13 giây. POST trả 202 và mã lượt sau 10,09 giây. GET sau khi xong trả 200 cùng [TIMER-P8](evidence/phase8/Q19-output.png). GET với khoá cũ sau khi đổi và với khoá mới khi tắt API đều trả 404. |
+| Q20, Q32 · T041, T061 | Đặt lại thời gian chờ thử thành 90 giây. Claude trả `{"title":"Solar panels","score":7,"tags":["solar"]}`, Trích dữ liệu lấy [7](evidence/phase8/Q32-output.png). Sửa prompt để cố tình bỏ title, gọi lại qua API. Khối Agent hỏng với `structured_output_invalid`, `field=title`, `detail=missing`. API trả 502 `block_failed`. Giao diện [nêu đúng trường](evidence/phase8/Q32-vi.png) ở cả hai ngôn ngữ. Đây là lỗi kiểm tra kết quả của khối, CLI vẫn trả lời được. |
+| Q29 · T048 | Chuyển ngôn ngữ trong Tài khoản. Kiểm 37 trạng thái mỗi thứ tiếng, gồm danh sách, mục lưu trữ, biểu mẫu, lịch, webhook, lượt nhận, API, cấu hình 10 khối và chế độ JSON, [canvas](evidence/phase8/Q29-canvas.png), kết quả và log, Hộp thư, máy, skill, thư mục agent và Đài quan sát. Sau sửa, ba nút trên canvas hiện “Phóng to”, “Thu nhỏ”, “Xem toàn bộ đồ thị”. Không thấy khoá dịch lộ ra. |
+| Q31 · T061 | Gửi bốn tiêu đề PR mẫu qua webhook. Claude trả lần lượt `bug`, `feature`, `docs` và [NONE](evidence/phase8/Q31-raw.png) cho “Bump version”. Lượt cuối chọn [else](evidence/phase8/Q31-vi.png). Mỗi lượt chỉ chạy một Mẫu chữ và Đầu ra tương ứng, sáu khối ở ba nhánh khác đều `not_reached`. Kiểm màu cửa ra, tên nhánh và log trong chi tiết khối. |
+| T060 | Ở 1366×900 và 390×844, thêm, đổi tên, mô tả và xoá [nhánh](evidence/phase8/router-1366.png) và [trường JSON](evidence/phase8/structured-390.png). Thử tên dành riêng `none`, hướng dẫn, kiểu số và danh sách. Vitest kiểm gỡ dây sau đổi tên và đổi kiểu đầu ra. |
+| T050 · R3 | Hai lượt Basic riêng, một Kimi ACP và một Claude Code. Mỗi log có hai sự kiện `assistant.message` cách nhau bởi một lần gọi công cụ. Tin đầu chứa `FIRST-P8`, tin cuối là `FINAL-P8`. Cả hai `output_text` và giao diện đều chỉ có `FINAL-P8`. Giữ nguyên hai adapter. |
+
+Đợt này chạy 256 bài backend liên quan gồm hai bộ kiểm T049 và 217 bài Vitest trong 22 tệp.
+Tất cả đều qua. Build TypeScript và Vite trong Docker qua. ESLint còn một cảnh báo cũ
+ở `RunTrace.tsx`. Vite cảnh báo về các gói lớn hơn 500 kB. Kích thước gzip của
+`AutomationDetail` là 18,49 kB, `WorkflowEditor` 13,11 kB và `WorkflowCanvas` 63,59 kB.
+
 ## Nghiệm thu còn lại
 
-1. T031 cần PR thử nghiệm được phép đăng bình luận cho Q8–Q13. T047 cần người đọc làm lại Q1 và Q8 theo [hướng dẫn](../../docs/automation.md).
-2. T060, T061, T041 và T050 cần kiểm canvas, API và các lượt automation thật với Claude và Kimi. Lượt Kimi trên đây chỉ kiểm giao thức của daemon.
-3. T048 cần Q29 trên toàn giao diện bằng hai ngôn ngữ.
-4. T051 chạy [Q1–Q32](quickstart.md) từ main sau merge. Đã cập nhật ghi chú và đồng bộ CodeGraph cho lần merge #333. T052 tiếp tục sau các lần merge kế tiếp.
+1. T031 cần hoàn tất Q8–Q13 trên cùng kịch bản GitHub, gồm chữ ký sai, giới hạn yêu cầu, hàng đợi đồng thời với lịch và một bình luận của agent trên PR thử được phép. Các lượt ở trên chỉ dùng payload giả lập.
+2. T051 cần chạy lại trọn [Q1–Q32](quickstart.md) từ main sau khi mọi PR code đã merge. Các lần đo riêng lẻ ở trên chưa thay được lượt chạy cuối này.
+3. T052 đã cập nhật ghi chú và chạy `codegraph sync` sau #334, `codegraph status` báo chỉ mục mới nhất. Giữ mở để lặp lại sau khi merge thay đổi Phase 8.

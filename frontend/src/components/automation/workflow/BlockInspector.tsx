@@ -259,7 +259,7 @@ function Ports({ graph, block }: { graph: WorkflowGraph; block: WorkflowBlock })
               return (
                 <li key={p.name} className="flex flex-wrap items-baseline gap-x-2 font-mono text-[12px]">
                   <span className="text-ink">{p.name}</span>
-                  <span className="text-ink-muted">{p.accepts.length === 3 ? t('automation.workflow.anyType') : p.accepts.join('/')}</span>
+                  <span className="text-ink-muted">{p.accepts.length === 3 ? t('automation.workflow.anyType') : p.accepts.map(type => t(`automation.workflow.portType.${type}`)).join('/')}</span>
                   <span className={cn('font-body', e ? 'text-ink-light' : 'text-warning')}>
                     {e ? t('automation.workflow.inspector.wiredFrom', { from: `${e.from.block}.${e.from.port}` }) : t('automation.workflow.inspector.notWired')}
                   </span>
@@ -278,7 +278,7 @@ function Ports({ graph, block }: { graph: WorkflowGraph; block: WorkflowBlock })
               return (
                 <li key={p.name} className="flex flex-wrap items-baseline gap-x-2 font-mono text-[12px]">
                   <span className="text-ink">{p.name}</span>
-                  <span className="text-ink-muted">{p.type}</span>
+                  <span className="text-ink-muted">{t(`automation.workflow.portType.${p.type}`)}</span>
                   <span className="font-body text-ink-light">
                     {wired.length > 0
                       ? t('automation.workflow.inspector.wiredTo', { to: wired.map((e) => `${e.to.block}.${e.to.port}`).join(', ') })
