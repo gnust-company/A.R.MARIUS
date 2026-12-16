@@ -706,7 +706,9 @@ binary đang cài (kimi 2.5.3) trước khi khai. Họ ACP có lại một CLI s
   của daemon dùng).
 - [x] T213 **Chọn model và mức suy luận cho agent Kimi** per FR-007k. Kimi trả danh mục trong câu trả lời mở
   phiên (`configOptions`: `model`, `thinking`) và nhận `session/set_model`, `session/set_config_option`;
-  `kimi provider list --json` cho danh mục mà không mở phiên. Đã nối và kiểm tra trên Kimi 2.8.1 với phiên ACP trống ngày 15/12/2026.
+  `kimi provider list --json` cho danh mục mà không mở phiên. Ngày 16/12/2026, bài `TestLiveKimiSelectedModelAndThinking` chạy
+  qua ACP thật với Kimi 2.8.1, model `kimi-code/k3`, mức `low`. Một lượt trả đúng `OK` sau 8,23 giây.
+  ID lấy theo danh mục `thought_level` do phiên khai. Phiên nối lại kiểm bằng peer giả.
 - [ ] T214 **Số token của lượt chạy Kimi.** Kimi không gửi số token qua ACP; Multica đọc bản ghi
   `usage.record` trong nhật ký phiên (`sessions/<thư mục>/<mã phiên>/agents/*/wire.jsonl`). Chưa đo hình
   dạng bản ghi ấy trên 2.5.3.
@@ -725,7 +727,10 @@ binary đang cài (kimi 2.5.3) trước khi khai. Họ ACP có lại một CLI s
   Test: server giả trả `502` hai lần rồi `200` thì lời kết thúc tới đủ một lần, sự kiện không mất, không gửi trùng;
   `404` thì dừng ngay. *Đo*: khởi động lại backend thật đúng lúc một lượt chạy vừa xong trên máy; lượt chạy trên
   server khép đúng *completed* với câu trả lời của agent, không chờ bộ dọn lượt treo.
-  Đã triển khai và qua test HTTP giả lập ngày 15/12/2026. Còn bước khởi động lại backend thật.
+  Ngày 16/12/2026, chạy lại backend Uvicorn trên SQLite tạm sau 12 giây gián đoạn. Mã gửi của daemon giữ được
+  lời đáp giả lập và server khép `completed` sau 16,42 giây nếu gián đoạn trước sự kiện cuối, 21,50 giây
+  nếu đã nhận sự kiện nhưng chưa nhận `/finish`. Giới hạn mỗi bước hai phút.
+  Còn đo với CLI và tiến trình daemon thật cùng chạy trong kịch bản khởi động lại.
 
 **Xong 2026-11-15** (T207–T212). `make check` và `go test -race ./...` sạch. **Đo trên máy thật**, kimi 2.5.3
 đã đăng nhập:
