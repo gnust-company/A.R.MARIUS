@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 
 from armarius.main import app
@@ -100,3 +101,53 @@ async def test_only_managers_replay_and_outsiders_learn_nothing():
         assert seen.status_code == 200 and seen.json()["can_replay"] is False
         assert (await c.post(f"{url}/replay", headers=p["K"].headers)).status_code == 403
         assert (await c.get(url, headers=p["C"].headers)).status_code == 404
+
+
+@pytest.mark.parametrize("replay", [False, True])
+@pytest.mark.parametrize("action", ["pause", "archive"])
+async def test_state_changes_between_delivery_and_enqueue(monkeypatch, replay, action):
+    async with _client() as c:
+        p = await team(c)
+        ws = p["A"].personal_workspace_id
+        headers = p["B"].headers
+        mb = await ready_workplace(ws, owner_user_id=p["B"].user_id, machine_name="MB")
+        made, path = await a_webhook_automation(c, headers, ws, mb)
+        base = f"/v1/automations/{made['id']}"
+        key = {"Idempotency-Key": "retry-after-pause"}
+        if replay:
+            first = (await c.post(path, json={"n": 1})).json()
+            replay_url = f"/v1/automation-deliveries/{first['delivery_id']}/replay"
+        runner = app.state.container.automation_runner
+        enqueue = runner.enqueue
+
+        async def change_status_first(*args, **kwargs):
+            assert (await c.post(base + "/" + action, headers=headers)).is_success
+            return await enqueue(*args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(runner, "enqueue", change_status_first)
+            if replay:
+                response = await c.post(replay_url, headers=headers)
+            else:
+                response = await c.post(path, json={"n": 1}, headers=key)
+        assert await _runs(made["id"]) == int(replay)
+        if action == "archive":
+            assert response.status_code == 404
+            if not replay:
+                assert response.json() == {"code": "not_found"}
+            rows = (await c.get(base + "/deliveries", headers=headers)).json()
+            ignored = [r for r in rows if r["response_status"] == "ignored"]
+            assert len(ignored) == 1 and ignored[0]["reason_code"] == "automation_archived"
+            return
+        assert response.status_code == 200
+        body = response.json()
+        assert body["response_status" if replay else "status"] == "ignored"
+        delivery_id = body["id" if replay else "delivery_id"]
+        detail = await c.get(f"/v1/automation-deliveries/{delivery_id}", headers=headers)
+        row = detail.json()
+        assert row["reason_code"] == "automation_paused"
+        assert row["response_status"] == "ignored"
+        assert row["automation_run_id"] is None and row["idempotency_key"] is None
+        if not replay:
+            assert (await c.post(base + "/enable", headers=headers)).is_success
+            assert (await c.post(path, json={"n": 1}, headers=key)).json()["status"] == "accepted"

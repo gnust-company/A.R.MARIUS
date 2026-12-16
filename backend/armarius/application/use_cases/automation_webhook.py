@@ -44,6 +44,7 @@ from armarius.infrastructure.security.automation_secrets import (
 )
 from armarius.infrastructure.security.rate_limit import Allowance, FixedWindow
 from armarius.shared.clock import utcnow
+from armarius.shared.errors import Conflict, NotFound
 
 #: Largest body a webhook takes (FR-051).
 BODY_LIMIT = 256 * 1024
@@ -189,24 +190,37 @@ class AutomationWebhookService:
     async def _run(
         self, a: Automation, delivery: Delivery, inbound: InboundEvent, *, source: RunSource
     ) -> WebhookAnswer:
-        run = await self._runner.enqueue(
-            a.id,
-            Trigger(
-                source=source,
-                input_payload=inbound.payload,
-                event=inbound.event,
-                action=inbound.action,
-                delivery_id=delivery.id,
-            ),
-        )
+        try:
+            run = await self._runner.enqueue(
+                a.id,
+                Trigger(
+                    source=source,
+                    input_payload=inbound.payload,
+                    event=inbound.event,
+                    action=inbound.action,
+                    delivery_id=delivery.id,
+                ),
+            )
+        except (Conflict, NotFound) as exc:
+            # The lifecycle can change between reserving the delivery key and taking
+            # the enqueue lock. Resolve this row and release the unused key.
+            if exc.code not in ("automation_paused", "automation_not_found"):
+                raise
+            delivery.idempotency_key = None
+            if exc.code == "automation_not_found":
+                delivery.response_status = "ignored"
+                delivery.reason_code = "automation_archived"
+                delivery.http_status = 404
+                await self._resolve(delivery)
+                if source is RunSource.WEBHOOK:
+                    return WebhookAnswer(404, {"code": "not_found"})
+                raise
+            return await self._ignore(delivery, "automation_paused", recorded=True)
         delivery.automation_run_id = run.id
         if run.status is AutomationRunStatus.SKIPPED:
             delivery.response_status = "skipped"
             delivery.reason_code = run.reason_code
-        async with self._uow() as uow:
-            await uow.automation_deliveries.update(delivery)
-            await uow.commit()
-        await self._landed(delivery)
+        await self._resolve(delivery)
         if delivery.response_status == "skipped":
             return WebhookAnswer(
                 200,
@@ -227,6 +241,12 @@ class AutomationWebhookService:
             },
         )
 
+    async def _resolve(self, delivery: Delivery) -> None:
+        async with self._uow() as uow:
+            await uow.automation_deliveries.update(delivery)
+            await uow.commit()
+        await self._landed(delivery)
+
     async def _duplicate(self, delivery: Delivery, a: Automation, key: str) -> WebhookAnswer:
         async with self._uow() as uow:
             first = await uow.automation_deliveries.by_key(a.id, key)
@@ -243,11 +263,16 @@ class AutomationWebhookService:
             },
         )
 
-    async def _ignore(self, delivery: Delivery, reason: str) -> WebhookAnswer:
+    async def _ignore(
+        self, delivery: Delivery, reason: str, *, recorded: bool = False
+    ) -> WebhookAnswer:
         delivery.response_status = "ignored"
         delivery.http_status = 200
         delivery.reason_code = reason
-        await self._record(delivery)
+        if recorded:
+            await self._resolve(delivery)
+        else:
+            await self._record(delivery)
         return WebhookAnswer(
             200, {"status": "ignored", "delivery_id": str(delivery.id), "reason_code": reason}
         )

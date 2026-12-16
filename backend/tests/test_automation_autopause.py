@@ -15,7 +15,7 @@ from tests.support.people import team
 
 @pytest.mark.parametrize(
     ("count", "failed", "paused"),
-    [(49, 49, False), (50, 45, True), (50, 44, False), (50, 50, True)],
+    [(49, 49, False), (50, 45, True), (50, 44, False), (50, 50, True), (100, 89, False)],
 )
 async def test_threshold(count: int, failed: int, paused: bool):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
