@@ -46,8 +46,7 @@ export default function ApiPanel({ automation, onChanged }: {
           <button type="button" className="btn-text" onClick={() => void act('rotate')}>{t('automation.flowApi.rotate')}</button>
         </div>
         <p className="text-ink-muted">{t('automation.flowApi.hint')}</p>
-        <pre className="overflow-auto rounded-md bg-field p-3 text-xs">{`curl '${url}' \\
-  -H "x-api-key: $FLOW_KEY" \\
+        <pre className="overflow-auto rounded-md bg-field p-3 text-xs">{`printf 'x-api-key: %s\\n' "$FLOW_KEY" | curl '${url}' -H @- \\
   -H 'Accept: text/plain' \\
   -H 'Content-Type: application/json' \\
   -d '{"input_value":"Hello"}'`}</pre>

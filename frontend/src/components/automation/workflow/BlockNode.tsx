@@ -123,7 +123,7 @@ function BlockNode({ id, data, selected }: NodeProps<BlockNodeType>) {
                   <span className="min-w-0 truncate font-mono text-[11px] text-ink">
                     {inp.name}
                     <span className={cn('ml-1', TYPE_TONE[inp.accepts[0]])}>
-                      {inp.accepts.length === 3 ? '*' : inp.accepts[0]}
+                      {inp.accepts.length === 3 ? '*' : t(`automation.workflow.portType.${inp.accepts[0]}`)}
                     </span>
                   </span>
                 </>
@@ -133,7 +133,7 @@ function BlockNode({ id, data, selected }: NodeProps<BlockNodeType>) {
               {out && (
                 <>
                   <span className={cn("min-w-0 truncate text-right font-mono text-[11px] text-ink", block.type === "router" && data.selectedPort === out.name && "rounded bg-sapphire-soft px-1 font-bold text-sapphire-strong")}>
-                    <span className={cn('mr-1', TYPE_TONE[out.type])}>{out.type}</span>
+                    <span className={cn('mr-1', TYPE_TONE[out.type])}>{t(`automation.workflow.portType.${out.type}`)}</span>
                     {out.name}
                   </span>
                   <Handle

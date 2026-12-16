@@ -7,7 +7,7 @@ Dùng **Basic** cho một lời nhắc trên một máy. Dùng **Workflow** khi 
 1. Mở [Máy và daemon](machines-and-daemon.md) và kiểm tra máy của bạn đang nhận việc. Chọn workspace có máy đó.
 2. Vào **Automation**, tạo **Basic**, đặt tên *Tin điện mặt trời*. Chọn chỗ chạy và một skill đọc tin đã cài. Thành viên chọn máy của mình. Chủ workspace có thể chọn máy của thành viên khác.
 3. Ghi prompt *Tóm tắt 3 tin mới nhất về điện mặt trời bằng tiếng Việt. Ghi ngày và nguồn cho từng tin.*
-4. Chọn **Theo lịch**, **Lịch riêng (cron)**, nhập `*/1 * * * *`, chọn `Asia/Ho_Chi_Minh`. Kiểm tra **5 lần chạy kế tiếp** cách nhau một phút rồi lưu.
+4. Chọn **Theo lịch**, **Lịch riêng (cron)**, nhập `*/1 * * * *`, chọn `Asia/Ho_Chi_Minh`. Kiểm tra **5 lần chạy kế tiếp** cách nhau một phút rồi bấm **Tạo automation**. Lịch bắt đầu ngay khi tạo và mỗi lượt có thể tiêu hạn mức CLI. Nếu chỉ muốn thử webhook, chuyển sang **Theo webhook** trước mốc đầu tiên.
 5. Mở **Lượt chạy** để xem kết quả, log và các tệp agent đã nộp. Dùng **Chạy thử** với đầu vào *Chỉ lấy tin trong nước* để kiểm tra ngay.
 6. Sau khi thử, đổi lịch sang `0 8 * * 1-5` để chỉ chạy lúc 8 giờ sáng từ thứ Hai đến thứ Sáu, hoặc tạm dừng để tránh tốn lượt CLI.
 
@@ -15,16 +15,21 @@ Cron có năm trường theo thứ tự phút, giờ, ngày trong tháng, tháng
 
 ## Nhận webhook
 
-Trong **Cài đặt**, chọn **Theo webhook**, lưu rồi chép URL. Để thử lần đầu, dùng một automation chỉ đọc, chưa bật chữ ký và chưa đặt bộ lọc. Đặt URL vừa chép vào biến môi trường riêng `HOOK_URL`. Chạy lệnh sau hai lần với cùng nội dung.
+Trong **Cài đặt**, chọn **Theo webhook**, bấm **Lưu thay đổi** rồi bấm **Chép** cạnh **URL webhook**. Để thử lần đầu, dùng một automation chỉ đọc, chưa bật chữ ký và chưa đặt bộ lọc. Trong Bash, chạy đoạn sau và dán URL khi được hỏi. Lệnh gửi hai lần rồi gửi thêm mười lần để mô phỏng một hệ thống tự thử lại. URL không hiện trong lịch sử lệnh hay danh sách tiến trình.
 
 ```bash
-curl -sS "$HOOK_URL" \
-  -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: k1' \
-  -d '{"topic":"Tin điện mặt trời"}'
+read -rs -p 'URL webhook > ' HOOK_URL
+printf '\n'
+for attempt in {1..12}; do
+  printf 'url = "%s"\n' "$HOOK_URL" | curl -sS -K - \
+    -H 'Content-Type: application/json' \
+    -H 'Idempotency-Key: k1' \
+    -d '{"topic":"Tin điện mặt trời"}' -w '\n'
+done
+unset HOOK_URL
 ```
 
-Lần đầu trả `accepted` kèm mã lượt chạy nếu máy sẵn sàng. Lần sau trả `duplicate`. Kiểm tra **Lượt nhận** và **Lượt chạy** để xác nhận chỉ có một lượt chạy. Dùng mã mới cho sự kiện mới. Nút phát lại tạo một lượt nhận mới từ dữ liệu cũ và có thể lặp lại tác động của công việc.
+Lần đầu trả `accepted` kèm `run_id` nếu máy sẵn sàng. 11 lần sau trả `duplicate`. Kiểm tra **Lượt nhận** và **Lượt chạy** để xác nhận chỉ có một lượt chạy. Dùng mã mới cho sự kiện mới. Nút phát lại tạo một lượt nhận mới từ dữ liệu cũ và có thể lặp lại tác động của công việc.
 
 ### Kết nối GitHub
 
@@ -60,20 +65,19 @@ Tên trường và tên nhánh dài tối đa 32 ký tự, bắt đầu bằng c
 Trong **Cài đặt**, bật **API chạy Workflow**. Chép địa chỉ gọi vào `FLOW_URL` và khoá riêng vào `FLOW_KEY`. Dùng kho bí mật của môi trường chạy để cấp biến. Giới hạn đầu vào là 64 KiB và giới hạn gọi là 60 lần mỗi phút cho một Workflow trên mỗi tiến trình máy chủ.
 
 ```bash
-curl -sS -i "$FLOW_URL" \
-  -H "x-api-key: $FLOW_KEY" \
+printf 'x-api-key: %s\n' "$FLOW_KEY" | curl -sS -i "$FLOW_URL" -H @- \
   -H 'Accept: text/plain' \
   -H 'Content-Type: application/json' \
   -d '{"input_value":"Xin chào"}'
 ```
 
 - **200** trả văn bản. Bỏ header `Accept` để nhận JSON có mã lượt chạy, trạng thái và kết quả.
-- **202** trả mã lượt chạy khi hết thời gian chờ, mặc định 300 giây. Gán mã này cho `RUN_ID` và đọc kết quả bằng lệnh dưới. Gửi lại POST sẽ tạo thêm lượt.
+- **202** trả mã lượt chạy khi hết thời gian chờ, mặc định 300 giây. Với `text/plain`, toàn bộ thân phản hồi là mã lượt chạy. Với JSON, lấy trường `run_id`. Gán mã này cho `RUN_ID` và đọc kết quả bằng lệnh dưới. Gửi lại POST sẽ tạo thêm lượt.
 - **404** khi API tắt, khoá không khớp, automation đã lưu trữ hoặc không phải Workflow. **409** khi tạm dừng. **429** khi quá giới hạn, xem `Retry-After`.
 - **502** khi lượt chạy hỏng, bị bỏ qua hoặc bị huỷ. Kiểm tra mã lý do và log của khối tương ứng.
 
 ```bash
-curl -sS -H "x-api-key: $FLOW_KEY" "${FLOW_URL%/run}/runs/$RUN_ID"
+printf 'x-api-key: %s\n' "$FLOW_KEY" | curl -sS -H @- "${FLOW_URL%/run}/runs/$RUN_ID"
 ```
 
 ## Quyền, Hộp thư và rủi ro
