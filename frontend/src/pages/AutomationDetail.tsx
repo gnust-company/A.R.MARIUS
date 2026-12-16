@@ -403,7 +403,7 @@ export default function AutomationDetail() {
       {automation?.config_warnings.map((w, i) => w.code === 'skill_removed' && (
         <p key={i} className="text-body-sm text-warning">
           {w.params?.block && <strong>{w.params.block} · </strong>}
-          {t('automation.lifecycle.skill_removed', { skill: w.params?.skill })}
+          {t('automation.lifecycle.skill_removed', { skill: w.params?.name ?? w.params?.skill })}
         </p>
       ))}
       {missingPlaces.map(b => <p key={b.key} className="text-body-sm text-warning">
@@ -452,7 +452,7 @@ export default function AutomationDetail() {
           {canEdit && placeGone && (
             <p className="mt-1.5 flex items-start gap-1.5 font-body text-[12px] text-warning">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-              {t('automation.form.placeUnavailable', { place: placeLabel ?? '—' })}
+              {t('automation.form.placeUnavailable')}
             </p>
           )}
           <p className={HINT}>{t('automation.form.placeHint')}</p>

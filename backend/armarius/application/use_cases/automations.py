@@ -434,7 +434,7 @@ class AutomationService:
             )
             await uow.automations.update(a)
             await uow.commit()
-        await self._stop(a, "automation_archived" if archive else "automation_paused", archive)
+        await self._stop(a, "archived" if archive else "automation_paused", archive)
         return await self.view(automation_id, user_id, role)
 
     async def _stop(self, a: Automation, reason: str, running: bool) -> None:

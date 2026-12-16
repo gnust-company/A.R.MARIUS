@@ -15,3 +15,12 @@ function keys(tree: object, prefix = ''): string[] {
 it('provides the same automation labels in Vietnamese and English', () => {
   expect(keys(vi.automation)).toEqual(keys(en.automation))
 })
+
+it('explains lifecycle cancellations and a removed machine without its old label', () => {
+  for (const { automation } of [vi, en]) {
+    expect(automation.form.placeUnavailable).not.toContain('{{place}}')
+    for (const code of ['archived', 'creator_left', 'automation_paused']) {
+      expect(automation.runReason).toHaveProperty(code)
+    }
+  }
+})
